@@ -3,28 +3,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 
-type Access = 'public' | 'client' | 'admin';
-type Route = { access: Access; media: boolean };
-const post = '[1-9][0-9]{0,15}';
-const uuid = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
-const mediaPath = new RegExp('^/v1/(?:booru/posts/' + post + '|assets/' + uuid + ')/media/(?:original|sample|preview)$');
-const clientPaths = new RegExp('^/v1/(?:booru(?:/posts(?:/' + post + ')?|/tags|/pools(?:/' + post + ')?)?|assets/' + uuid + '(?:/observations|/snapshot)?|jobs(?:/' + uuid + ')?|search/spaces|search/sets/' + uuid + ')$');
-/** Explicit, read-only MVP routes; arbitrary upstream paths are never proxied. */
-export function classifyGatewayRoute(method: string, pathname: string): Route | null {
-  if (method !== 'GET' && method !== 'HEAD') return null;
-  if (pathname === '/health/live' || pathname === '/health/ready') return { access: 'public', media: false };
-  if (pathname === '/v1/system/health' || pathname === '/v1/workers') return { access: 'admin', media: false };
-  if (mediaPath.test(pathname)) return { access: 'client', media: true };
-  if (clientPaths.test(pathname)) return { access: 'client', media: false };
-  return null;
-}
-export function isLocalRequest(headers: IncomingMessage['headers'], port: number): boolean {
-  const host = '127.0.0.1:' + port;
-  if (headers.host !== host) return false;
-  if (headers.origin !== undefined && headers.origin !== 'http://' + host) return false;
-  const site = headers['sec-fetch-site'];
-  return site === undefined || site === 'same-origin' || site === 'none';
-}
+import { classifyGatewayRoute, isLocalRequest, bodyPolicy } from './gateway-policy.ts';
+export { classifyGatewayRoute, isLocalRequest } from './gateway-policy.ts';
 export function parseUpstream(value: string, frontendPort: number): URL {
   if (!/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}\/?$/.test(value))
     throw new Error('BOOELUO_API_URL must be an explicit loopback HTTP address and port.');
@@ -62,38 +42,42 @@ export function createLocalGateway(port: number, root: string, env: NodeJS.Proce
   return (req: IncomingMessage, res: ServerResponse): boolean => {
     const raw = req.url ?? '';
     if (!/^\/(?:v1|health)(?:\/|\?|$)/.test(raw)) return false;
-    if (!isLocalRequest(req.headers, port)) { fail(res, 403, 'origin_not_allowed'); return true; }
+    if (!isLocalRequest(req.headers, port, req.method ?? '')) { fail(res, 403, 'origin_not_allowed'); return true; }
     if (raw.length > 8192 || /[\u0000-\u0020\u007f\\#]/.test(raw)) { fail(res, 400, 'invalid_path'); return true; }
     const pathname = raw.split('?')[0] ?? '';
     const route = classifyGatewayRoute(req.method ?? '', pathname);
     if (!route) { fail(res, 404, 'gateway_route_not_allowed'); return true; }
-    if (req.headers['transfer-encoding'] || (req.headers['content-length'] !== undefined && req.headers['content-length'] !== '0')) { fail(res, 400, 'unexpected_body'); return true; }
+    const body = bodyPolicy(route, req.headers, raw.includes('?') ? raw.slice(raw.indexOf('?') + 1) : '');
+    if (!body.ok) { fail(res, body.status, body.code); return true; }
     const token = route.access === 'admin' ? admin : route.access === 'client' ? client : null;
     if (route.access !== 'public' && !token) { fail(res, 403, 'gateway_credential_unavailable'); return true; }
-    const headers: Record<string, string> = { Accept: route.media ? 'image/png,image/jpeg,image/gif,image/webp' : 'application/json' };
+    const headers: Record<string, string> = { ...body.headers, Accept: route.response === 'media' ? 'image/png,image/jpeg,image/gif,image/webp' : route.response === 'events' ? 'text/event-stream' : 'application/json' };
+    if (route.response === 'events' && typeof req.headers['last-event-id'] === 'string' && /^\d{1,16}$/.test(req.headers['last-event-id'])) headers['Last-Event-ID'] = req.headers['last-event-id'];
     if (token) headers.Authorization = 'Bearer ' + token;
-    const upstream = http.request({ hostname: target.hostname, port: target.port || 80, method: req.method, path: raw, headers, timeout: 25000 }, (reply) => {
+    const upstream = http.request({ hostname: target.hostname, port: target.port || 80, method: req.method, path: raw, headers, timeout: route.response === 'events' ? 90000 : route.body === 'upload' ? 180000 : 30000 }, (reply) => {
       const status = reply.statusCode ?? 502;
       const type = (reply.headers['content-type'] ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
-      const allowedType = route.media && status < 400 ? /^image\/(?:png|jpeg|gif|webp)$/.test(type) : type === 'application/json';
+      const allowedType = status < 400 && route.response === 'media' ? /^image\/(?:png|jpeg|gif|webp)$/.test(type) : status < 400 && route.response === 'events' ? type === 'text/event-stream' : type === 'application/json';
       if (status < 200 || (status >= 300 && status < 400) || !allowedType) {
         reply.destroy(); fail(res, 502, 'invalid_upstream_response'); return;
       }
       res.writeHead(status, {
         'Content-Type': type,
-        'Cache-Control': route.media && status < 400 ? 'private, no-cache' : 'no-store',
+        'Cache-Control': route.response === 'media' && status < 400 ? 'private, no-cache' : 'no-store',
         'X-Content-Type-Options': 'nosniff',
         'Content-Security-Policy': "default-src 'none'",
         'Referrer-Policy': 'no-referrer',
         ...(typeof reply.headers['content-length'] === 'string' ? { 'Content-Length': reply.headers['content-length'] } : {}),
       });
+      if (route.response === 'events') res.flushHeaders();
       reply.on('error', () => res.destroy());
       reply.pipe(res);
     });
     upstream.on('timeout', () => { fail(res, 504, 'timeout'); upstream.destroy(); });
     upstream.on('error', () => { if (!res.writableEnded) fail(res, 502, 'backend_unavailable'); });
     res.on('close', () => upstream.destroy());
-    upstream.end();
+    req.on('aborted', () => upstream.destroy());
+    if (route.body === 'none') upstream.end(); else req.pipe(upstream);
     return true;
   };
 }

@@ -4,6 +4,10 @@ export type Query = Readonly<Record<string, string | number | undefined>>;
 export interface HttpClient {
   get(path: string, query?: Query, context?: RequestContext): Promise<unknown>;
 }
+export interface MutationClient {
+  post(path: string, body?: unknown, context?: RequestContext): Promise<unknown>;
+}
+export type JsonClient = HttpClient & MutationClient;
 export function invalidResponse(): never { throw new AppError('unavailable', '後端回應格式不符。'); }
 export function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return invalidResponse();
@@ -26,23 +30,41 @@ export function apiPath(path: string, query?: Query): string {
   for (const [key, value] of Object.entries(query ?? {})) if (value !== undefined) params.set(key, String(value));
   return path + (params.size ? '?' + params.toString() : '');
 }
-export function createHttpClient(): HttpClient {
-  return { async get(path, query, context) {
+export function responseError(status: number): AppError {
+  const code = status === 401 ? 'unauthenticated' : status === 403 ? 'forbidden' : status === 404 ? 'not_found' : status === 409 ? 'conflict' : status === 429 ? 'rate_limited' : status === 504 ? 'timeout' : status >= 500 ? 'unavailable' : 'validation';
+  return new AppError(code, 'API 請求未完成（HTTP ' + status + '）。', status >= 500 || status === 429);
+}
+export function createHttpClient(request: typeof fetch = fetch): JsonClient {
+  async function call(method: 'GET' | 'POST', path: string, query: Query | undefined, body: unknown, context?: RequestContext): Promise<unknown> {
     abortIfNeeded(context?.signal);
+    const url = apiPath(path, query);
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    const payload = body === undefined ? undefined : JSON.stringify(body);
+    if (payload !== undefined) headers['Content-Type'] = 'application/json';
     let response: Response;
     try {
-      response = await fetch(apiPath(path, query), { method: 'GET', credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal: context?.signal ?? null, headers: { Accept: 'application/json' } });
+      response = await request(url, { method, credentials: 'omit', cache: 'no-store', redirect: 'error', signal: context?.signal ?? null, headers, ...(payload === undefined ? {} : { body: payload }) });
     } catch {
+      if (method === 'POST') throw new AppError('acceptance_unknown', '操作結果未知，請先確認後端狀態。');
       if (context?.signal?.aborted) throw new AppError('canceled', '請求已取消。');
       throw new AppError('offline', '無法連線至本機 API。', true);
     }
     if (!response.ok) {
-      const status = response.status;
-      const code = status === 401 ? 'unauthenticated' : status === 403 ? 'forbidden' : status === 404 ? 'not_found' : status === 409 ? 'conflict' : status === 429 ? 'rate_limited' : status === 504 ? 'timeout' : status >= 500 ? 'unavailable' : 'validation';
-      throw new AppError(code, 'API 請求未完成（HTTP ' + status + '）。', status >= 500 || status === 429);
+      if (method === 'POST' && response.status >= 500) throw new AppError('acceptance_unknown', '操作結果未知，請先確認後端狀態。');
+      throw responseError(response.status);
     }
-    if (response.headers.get('content-type')?.split(';')[0]?.trim() !== 'application/json') return invalidResponse();
+    if (response.headers.get('content-type')?.split(';')[0]?.trim() !== 'application/json') {
+      if (method === 'POST') throw new AppError('acceptance_unknown', '操作結果未知。');
+      return invalidResponse();
+    }
     try { return await response.json() as unknown; }
-    catch { return invalidResponse(); }
-  } };
+    catch {
+      if (method === 'POST') throw new AppError('acceptance_unknown', '操作結果未知。');
+      return invalidResponse();
+    }
+  }
+  return {
+    get: (path, query, context) => call('GET', path, query, undefined, context),
+    post: (path, body, context) => call('POST', path, undefined, body, context),
+  };
 }
