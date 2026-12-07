@@ -1,8 +1,9 @@
 import type { RuntimeConfig } from './config.ts';
+import { createUploadTransport } from '../infrastructure/http/upload.ts';
 import { createEventStreamTransport } from '../infrastructure/http/events.ts';
 import { createHttpClient } from '../infrastructure/http/client.ts';
 import { createOfflineLibraryAPI, createLiveLibraryAPI } from '../features/library/index.ts';
-import { createOfflineUploadAPI, UploadQueue } from '../features/upload/index.ts';
+import { createOfflineUploadAPI, createLiveUploadAPI, LiveUploadQueue, UploadQueue } from '../features/upload/index.ts';
 import { createOfflineSearchAPI } from '../features/search/index.ts';
 import { createOfflineAnalysisAPI } from '../features/analysis/index.ts';
 import { createOfflineJobsAPI, createOfflineJobEvents, createLiveJobsAPI, createLiveJobEvents } from '../features/jobs/index.ts';
@@ -11,11 +12,12 @@ import { createOfflineSystemAPI, createLiveSystemAPI, StatusController } from '.
 export function createScope(config: RuntimeConfig) {
   const http = config.dataSource.mode === 'live' ? createHttpClient() : null;
   const status = new StatusController(http ? createLiveSystemAPI(http) : createOfflineSystemAPI(), config.modules.system.checkTimeoutMs);
-  const queue = new UploadQueue(config.modules.upload);
+  const upload = http ? createLiveUploadAPI(http, createUploadTransport()) : createOfflineUploadAPI();
+  const queue = http ? new LiveUploadQueue(config.modules.upload, upload) : new UploadQueue(config.modules.upload);
   return {
     config, status, queue,
     library: http ? createLiveLibraryAPI(http) : createOfflineLibraryAPI(),
-    upload: createOfflineUploadAPI(),
+    upload,
     search: config.modules.search.enabled ? createOfflineSearchAPI() : null,
     analysis: config.modules.analysis.enabled ? createOfflineAnalysisAPI() : null,
     jobs: http ? createLiveJobsAPI(http) : createOfflineJobsAPI(),

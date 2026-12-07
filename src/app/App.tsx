@@ -54,7 +54,7 @@ export function App({ scope }: {
       case 'tags': return <TagsPage api={scope.library} limit={config.modules.library.pageSize} />;
       case 'pools': return <PoolsPage api={scope.library} limit={config.modules.library.pageSize} />;
       case 'history': return <HistoryPage api={scope.library} limit={config.modules.library.pageSize} />;
-      case 'upload': return config.modules.upload.enabled ? <UploadPage queue={scope.queue} config={config.modules.upload} analysisEnabled={config.modules.analysis.enabled} /> : <DisabledPage />;
+      case 'upload': return config.modules.upload.enabled ? <UploadPage queue={scope.queue} api={scope.upload} config={config.modules.upload} analysisEnabled={config.modules.analysis.enabled} /> : <DisabledPage />;
       case 'search': return scope.search ? <SearchPage api={scope.search} /> : <DisabledPage />;
       case 'jobs': return config.modules.jobs.enabled ? <JobsPage api={scope.jobs} limit={config.modules.jobs.pageSize} /> : <DisabledPage />;
       case 'job': return config.modules.jobs.enabled ? <JobDetailPage key={route.jobId} api={scope.jobs} events={scope.events} id={route.jobId} /> : <DisabledPage />;

@@ -1,0 +1,43 @@
+import type { HttpClient } from '../../infrastructure/http/client.ts';
+import { array, integer, invalidResponse, record, string, uuid } from '../../infrastructure/http/client.ts';
+import type { UploadTransport } from '../../infrastructure/http/upload.ts';
+import { AppError } from '../../core/errors.ts';
+import type { UploadAPI, UploadReceipt } from './contract.ts';
+export function mapReceipt(value: unknown): UploadReceipt {
+  const r = record(value);
+  return {
+    idempotencyKey: string(r.idempotency_key), jobId: uuid(r.job_id), assetId: uuid(r.asset_id), revision: integer(r.asset_revision),
+    plan: string(r.plan_version), state: string(r.state), storageState: r.storage_state == null ? null : string(r.storage_state),
+    externalTransfer: null,
+  };
+}
+export function createLiveUploadAPI(http: HttpClient, transport: UploadTransport): UploadAPI {
+  return {
+    async submit(intent, onProgress, context) {
+      if (intent.plan === 'p2-semantic-v3' && !intent.externalTransferApproved)
+        throw new AppError('forbidden', 'AI 圖片外傳尚未核准。');
+      const response = await transport.send('/v1/uploads',
+        { plan: intent.plan, external_transfer: intent.externalTransferApproved && intent.plan === 'p2-semantic-v3' ? 'approve' : undefined },
+        intent.file, intent.contentType, intent.idempotencyKey, onProgress, context);
+      try {
+        const r = record(response); const asset = record(r.asset);
+        const transfer = r.external_transfer;
+        return {
+          idempotencyKey: intent.idempotencyKey, jobId: uuid(r.id), assetId: uuid(asset.id), revision: integer(asset.revision),
+          plan: string(r.plan_version), state: string(r.state), storageState: null,
+          externalTransfer: transfer === 'approved' || transfer === 'failed' ? transfer : null,
+        };
+      } catch { throw new AppError('acceptance_unknown', '受理回應無法驗證，請先查詢收據。'); }
+    },
+    async lookupReceipt(key, context) {
+      const result = record(await http.get('/v1/uploads', { idempotency_key: key, limit: 1 }, context));
+      const items = array(result.receipts).map(mapReceipt);
+      if (items.length > 1 || items.some((r) => r.idempotencyKey !== key)) return invalidResponse();
+      return items[0] ?? null;
+    },
+    async listReceipts(query, context) {
+      const result = record(await http.get('/v1/uploads', { limit: query.limit, cursor: query.cursor }, context));
+      return { items: array(result.receipts).map(mapReceipt), nextCursor: result.next_cursor == null ? null : string(result.next_cursor), total: null };
+    },
+  };
+}
