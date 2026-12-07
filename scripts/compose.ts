@@ -6,8 +6,8 @@ try {
   if (action !== 'up' && action !== 'down' && action !== 'config')
     throw new Error('Use up, down, or config.');
   const settings = loadLaunch();
-  if (action !== 'down')
-    readConfig(settings);
+  if (action !== 'down' && readConfig(settings).dataSource.mode !== 'offline')
+    throw new Error('Static container mode is offline only; use the loopback host gateway for live integration.');
   const engine = process.env.CONTAINER_ENGINE ?? 'docker';
   if (engine !== 'docker' && engine !== 'podman')
     throw new Error('CONTAINER_ENGINE must be docker or podman.');

@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { createLocalGateway } from './gateway.ts';
 import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { loadLaunch, readConfig, ROOT } from './launch.ts';
@@ -6,10 +7,12 @@ import { forbiddenPath, isAppPath, safePath, staticHeaders } from './http-policy
 async function main() {
   const launch = loadLaunch();
   const config = readConfig(launch);
+  const gateway = config.dataSource.mode === 'live' ? createLocalGateway(Number(launch.BOOELUO_WEB_HOST_PORT), ROOT) : null;
   const dist = path.join(ROOT, 'dist');
   if (!existsSync(path.join(dist, 'index.html')))
     throw new Error('Build the frontend before running preview.');
   const server = http.createServer((request, response) => {
+    if (gateway?.(request, response)) return;
     for (const [key, value] of Object.entries(staticHeaders))
       response.setHeader(key, value);
     response.setHeader('Cache-Control', 'no-store');
@@ -53,7 +56,7 @@ async function main() {
     }
   });
   server.on('error', () => { console.error('Frontend server could not start; check bind address and port.'); process.exitCode = 1; });
-  server.listen(Number(launch.BOOELUO_WEB_HOST_PORT), launch.BOOELUO_WEB_BIND_HOST, () => console.log(`Frontend preview: http://127.0.0.1:${launch.BOOELUO_WEB_HOST_PORT}; backend OFFLINE.`));
+  server.listen(Number(launch.BOOELUO_WEB_HOST_PORT), launch.BOOELUO_WEB_BIND_HOST, () => console.log(`Frontend preview: http://127.0.0.1:${launch.BOOELUO_WEB_HOST_PORT}; mode ${config.dataSource.mode.toUpperCase()}.`));
   const stop = () => { server.close(); server.closeAllConnections(); };
   process.once('SIGTERM', stop);
   process.once('SIGINT', stop);

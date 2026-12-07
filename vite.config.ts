@@ -7,7 +7,7 @@ export default defineConfig(({ command }) => {
     root: ROOT,
     envDir: false,
     envPrefix: [],
-    plugins: launch ? [runtimeConfigPlugin(readConfig(launch))] : [],
+    plugins: launch ? [runtimeConfigPlugin(readConfig(launch), Number(launch.BOOELUO_WEB_DEV_PORT))] : [],
     // Vite's built-in TS/JSX transform is sufficient. No unused UI/build plugin.
     esbuild: { jsx: 'automatic' },
     build: { target: 'es2022', sourcemap: false, outDir: 'dist', emptyOutDir: true },

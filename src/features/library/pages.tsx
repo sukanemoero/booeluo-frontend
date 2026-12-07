@@ -19,7 +19,8 @@ export function PostsPage({ api, limit, tags, favorites = false, canUpload }: {
   const [draft, setDraft] = useState(tags);
   const [sort, setSort] = useState<'newest' | 'oldest'>('newest');
   const [view, setView] = useState<'grid' | 'list'>('grid');
-  const result = usePosts(api, tags, sort, limit, favorites);
+  const [page, setPage] = useState(1);
+  const result = usePosts(api, tags, sort, limit, favorites, String(page));
   function submit(event: FormEvent) { event.preventDefault(); navigate(`${favorites ? '/favorites' : '/posts'}${draft ? `?tags=${encodeURIComponent(draft.slice(0, 500))}` : ''}`); }
   return <>
     <PageHeader eyebrow="LIBRARY" title={favorites ? t.favorites : t.posts} description={t.noDataHelp} action={canUpload ? <Link className="button primary" href="/upload">
@@ -35,7 +36,7 @@ export function PostsPage({ api, limit, tags, favorites = false, canUpload }: {
       </label>
       <button className="button" type="submit">{t.submitSearch}</button>
       <label className="sr-only" htmlFor="post-order">Sort</label>
-      <select id="post-order" value={sort} onChange={(e) => setSort(e.target.value === 'oldest' ? 'oldest' : 'newest')}>
+      <select id="post-order" value={sort} onChange={(e) => { setPage(1); setSort(e.target.value === 'oldest' ? 'oldest' : 'newest'); }}>
         <option value="newest">{t.newest}</option>
         <option value="oldest">{t.oldest}</option>
       </select>
@@ -47,20 +48,21 @@ export function PostsPage({ api, limit, tags, favorites = false, canUpload }: {
 
     <div className="section-meta">
       <span>{tags ? `# ${tags}` : t.all}</span>
-      <span>{result.phase === 'success' ? `${result.data.total ?? '—'} posts` : '— posts'}</span>
+      <span>{result.phase === 'success' ? `${result.data.total ?? '—'} posts · 第 ${page} 頁` : '— posts'}</span>
     </div>
 
     <div className="panel gallery-panel">{result.phase === 'loading' ? <Loading /> : result.phase === 'error' ? <OfflineState error={result.error} retry={result.refresh} /> : result.data.items.length === 0 ? <EmptyState /> : <div className={`post-results ${view}`}>{result.data.items.map((post) => <Link className="post-card" key={`${post.ref.instanceId}:${post.ref.postId}`} href={`/posts/${encodeURIComponent(post.ref.instanceId)}/${encodeURIComponent(post.ref.postId)}`}>
-      <div className="post-placeholder"><Icon name="image" /></div>
+      <div className="post-placeholder">{post.media?.preview ? <img className="live-thumbnail" src={post.media.preview} alt={'#' + post.ref.postId} loading="lazy" /> : <Icon name="image" />}</div>
       <strong>#
         {post.ref.postId}
       </strong>
       <span className="muted">{post.tags.join(' ') || '—'}</span>
     </Link>)}</div>}</div>
 
+    {result.phase === 'success' && <div className="toolbar"><button className="button" disabled={page === 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>上一頁</button><span>第 {page} 頁</span><button className="button" disabled={!result.data.nextCursor || page >= 1000} onClick={() => setPage((p) => p + 1)}>下一頁</button></div>}
     <footer className="page-footnote">
       <span>{t.privacy}</span>
-      <span>API contract only / offline</span>
+      <span>資料以後端授權回應為準</span>
     </footer>
   </>;
 }
@@ -80,8 +82,8 @@ export function PostDetailPage({ api, refId, analysis }: {
     </div>
     {tab === 'analysis' ? analysis : result.phase === 'loading' ? <Loading /> : result.phase === 'error' ? <div className="panel"><OfflineState error={result.error} retry={result.refresh} /></div> : <div className="detail-grid">
       <div className="panel media-placeholder">
-        <Icon name="image" />
-        <p>{t.advancedUnavailable}</p>
+        {result.data.media?.sample || result.data.media?.preview || result.data.media?.original ? <img className="live-original" src={result.data.media.sample ?? result.data.media.preview ?? result.data.media.original ?? undefined} alt={'#' + refId.postId} /> : <><Icon name="image" /><p>沒有可讀取的授權圖片</p></>}
+        {result.data.media?.original && <a className="button" href={result.data.media.original} target="_blank" rel="noreferrer">開啟原圖</a>}
       </div>
       <section className="panel detail-metadata">
         <h2>{t.details}</h2>

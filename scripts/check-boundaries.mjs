@@ -25,7 +25,7 @@ for (const file of files) {
     if ((rel.startsWith('core/') || rel.startsWith('shared/') || rel.startsWith('infrastructure/')) && (toFeature || destination.startsWith('app/'))) failures.push(`${rel}: lower layer imports application/feature`);
     if (toFeature && fromFeature !== toFeature && !/\/(?:index|ui)\.ts$/.test(target)) failures.push(`${rel}: private feature import ${specifier}`);
   }
-  if (/\bfetch\s*\(/.test(code) && rel !== 'infrastructure/config/load.ts') failures.push(`${rel}: browser fetch outside the config reader`);
+  if (/\bfetch\s*\(/.test(code) && !['infrastructure/config/load.ts', 'infrastructure/http/client.ts'].includes(rel)) failures.push(`${rel}: browser fetch outside approved infrastructure`);
   if (/new\s+(?:XMLHttpRequest|EventSource|WebSocket)|dangerouslySetInnerHTML|createObjectURL|new\s+FileReader|createImageBitmap|\.arrayBuffer\s*\(/.test(code)) failures.push(`${rel}: forbidden transport, unsafe preview, or HTML injection`);
   if (/localStorage|sessionStorage|indexedDB/.test(code) && rel !== 'infrastructure/preferences/theme.ts') failures.push(`${rel}: unauthorized browser persistence`);
   graph.set(file, edges);

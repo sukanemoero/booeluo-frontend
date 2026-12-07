@@ -14,7 +14,7 @@ export function parseConfig(value: unknown) {
   const config = {
     schemaVersion: 1 as const,
     app: { name: text(a.name, 'app.name', 40), locale: choice(a.locale, 'app.locale', ['zh-TW']), theme: choice(a.theme, 'app.theme', ['light', 'dark', 'system']), initialRoute: choice(a.initialRoute, 'app.initialRoute', ['/posts', '/upload', '/search', '/jobs', '/system']) },
-    dataSource: { mode: choice(d.mode, 'dataSource.mode', ['offline']) },
+    dataSource: { mode: choice(d.mode, 'dataSource.mode', ['offline', 'live']) },
     modules: { library: parseLibraryConfig(m.library), upload: parseUploadConfig(m.upload), search: parseSearchConfig(m.search), analysis: parseAnalysisConfig(m.analysis), jobs: parseJobsConfig(m.jobs), system: parseSystemConfig(m.system) },
   };
   const enabled = { '/posts': true, '/upload': config.modules.upload.enabled, '/search': config.modules.search.enabled, '/jobs': config.modules.jobs.enabled, '/system': true };

@@ -10,6 +10,8 @@ export type Post = Readonly<{
   format: string | null;
   createdAt: string | null;
   thumbnail: MediaRef | null;
+  /** Authorized server routes, not a claim that a native Booru post passed the upload scanner. */
+  media?: Readonly<{ preview: string | null; sample: string | null; original: string | null }>;
 }>;
 export type PostQuery = PageRequest & Readonly<{
   tags: string;

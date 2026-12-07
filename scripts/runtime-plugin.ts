@@ -1,8 +1,11 @@
 import type { Plugin, ViteDevServer } from 'vite';
+import { createLocalGateway } from './gateway.ts';
+import { ROOT } from './launch.ts';
 import type { RuntimeConfig } from '../src/app/config.ts';
 import { forbiddenPath, safePath, staticHeaders } from './http-policy.ts';
 /** Private launch files are never served; only the validated public snapshot is exposed. */
-export function runtimeConfigPlugin(config: RuntimeConfig): Plugin {
+export function runtimeConfigPlugin(config: RuntimeConfig, port: number): Plugin {
+  const gateway = config.dataSource.mode === 'live' ? createLocalGateway(port, ROOT) : null;
   return {
     name: 'booeluo-public-runtime-config',
     configResolved(resolved) {
@@ -11,6 +14,7 @@ export function runtimeConfigPlugin(config: RuntimeConfig): Plugin {
     },
     configureServer(server: ViteDevServer) {
       server.middlewares.use((request, response, next) => {
+        if (gateway?.(request, response)) return;
         const pathname = safePath(request.url ?? '/');
         if (!pathname || forbiddenPath(pathname)) {
           response.statusCode = 404;
