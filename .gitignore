@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.artifacts/
+.env
+.env.*
+!.env.example
+conf/*.local.json
+.yarn/cache/
+.yarn/install-state.gz
+.yarn/unplugged/
+coverage/
+test-results/
+playwright-report/
+*.log
+.DS_Store

@@ -1,0 +1,11 @@
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const failures = [];
+if (!existsSync(path.join(root, 'yarn.lock'))) failures.push('A Yarn-generated yarn.lock must be created, verified, and committed.');
+if (!existsSync(path.join(root, 'dist/index.html'))) failures.push('A successful production build is required.');
+if (!existsSync(path.join(root, '.artifacts/browser-result.json'))) failures.push('Browser acceptance must pass.');
+else if (!JSON.parse(readFileSync(path.join(root, '.artifacts/browser-result.json'), 'utf8')).passed) failures.push('Browser acceptance did not pass.');
+if (!existsSync(path.join(root, '.artifacts/privacy-build.json')) || !JSON.parse(readFileSync(path.join(root, '.artifacts/privacy-build.json'), 'utf8')).passed) failures.push('The isolated sentinel/privacy build must pass.');
+if (failures.length) { console.error(`Not release-approved:\n${failures.map((f) => `- ${f}`).join('\n')}`); process.exitCode = 1; } else console.log('Local release prerequisites exist; review the exact dependency versions and recorded results before release.');

@@ -1,0 +1,25 @@
+import { choice, ConfigError, deepFreeze, integer, object, text } from '../core/config/validation.ts';
+import { parseLibraryConfig } from '../features/library/index.ts';
+import { parseUploadConfig } from '../features/upload/index.ts';
+import { parseSearchConfig } from '../features/search/index.ts';
+import { parseAnalysisConfig } from '../features/analysis/index.ts';
+import { parseJobsConfig } from '../features/jobs/index.ts';
+import { parseSystemConfig } from '../features/system/index.ts';
+export function parseConfig(value: unknown) {
+  const r = object(value, 'root', ['schemaVersion', 'app', 'dataSource', 'modules']);
+  integer(r.schemaVersion, 'schemaVersion', 1, 1);
+  const a = object(r.app, 'app', ['name', 'locale', 'theme', 'initialRoute']);
+  const d = object(r.dataSource, 'dataSource', ['mode']);
+  const m = object(r.modules, 'modules', ['library', 'upload', 'search', 'analysis', 'jobs', 'system']);
+  const config = {
+    schemaVersion: 1 as const,
+    app: { name: text(a.name, 'app.name', 40), locale: choice(a.locale, 'app.locale', ['zh-TW']), theme: choice(a.theme, 'app.theme', ['light', 'dark', 'system']), initialRoute: choice(a.initialRoute, 'app.initialRoute', ['/posts', '/upload', '/search', '/jobs', '/system']) },
+    dataSource: { mode: choice(d.mode, 'dataSource.mode', ['offline']) },
+    modules: { library: parseLibraryConfig(m.library), upload: parseUploadConfig(m.upload), search: parseSearchConfig(m.search), analysis: parseAnalysisConfig(m.analysis), jobs: parseJobsConfig(m.jobs), system: parseSystemConfig(m.system) },
+  };
+  const enabled = { '/posts': true, '/upload': config.modules.upload.enabled, '/search': config.modules.search.enabled, '/jobs': config.modules.jobs.enabled, '/system': true };
+  if (!enabled[config.app.initialRoute])
+    throw new ConfigError('app.initialRoute', 'the selected page is disabled');
+  return deepFreeze(config);
+}
+export type RuntimeConfig = ReturnType<typeof parseConfig>;

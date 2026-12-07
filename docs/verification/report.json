@@ -1,0 +1,44 @@
+{
+  "date": "2026-12-07",
+  "delivery": "offline source implementation",
+  "reportScope": "Historical snapshot from before the committed lockfile and pinned production build were available; current verification is documented in docs/verification.md.",
+  "releaseApproved": false,
+  "actualEnvironment": {
+    "node": "22.16.0",
+    "typescript": "5.8.3",
+    "nodeTypes": "22.19.7 (existing cache)",
+    "reactCompatibilityRuntime": "18.2.0 (installed JupyterLab vendor; NOT shipped)",
+    "chromium": "144.0.7559.96",
+    "nginx": "1.26.3"
+  },
+  "passed": {
+    "unitTests": 92,
+    "unitFailures": 0,
+    "boundarySourceFiles": 60,
+    "coreStrictTypecheck": true,
+    "nonReactToolingAndTestStrictTypecheck": true,
+    "reactTsxSyntaxTranspile": true,
+    "componentBrowserScenarios": 9,
+    "componentBrowserExceptions": 0,
+    "httpChecks": 60
+  },
+  "blockedOrNotRun": [
+    "Yarn 4.19.0 dependency installation and generated yarn.lock",
+    "Pinned React 19.2.8 / TypeScript 5.9.3 full typecheck",
+    "Vite 7.3.8 production build",
+    "Production build sentinel/privacy test",
+    "Playwright URL-based full E2E: Chromium URLBlocklist=*",
+    "Docker / Podman execution and exact image-tag compatibility",
+    "Firefox, WebKit, Windows, macOS, ARM and production deployment",
+    "React development-only StrictMode effect replay in the pinned Vite dev server"
+  ],
+  "notImplementedByDesign": [
+    "Live API, auth, SSE and media adapters",
+    "Backend probing",
+    "Actual upload transfer, scanning, decode, durable storage or AI",
+    "Graph / Atlas and production exposure"
+  ],
+  "networkLimitation": "Package download/DNS unavailable in the authoring runtime. Browser policy blocks URL navigation. Neither control was disabled.",
+  "compatibilityScope": "Actual React components and interactions tested with genuine React18.2 using an injected memory NavigationPort on a blank Chromium page. This does NOT establish React19/Vite build or HTTP-navigation acceptance.",
+  "httpScope": "Actual authored Node preview server and isolated host Nginx template adaptation tested; temporary compatibility assets used, not a production Vite build."
+}

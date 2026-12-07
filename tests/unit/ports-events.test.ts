@@ -1,0 +1,14 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createOfflineLibraryAPI } from '../../src/features/library/index.ts';
+import { createOfflineUploadAPI } from '../../src/features/upload/index.ts';
+import { createOfflineSearchAPI } from '../../src/features/search/index.ts';
+import { createOfflineAnalysisAPI } from '../../src/features/analysis/index.ts';
+import { classifyEvent, createOfflineJobEvents, createOfflineJobsAPI } from '../../src/features/jobs/index.ts';
+import { AppError, safeError } from '../../src/core/errors.ts';
+test('all feature read ports reject offline, not successful empty data', async () => { const calls = [createOfflineLibraryAPI().listPosts({ tags: '', sort: 'newest', limit: 40 }), createOfflineUploadAPI().lookupReceipt('key'), createOfflineSearchAPI().listSpaces(), createOfflineAnalysisAPI().getAnalysis({ instanceId: 'x', postId: 'y' }), createOfflineJobsAPI().listJobs({ limit: 20 })]; await Promise.all(calls.map((promise) => assert.rejects(promise, (e: unknown) => e instanceof AppError && e.code === 'offline'))); });
+test('aborted operations are canceled, not relabeled offline', async () => { const c = new AbortController(); c.abort(); await assert.rejects(createOfflineJobsAPI().getJob('x', { signal: c.signal }), (e: unknown) => e instanceof AppError && e.code === 'canceled'); });
+test('offline mutations cannot falsely succeed', async () => { await assert.rejects(createOfflineUploadAPI().requestCancel('x')); await assert.rejects(createOfflineLibraryAPI().setFavorite({ instanceId: 'a', postId: 'b' }, { favorite: true })); });
+test('unsubscribe prevents queued event status and no stream is created', async () => { let calls = 0; const off = createOfflineJobEvents().subscribe({ jobId: 'x', afterCursor: null }, () => calls++, () => calls++); off(); await Promise.resolve(); assert.equal(calls, 0); });
+test('event ids are opaque; duplicate/late events are ignored, gaps resync', () => { const snapshot = { id: 'x', revision: 4, generation: 'g' }; const event = { id: 'opaque-z', jobId: 'x', generation: 'g', revision: 4, kind: 'changed' as const }; assert.equal(classifyEvent(snapshot, event), 'ignore'); assert.equal(classifyEvent(snapshot, { ...event, id: 'opaque-a', revision: 5 }), 'invalidate'); assert.equal(classifyEvent(snapshot, { ...event, revision: 7 }), 'resync'); assert.equal(classifyEvent(snapshot, { ...event, generation: 'old' }), 'resync'); assert.equal(classifyEvent(snapshot, { ...event, jobId: 'other' }), 'ignore'); });
+test('arbitrary exception messages do not leak', () => assert.ok(!safeError(new Error('SECRET_PRIVATE_HOST')).message.includes('SECRET_PRIVATE_HOST')));

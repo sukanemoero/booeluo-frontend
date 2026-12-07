@@ -1,0 +1,19 @@
+{
+  "passed": true,
+  "checks": [
+    "Real React18.2 component mount, StrictMode, offline shell",
+    "All feature pages render using injected memory NavigationPort",
+    "100 files, 90 blocked, 10 client rejected, no file reads, cross-route queue retained",
+    "New application scope clears unaccepted local queue",
+    "Manual status check stays offline; unobserved services remain unknown",
+    "390px responsive layout, dialog keyboard dismissal, no horizontal overflow",
+    "Dark theme interaction works when browser storage unavailable",
+    "Disabled feature removes nav and blocks direct memory route",
+    "No uncaught browser errors"
+  ],
+  "errors": [],
+  "browser": "144.0.7559.96",
+  "react": "18.2.0",
+  "typescriptTranspiler": "5.8.3",
+  "scope": "Component-only; no network navigation; memory NavigationPort; not pinned React19/Vite E2E"
+}

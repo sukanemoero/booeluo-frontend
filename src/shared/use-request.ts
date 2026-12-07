@@ -1,0 +1,36 @@
+import { useEffect, useState } from 'react';
+import { safeError, type AppError } from '../core/errors.ts';
+export type RequestState<T> = Readonly<{
+  phase: 'loading';
+  data: null;
+  error: null;
+}> | Readonly<{
+  phase: 'success';
+  data: T;
+  error: null;
+}> | Readonly<{
+  phase: 'error';
+  data: null;
+  error: AppError;
+}>;
+/** Feature hooks supply a stable useCallback loader. Teardown invalidates late results. */
+export function useRequest<T>(load: (signal: AbortSignal) => Promise<T>): RequestState<T> & {
+  refresh: () => void;
+} {
+  const [attempt, setAttempt] = useState(0);
+  const [state, setState] = useState<RequestState<T>>({ phase: 'loading', data: null, error: null });
+  useEffect(() => {
+    let current = true;
+    const controller = new AbortController();
+    setState({ phase: 'loading', data: null, error: null });
+    void Promise.resolve().then(() => load(controller.signal)).then((data) => {
+      if (current)
+        setState({ phase: 'success', data, error: null });
+    }, (error: unknown) => {
+      if (current)
+        setState({ phase: 'error', data: null, error: safeError(error) });
+    });
+    return () => { current = false; controller.abort(); };
+  }, [load, attempt]);
+  return { ...state, refresh: () => setAttempt((value) => value + 1) };
+}

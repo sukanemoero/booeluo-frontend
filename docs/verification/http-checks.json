@@ -1,0 +1,307 @@
+{
+  "passed": true,
+  "checks": [
+    {
+      "server": "node-preview-source",
+      "test": "/",
+      "passed": true
+    },
+    {
+      "server": "node-preview-source",
+      "test": "/posts",
+      "passed": true
+    },
+    {
+      "server": "node-preview-source",
+      "test": "/posts/demo/123",
+      "passed": true
+    },
+    {
+      "server": "node-preview-source",
+      "test": "/tags",
+      "passed": true
+    },
+    {
+      "server": "node-preview-source",
+      "test": "/pools",
+      "passed": true
+    },
+    {
+      "server": "node-preview-source",
+      "test": "/favorites",
+      "passed": true
+    },
+    {
+      "server": "node-preview-source",
+      "test": "/history",
+      "passed": true
+    },
+    {
+      "server": "node-preview-source",
+      "test": "/upload",
+      "passed": true
+    },
+    {
+      "server": "node-preview-source",
+      "test": "/search",
+      "passed": true
+    },
+    {
+      "server": "node-preview-source",
+      "test": "/jobs",
+      "passed": true
+    },
+    {
+      "server": "node-preview-source",
+      "test": "/jobs/id",
+      "passed": true
+    },
+    {
+      "server": "node-preview-source",
+      "test": "/system",
+      "passed": true
+    },
+    {
+      "server": "node-preview-source",
+      "test": "/settings",
+      "passed": true
+    },
+    {
+      "server": "node-preview-source",
+      "test": "/.env",
+      "passed": true
+    },
+    {
+      "server": "node-preview-source",
+      "test": "/.env.example",
+      "passed": true
+    },
+    {
+      "server": "node-preview-source",
+      "test": "/conf/frontend.json",
+      "passed": true
+    },
+    {
+      "server": "node-preview-source",
+      "test": "/scripts/launch.ts",
+      "passed": true
+    },
+    {
+      "server": "node-preview-source",
+      "test": "/docs/README.md",
+      "passed": true
+    },
+    {
+      "server": "node-preview-source",
+      "test": "/.git/config",
+      "passed": true
+    },
+    {
+      "server": "node-preview-source",
+      "test": "/v1/jobs",
+      "passed": true
+    },
+    {
+      "server": "node-preview-source",
+      "test": "/media/private",
+      "passed": true
+    },
+    {
+      "server": "node-preview-source",
+      "test": "/api/test",
+      "passed": true
+    },
+    {
+      "server": "node-preview-source",
+      "test": "/assets/missing.js",
+      "passed": true
+    },
+    {
+      "server": "node-preview-source",
+      "test": "/unknown",
+      "passed": true
+    },
+    {
+      "server": "node-preview-source",
+      "test": "/conf%2ffrontend.json",
+      "passed": true
+    },
+    {
+      "server": "node-preview-source",
+      "test": "/%2eenv",
+      "passed": true
+    },
+    {
+      "server": "node-preview-source",
+      "test": "/conf/../.env",
+      "passed": true
+    },
+    {
+      "server": "node-preview-source",
+      "test": "config-json-no-store",
+      "passed": true
+    },
+    {
+      "server": "node-preview-source",
+      "test": "frontend-not-backend-liveness",
+      "passed": true
+    },
+    {
+      "server": "node-preview-source",
+      "test": "HEAD without JSON body",
+      "passed": true
+    },
+    {
+      "server": "nginx-1.26.3-template",
+      "test": "/",
+      "passed": true
+    },
+    {
+      "server": "nginx-1.26.3-template",
+      "test": "/posts",
+      "passed": true
+    },
+    {
+      "server": "nginx-1.26.3-template",
+      "test": "/posts/demo/123",
+      "passed": true
+    },
+    {
+      "server": "nginx-1.26.3-template",
+      "test": "/tags",
+      "passed": true
+    },
+    {
+      "server": "nginx-1.26.3-template",
+      "test": "/pools",
+      "passed": true
+    },
+    {
+      "server": "nginx-1.26.3-template",
+      "test": "/favorites",
+      "passed": true
+    },
+    {
+      "server": "nginx-1.26.3-template",
+      "test": "/history",
+      "passed": true
+    },
+    {
+      "server": "nginx-1.26.3-template",
+      "test": "/upload",
+      "passed": true
+    },
+    {
+      "server": "nginx-1.26.3-template",
+      "test": "/search",
+      "passed": true
+    },
+    {
+      "server": "nginx-1.26.3-template",
+      "test": "/jobs",
+      "passed": true
+    },
+    {
+      "server": "nginx-1.26.3-template",
+      "test": "/jobs/id",
+      "passed": true
+    },
+    {
+      "server": "nginx-1.26.3-template",
+      "test": "/system",
+      "passed": true
+    },
+    {
+      "server": "nginx-1.26.3-template",
+      "test": "/settings",
+      "passed": true
+    },
+    {
+      "server": "nginx-1.26.3-template",
+      "test": "/.env",
+      "passed": true
+    },
+    {
+      "server": "nginx-1.26.3-template",
+      "test": "/.env.example",
+      "passed": true
+    },
+    {
+      "server": "nginx-1.26.3-template",
+      "test": "/conf/frontend.json",
+      "passed": true
+    },
+    {
+      "server": "nginx-1.26.3-template",
+      "test": "/scripts/launch.ts",
+      "passed": true
+    },
+    {
+      "server": "nginx-1.26.3-template",
+      "test": "/docs/README.md",
+      "passed": true
+    },
+    {
+      "server": "nginx-1.26.3-template",
+      "test": "/.git/config",
+      "passed": true
+    },
+    {
+      "server": "nginx-1.26.3-template",
+      "test": "/v1/jobs",
+      "passed": true
+    },
+    {
+      "server": "nginx-1.26.3-template",
+      "test": "/media/private",
+      "passed": true
+    },
+    {
+      "server": "nginx-1.26.3-template",
+      "test": "/api/test",
+      "passed": true
+    },
+    {
+      "server": "nginx-1.26.3-template",
+      "test": "/assets/missing.js",
+      "passed": true
+    },
+    {
+      "server": "nginx-1.26.3-template",
+      "test": "/unknown",
+      "passed": true
+    },
+    {
+      "server": "nginx-1.26.3-template",
+      "test": "/conf%2ffrontend.json",
+      "passed": true
+    },
+    {
+      "server": "nginx-1.26.3-template",
+      "test": "/%2eenv",
+      "passed": true
+    },
+    {
+      "server": "nginx-1.26.3-template",
+      "test": "/conf/../.env",
+      "passed": true
+    },
+    {
+      "server": "nginx-1.26.3-template",
+      "test": "config-json-no-store",
+      "passed": true
+    },
+    {
+      "server": "nginx-1.26.3-template",
+      "test": "frontend-not-backend-liveness",
+      "passed": true
+    },
+    {
+      "server": "nginx-1.26.3-template",
+      "test": "HEAD without JSON body",
+      "passed": true
+    }
+  ],
+  "assetBasis": "Isolated React18 compatibility assets; production Vite build not available",
+  "nginxTemplate": "Host nginx1.26.3, adapted isolated paths and port; Docker image not tested"
+}

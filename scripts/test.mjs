@@ -1,0 +1,10 @@
+import { readdirSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const directory = path.join(root, 'tests/unit');
+const files = readdirSync(directory).filter((file) => file.endsWith('.test.ts')).sort().map((file) => path.join(directory, file));
+if (!files.length) throw new Error('No tests discovered.');
+const result = spawnSync(process.execPath, ['--experimental-strip-types', '--test', ...files], { cwd: root, stdio: 'inherit' });
+process.exitCode = result.status ?? 1;

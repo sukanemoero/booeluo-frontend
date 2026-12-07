@@ -1,0 +1,32 @@
+export type ErrorCode = 'offline' | 'unauthenticated' | 'forbidden' | 'not_found' | 'conflict' | 'validation' | 'rate_limited' | 'unavailable' | 'timeout' | 'acceptance_unknown' | 'unsupported' | 'canceled' | 'unknown';
+export class AppError extends Error {
+  readonly code: ErrorCode;
+  readonly retryable: boolean;
+  constructor(code: ErrorCode, safeMessage: string, retryable = false) {
+    super(safeMessage);
+    this.name = 'AppError';
+    this.code = code;
+    this.retryable = retryable;
+  }
+}
+export function abortIfNeeded(signal?: AbortSignal): void {
+  if (signal?.aborted)
+    throw new AppError('canceled', 'Request canceled.');
+}
+export function offline<T>(signal?: AbortSignal): Promise<T> {
+  try {
+    abortIfNeeded(signal);
+  }
+  catch (error) {
+    return Promise.reject(error);
+  }
+  return Promise.reject(new AppError('offline', 'No backend adapter is installed.', false));
+}
+/** Do not display arbitrary exception messages, URLs, paths, or server payloads. */
+export function safeError(error: unknown): AppError {
+  if (error instanceof AppError)
+    return error;
+  if (error instanceof DOMException && error.name === 'AbortError')
+    return new AppError('canceled', 'Request canceled.');
+  return new AppError('unknown', 'The operation could not be completed.');
+}

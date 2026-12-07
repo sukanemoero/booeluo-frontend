@@ -1,0 +1,29 @@
+name: ${COMPOSE_PROJECT_NAME:-booeluo-frontend}
+services:
+  frontend:
+    image: localhost/booeluo/frontend:${BOOELUO_WEB_IMAGE_TAG:-0.3.0-offline}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "${BOOELUO_WEB_BIND_HOST:-127.0.0.1}:${BOOELUO_WEB_HOST_PORT:-3000}:8080"
+    volumes:
+      - type: bind
+        source: ${BOOELUO_WEB_CONFIG_FILE:-./conf/frontend.json}
+        target: /etc/booeluo-web/runtime-config.json
+        read_only: true
+        bind:
+          create_host_path: false
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: [CMD, wget, -q, --spider, http://127.0.0.1:8080/healthz]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    restart: "no"

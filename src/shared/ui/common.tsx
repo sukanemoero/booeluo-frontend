@@ -1,0 +1,86 @@
+import type { ReactNode } from 'react';
+import type { AppError } from '../../core/errors.ts';
+import { t } from '../text.ts';
+import { Link } from '../navigation.tsx';
+import { Icon, type IconName } from './Icon.tsx';
+export function PageHeader({ eyebrow, title, description, action }: {
+  eyebrow: string;
+  title: string;
+  description: string;
+  action?: ReactNode;
+}) {
+  return <header className="page-header">
+    <div>
+      <p className="eyebrow">{eyebrow}</p>
+      <h1>{title}</h1>
+      <p className="muted page-description">{description}</p>
+    </div>
+    {action}
+  </header>;
+}
+export function Badge({ children, tone = 'neutral' }: {
+  children: ReactNode;
+  tone?: 'neutral' | 'offline' | 'good';
+}) {
+  return <span className={`badge badge-${tone}`}>
+    <span className="status-dot" />
+    {children}
+  </span>;
+}
+export function EmptyState({ icon = 'image', title = t.noData, description = t.noDataHelp, action }: {
+  icon?: IconName;
+  title?: string;
+  description?: string;
+  action?: ReactNode;
+}) {
+  return <div className="empty-state">
+    <span className="empty-icon"><Icon name={icon} /></span>
+    <h2>{title}</h2>
+    <p>{description}</p>
+    {action}
+  </div>;
+}
+export function OfflineState({ error, retry, compact = false }: {
+  error?: AppError;
+  retry?: () => void;
+  compact?: boolean;
+}) {
+  return <section className={`offline-state ${compact ? 'compact' : ''}`} aria-label={t.unavailable}>
+    <div className="empty-icon"><Icon name="offline" /></div>
+    <Badge tone="offline">{t.backendOffline}</Badge>
+    <h2>{t.unavailable}</h2>
+    <p>{t.noAdapter}</p>
+    {error && <code className="error-code">{error.code === 'offline' ? 'BACKEND_ADAPTER_NOT_INSTALLED' : error.code.toUpperCase()}</code>}
+    <div className="button-row">
+      {retry && <button className="button" onClick={retry}>
+        <Icon name="refresh" />
+        {t.retry}
+      </button>}
+      <Link className="text-link" href="/system">
+        {t.system}
+        <Icon name="arrow" />
+      </Link>
+    </div>
+  </section>;
+}
+export function Loading() {
+  return <div className="loading" role="status">
+    <span className="spinner" />
+    {t.loading}
+  </div>;
+}
+export function Notice({ children }: {
+  children: ReactNode;
+}) {
+  return <div className="notice">
+    <Icon name="shield" />
+    <p>{children}</p>
+  </div>;
+}
+export function DisabledPage() { return <EmptyState icon="settings" title={t.disabledPage} description={t.configRestart} action={<Link className="button" href="/posts">{t.back}</Link>} />; }
+export function NotFound() { return <EmptyState title={t.notFound} description="404" action={<Link className="button" href="/posts">{t.back}</Link>} />; }
+export function formatBytes(value: number): string {
+  if (value < 1024)
+    return `${value} B`; if (value < 1024 ** 2)
+    return `${(value / 1024).toFixed(1)} KiB`; return `${(value / 1024 ** 2).toFixed(1)} MiB`;
+}

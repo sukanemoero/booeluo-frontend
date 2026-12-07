@@ -1,0 +1,42 @@
+{
+  "name": "booeluo-frontend",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "license": "UNLICENSED",
+  "packageManager": "yarn@4.19.0",
+  "engines": {
+    "node": ">=22.12.0 <27"
+  },
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "yarn typecheck && vite build",
+    "preview": "node --experimental-strip-types scripts/serve.ts",
+    "config:check": "node --experimental-strip-types scripts/config-check.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node scripts/test.mjs",
+    "boundaries": "node scripts/check-boundaries.mjs",
+    "check": "yarn config:check && yarn boundaries && yarn typecheck && yarn test && yarn build",
+    "test:e2e": "node tests/e2e/browser.mjs",
+    "test:browser:install": "playwright install chromium",
+    "compose:config": "node --experimental-strip-types scripts/compose.ts config",
+    "up": "node --experimental-strip-types scripts/compose.ts up",
+    "down": "node --experimental-strip-types scripts/compose.ts down",
+    "release:check": "node scripts/release-check.mjs",
+    "typecheck:core": "tsc --project tsconfig.core.json",
+    "test:build-privacy": "node scripts/build-privacy.mjs",
+    "init:env": "node scripts/init.mjs"
+  },
+  "dependencies": {
+    "react": "19.2.8",
+    "react-dom": "19.2.8"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.7",
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "playwright": "1.57.0",
+    "typescript": "5.9.3",
+    "vite": "7.3.8"
+  }
+}

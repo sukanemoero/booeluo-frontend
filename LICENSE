@@ -1,0 +1,3 @@
+No open-source license has been selected for this repository.
+
+The repository owner should choose and add the appropriate license before an intended public release. package.json intentionally uses UNLICENSED. Third-party dependencies retain their own licenses; no third-party React runtime, font files or dependency cache is bundled in this source archive.

@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "app": {
+    "name": "booeluo",
+    "locale": "zh-TW",
+    "theme": "system",
+    "initialRoute": "/posts"
+  },
+  "dataSource": {
+    "mode": "offline"
+  },
+  "modules": {
+    "library": {
+      "pageSize": 40,
+      "thumbnailSize": "medium"
+    },
+    "upload": {
+      "enabled": true,
+      "maxConcurrent": 3,
+      "maxFilesPerBatch": 100,
+      "maxQueueItems": 200,
+      "maxFileBytes": 16777216,
+      "allowedExtensions": [
+        ".png",
+        ".jpg",
+        ".jpeg"
+      ]
+    },
+    "search": {
+      "enabled": true,
+      "pageSize": 40
+    },
+    "analysis": {
+      "enabled": true
+    },
+    "jobs": {
+      "enabled": true,
+      "pageSize": 30
+    },
+    "system": {
+      "checkTimeoutMs": 3000
+    }
+  }
+}
