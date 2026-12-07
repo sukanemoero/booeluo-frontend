@@ -1,0 +1,43 @@
+import { CapabilityCatalog } from '../core/capabilities.ts';
+import type { CapabilityContext, CapabilityEvidence } from '../core/capabilities.ts';
+import { libraryCapabilities } from '../features/library/index.ts';
+import { uploadCapabilities } from '../features/upload/index.ts';
+import { jobsCapabilities } from '../features/jobs/index.ts';
+import { createSearchExtensions, searchCapabilities } from '../features/search/index.ts';
+import { createAnalysisExtensions, analysisCapabilities } from '../features/analysis/index.ts';
+import { createGraphSlot, graphCapabilities } from '../features/graph/index.ts';
+import { createAtlasSlot, atlasCapabilities } from '../features/atlas/index.ts';
+import { createReviewSlot, reviewCapabilities } from '../features/review/index.ts';
+import type { StatusSnapshot } from '../features/system/index.ts';
+import type { RuntimeConfig } from './config.ts';
+/** Composition owns the slots, not their implementation or UI. */
+export function createDeferredPorts() {
+  return Object.freeze({
+    search: createSearchExtensions(), analysis: createAnalysisExtensions(),
+    graph: createGraphSlot(), atlas: createAtlasSlot(), review: createReviewSlot(),
+  });
+}
+export type DeferredPorts = ReturnType<typeof createDeferredPorts>;
+export function createCapabilityCatalog(config: RuntimeConfig, ports: DeferredPorts): CapabilityCatalog {
+  return new CapabilityCatalog([
+    ...libraryCapabilities(),
+    ...uploadCapabilities(config.modules.upload.enabled, config.modules.analysis.enabled, config.dataSource.mode === 'live'),
+    ...jobsCapabilities(config.modules.jobs.enabled),
+    ...searchCapabilities(config.modules.search.enabled, ports.search),
+    ...analysisCapabilities(config.modules.analysis.enabled, ports.analysis),
+    ...graphCapabilities(ports.graph),
+    ...atlasCapabilities(ports.atlas),
+    ...reviewCapabilities(ports.review),
+    { id: 'system.workspace', label: '系統狀態', configured: true, implemented: true },
+    { id: 'settings.workspace', label: '介面設定', configured: true, implemented: true },
+  ]);
+}
+export function capabilityContext(mode: RuntimeConfig['dataSource']['mode'], health: StatusSnapshot): CapabilityContext {
+  const evidence: Record<string, CapabilityEvidence> = {};
+  for (const service of health.services) {
+    evidence[service.id] = service.state === 'online' ? { state: 'ready', reason: 'service_observed' }
+      : { state: 'unavailable', reason: service.state === 'offline' ? 'dependency_offline' : service.state === 'degraded' ? 'dependency_degraded' : 'dependency_not_observed' };
+  }
+  // No admin access is inferred from worker health or an optional administrator token.
+  return { mode, evidence };
+}
