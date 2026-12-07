@@ -1,12 +1,16 @@
 # Verification report - 2026-12-07
 
-## Verdict
+## Scope of evidence
+
+The results below describe the historical offline baseline (`452a0eb1`), not the subsequent Live Mode and capability commits on dev. Current dev build, security, backend and browser acceptance have not been rerun. No new test result is claimed by this documentation update.
+
+## Historical offline verdict
 
 The offline frontend passes immutable dependency installation and the current source, type, unit, production-build and build-privacy checks. **Release acceptance is not complete:** URL-based Playwright E2E, `release:check`, and Docker/Podman container acceptance have not been run.
 
-The committed `yarn.lock` installed successfully with Yarn 4.19.0. The pinned React19.2.8, TypeScript5.9.3 and Vite7.3.8 dependencies were used for the current full typecheck and production build.
+The committed `yarn.lock` installed successfully with Yarn 4.19.0. The pinned React19.2.8, TypeScript5.9.3 and Vite7.3.8 dependencies were used for the historical full typecheck and production build.
 
-## Current checkout: actual completed checks
+## Offline baseline: actual completed checks
 
 | Check | Actual result | Scope / version |
 |---|---|---|

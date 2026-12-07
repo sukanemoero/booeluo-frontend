@@ -4,23 +4,23 @@
 
 ## Status
 
-This repository currently ships an **offline-only frontend with API abstractions**. The application starts in offline mode; starting a backend does not enable live integration because no live adapter or backend URL setting is included.
+The `dev` branch includes experimental local Live Mode and default Offline Mode. Library, System, Upload and Jobs/SSE adapters are present; Search and Analysis remain offline. Capability ports are reserved; UI gating is pending. Live integration has not completed acceptance.
 
-The committed lockfile installs immutably with Yarn 4.19.0. The current checkout passes configuration validation, boundary checks, strict typechecking, 92 unit/contract tests, the Vite 7.3.8 production build, and the build-privacy check. URL-based Playwright E2E, `release:check`, and Docker/Podman acceptance have not been run, so release acceptance is not complete. See the [verification report](docs/verification.md) for dated evidence from 2026-12-07.
+Historical offline baseline checks passed (92 unit tests, build, typecheck and privacy checks). These results do not validate current dev. See [verification](docs/verification.md).
 
 ## Features
 
 - Responsive application shell with desktop and mobile navigation, browser history support, accessible labels, dialogs, and light/dark/system themes.
 - Library, post detail, tags, pools, favorites, history, upload, search, jobs, system status, and preferences views.
 - Explicit loading, unavailable, empty, and error states for backend-dependent features.
-- App-scoped, cross-route upload queue containing bounded primitive file metadata only.
+- App-scoped offline metadata queue and experimental live transfer scheduler with receipt lookup.
 - Feature-owned API contracts and offline adapters with cancellation, timeout, cleanup, and stale-response handling.
 - Strict public runtime configuration and module boundary checks.
 
 ## Safety boundaries
 
 - No fake database, successful upload, malware scan, receipt, stored post, AI result, or healthy backend state.
-- Selected file bytes are not read, decoded, previewed, hashed, uploaded, or persisted.
+- Offline mode never transfers files. Experimental live upload sends raw files to the backend security gateway, without local decoding, preview, hashing or persistence. Use approved synthetic fixtures only until security acceptance; external AI transfer requires explicit approval.
 - Upload attempts are blocked offline; they never become staged, scanned, or stored.
 - Frontend availability is separate from backend health. Unobserved services remain unknown rather than being reported as healthy or down.
 - No direct Moebooru mutation or browser access to databases, NATS, scanners, storage, or external providers.
@@ -51,6 +51,47 @@ The root `.env` is optional because launcher defaults are defined. To create it 
 corepack yarn init:env
 ```
 
+## Local API integration (Live Mode)
+
+Start the backend separately. From the frontend checkout:
+
+```bash
+git switch dev
+git pull --ff-only origin dev
+corepack yarn install --immutable
+cp -n conf/frontend.json conf/frontend.local.json
+```
+
+Edit the existing `dataSource.mode` in `conf/frontend.local.json` to `live`, retaining all other fields. The local file is ignored by Git.
+
+```bash
+export BOOELUO_WEB_CONFIG_FILE=./conf/frontend.local.json
+export BOOELUO_API_URL=http://127.0.0.1:46273
+export BOOELUO_API_CLIENT_TOKEN_FILE=/absolute/path/to/api_client_token
+# Optional: read-only administrator monitoring
+export BOOELUO_API_ADMIN_TOKEN_FILE=/absolute/path/to/api_admin_token
+corepack yarn config:check
+corepack yarn dev
+```
+
+Replace the example port and token paths with actual backend settings. Omit the optional admin export if unavailable (unset any previous value). The three API variables must be exported in the launching shell, not added to root .env: its strict allowlist rejects them. Token files must be readable regular non-symlink files outside the frontend checkout, with absolute paths. Never put tokens or paths in public JSON.
+
+Open http://127.0.0.1:5173. Use numeric loopback, not localhost. The gateway accepts only explicit HTTP loopback upstreams with a port distinct from the frontend port. It attaches bearer credentials server-side to allowed same-origin routes. No interactive login; never expose this gateway publicly.
+
+For built Node preview, use the same exports and run `corepack yarn build` followed by `corepack yarn preview` (http://127.0.0.1:3000). Restart after configuration or token changes. Static Nginx/Compose remains offline-only.
+
+### Diagnostics
+
+```bash
+curl -i http://127.0.0.1:5173/healthz
+curl -i http://127.0.0.1:5173/health/live
+curl -sS -o /dev/null -w 'Library HTTP %{http_code}\n' 'http://127.0.0.1:5173/v1/booru/posts?page=1&limit=1'
+```
+
+The first checks frontend HTTP only; the others exercise the backend gateway. 403 may indicate origin or credential restrictions; 502/504 may indicate upstream failure or timeout. Config validation does not prove connectivity. Some UI labels still say Offline in Live Mode. Full live acceptance remains pending.
+
+To return to offline mode, stop the process, export `BOOELUO_WEB_CONFIG_FILE=./conf/frontend.json`, and restart.
+
 ## Verification
 
 Run the consolidated source checks and build with:
@@ -74,7 +115,7 @@ corepack yarn release:check
 
 Preview serves `dist/` at `http://127.0.0.1:3000`; run a successful build first. Opening `index.html` through `file://` is not supported. Browser installation may require an authorized operating-system setup and does not automatically install global tools or OS packages.
 
-The current checkout passed `check` and `test:build-privacy`. Vite reported non-failing warnings because `upload/ui.ts` and `system/ui.ts` are both dynamically and statically imported, so those modules remain in their existing chunks. See [Testing](docs/testing.md) for command details and [Verification](docs/verification.md) for dated evidence, historical compatibility results, and remaining gates.
+Historical offline checks passed; current dev build and E2E acceptance remain pending.
 
 ## Configuration
 
@@ -87,7 +128,7 @@ The current checkout passed `check` and `test:build-privacy`. Vite reported non-
 
 Allowlisted shell variables override root `.env` values, which override launcher defaults. Public runtime configuration is loaded once from exact `/runtime-config.json`; invalid or missing configuration stops startup rather than silently changing modes.
 
-`dataSource.mode` accepts only `offline`. Runtime configuration has no API token, backend base URL, login, native Booru URL, provider endpoint, or remote image field. Unknown keys are rejected. See [Configuration](docs/configuration.md) for the schema and launch behavior.
+`dataSource.mode` accepts `offline` (default) or `live`. Runtime configuration has no API token, backend base URL, login, native Booru URL, provider endpoint, or remote image field. Unknown keys are rejected. See [Configuration](docs/configuration.md) for the schema and launch behavior.
 
 ## Architecture
 
@@ -112,7 +153,7 @@ docs/                  Architecture, configuration, integration, and evidence
 
 ## Containers
 
-After a successful immutable install and production verification:
+Static containers require Offline Mode. After a successful immutable install and production verification:
 
 ```bash
 corepack yarn compose:config

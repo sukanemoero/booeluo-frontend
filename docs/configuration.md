@@ -25,9 +25,9 @@ Required schema:
 
 - `schemaVersion: 1`.
 - `app`: bounded display name; locale currently **zh-TW only**; theme light/dark/system; enabled allowed initial route.
-- `dataSource.mode: offline` only. `mock`, `real`, `api`, `http` and arbitrary URLs reject.
+- `dataSource.mode`: `offline` (default) or `live`. `mock`, `real`, `api`, `http` and arbitrary URLs reject.
 - `modules.library`: mandatory pageSize and thumbnailSize defaults for future data-backed views.
-- `modules.upload`: enabled, maximum concurrent-transfer bound reserved for future integration, per-selection count, total metadata queue count, per-file byte hint and PNG/JPEG extension allowlist.
+- `modules.upload`: enabled, maximum concurrent-transfer bound, per-selection count, total metadata queue count, per-file byte hint and PNG/JPEG extension allowlist.
 - `modules.search`, `analysis`, `jobs`: explicit optional flags and relevant UI bounds.
 - `modules.system`: bounded status timeout; no disable switch.
 
@@ -41,9 +41,13 @@ Only the validated selected document is returned at exact `/runtime-config.json`
 
 Vite `.env` discovery is disabled (`envDir: false`, `envPrefix: []`). The development filesystem allowlist/denylist and middleware block configuration, scripts, deployment files, knowledge, credentials and backend paths. Development source modules necessarily remain accessible to Vite; it is not a production server.
 
-Restart Vite or the preview process after changing its config snapshot. For Compose, recreate the frontend container when changing the selected path **or editing/replacing the mounted file**, because atomic editor replacement can leave an old bind-mounted inode. Supported `up` always uses `--force-recreate`. Refresh the browser afterwards. The same built bundle accepts different valid public offline configurations.
+Restart Vite or the preview process after changing its config snapshot. For Compose, recreate the frontend container when changing the selected path **or editing/replacing the mounted file**, because atomic editor replacement can leave an old bind-mounted inode. Supported `up` always uses `--force-recreate`. Refresh the browser afterwards. The same built bundle accepts valid public configurations; static Compose is offline-only. Live Mode requires the host gateway.
 
 Missing/invalid public configuration is a bootstrap failure, not an offline-backend screen. Backend failures are recoverable feature states after valid startup. `/healthz` proves only frontend HTTP liveness, never backend availability, scanning readiness or login.
+
+## Live gateway environment
+
+See [README: Local API integration](../README.md#local-api-integration-live-mode) for launch commands. The host gateway reads `BOOELUO_API_URL`, `BOOELUO_API_CLIENT_TOKEN_FILE` (required) and `BOOELUO_API_ADMIN_TOKEN_FILE` (optional) from process.env, not root .env. Upstream must be explicit HTTP numeric loopback with a port distinct from the frontend port. Token files must be readable regular non-symlink files outside the checkout, specified by absolute paths. Admin credentials are scoped to allowlisted monitoring reads. Restart after changes. Live acceptance is pending.
 
 ## Secrets
 
