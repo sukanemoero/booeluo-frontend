@@ -1,0 +1,58 @@
+import type { JsonClient } from '../../infrastructure/http/client.ts';
+import { array, integer, invalidResponse, record, string, uuid } from '../../infrastructure/http/client.ts';
+import { AppError } from '../../core/errors.ts';
+import type { Job, JobsAPI, JobState } from './contract.ts';
+const states: readonly JobState[] = ['pending', 'queued', 'running', 'retry_wait', 'succeeded', 'failed', 'cancel_requested', 'canceled', 'superseded'];
+function state(value: unknown): JobState {
+  if (typeof value !== 'string' || !states.includes(value as JobState)) return invalidResponse();
+  return value as JobState;
+}
+function nullableText(value: unknown): string | null { return value == null ? null : string(value); }
+export function mapJob(value: unknown): Job {
+  const v = record(value);
+  const asset = record(v.asset);
+  const storage = v.storage == null ? null : record(v.storage);
+  const dimensions = v.dimensions == null ? null : record(v.dimensions);
+  const security = dimensions?.security == null ? null : record(dimensions.security);
+  const storageState = nullableText(storage?.state);
+  const post = storageState === 'stored' && typeof storage?.booru_instance === 'string' && typeof storage.post_id === 'number' && Number.isSafeInteger(storage.post_id) && storage.post_id > 0
+    ? { instanceId: storage.booru_instance, postId: String(storage.post_id) } : null;
+  const seq = integer(v.last_event_seq);
+  if (seq < 0) return invalidResponse();
+  return {
+    id: uuid(v.id), assetId: uuid(asset.id), plan: string(v.plan_version), post, state: state(v.state), revision: integer(asset.revision), cursor: String(seq),
+    imageStored: storageState === null ? null : storageState === 'stored', storageState,
+    securityState: nullableText(security?.state), aiState: nullableText(dimensions?.ai),
+    partial: typeof v.partial === 'boolean' ? v.partial : null,
+    missingEvidence: v.missing_evidence == null ? [] : array(v.missing_evidence).map(string),
+    steps: v.steps == null ? null : array(v.steps).map((raw) => { const step = record(raw); return { name: string(step.name), state: state(step.state), attempts: integer(step.attempt), errorCode: step.error == null ? null : string(record(step.error).code) }; }),
+  };
+}
+export function createLiveJobsAPI(http: JsonClient): JobsAPI {
+  async function action(id: string, name: 'retry' | 'cancel', context?: Parameters<JobsAPI['getJob']>[1]) {
+    const safeId = uuid(id);
+    try {
+      const value = mapJob(await http.post('/v1/jobs/' + safeId + '/' + name, undefined, context));
+      if (value.id !== safeId) throw new AppError('acceptance_unknown', '操作結果未知。');
+      return { kind: 'confirmed' as const, value };
+    } catch (error) {
+      if (error instanceof AppError && (error.code === 'acceptance_unknown' || error.code === 'unavailable'))
+        return { kind: 'ambiguous' as const, intentId: safeId, reconciliationRequired: true as const };
+      throw error;
+    }
+  }
+  return {
+    async listJobs(query, context) {
+      const result = record(await http.get('/v1/jobs', { limit: query.limit, cursor: query.cursor, state: query.state }, context));
+      return { items: array(result.items).map(mapJob), nextCursor: nullableText(result.next_cursor), total: null };
+    },
+    async getJob(id, context) {
+      const safeId = uuid(id);
+      const value = mapJob(await http.get('/v1/jobs/' + safeId, undefined, context));
+      if (value.id !== safeId || value.steps === null) return invalidResponse();
+      return value;
+    },
+    requestRetry: (id, context) => action(id, 'retry', context),
+    requestCancel: (id, context) => action(id, 'cancel', context),
+  };
+}

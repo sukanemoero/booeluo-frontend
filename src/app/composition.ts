@@ -1,10 +1,11 @@
 import type { RuntimeConfig } from './config.ts';
+import { createEventStreamTransport } from '../infrastructure/http/events.ts';
 import { createHttpClient } from '../infrastructure/http/client.ts';
 import { createOfflineLibraryAPI, createLiveLibraryAPI } from '../features/library/index.ts';
 import { createOfflineUploadAPI, UploadQueue } from '../features/upload/index.ts';
 import { createOfflineSearchAPI } from '../features/search/index.ts';
 import { createOfflineAnalysisAPI } from '../features/analysis/index.ts';
-import { createOfflineJobsAPI, createOfflineJobEvents } from '../features/jobs/index.ts';
+import { createOfflineJobsAPI, createOfflineJobEvents, createLiveJobsAPI, createLiveJobEvents } from '../features/jobs/index.ts';
 import { createOfflineSystemAPI, createLiveSystemAPI, StatusController } from '../features/system/index.ts';
 /** Static composition, one scope per bootstrap. UI receives narrow feature dependencies. */
 export function createScope(config: RuntimeConfig) {
@@ -17,8 +18,8 @@ export function createScope(config: RuntimeConfig) {
     upload: createOfflineUploadAPI(),
     search: config.modules.search.enabled ? createOfflineSearchAPI() : null,
     analysis: config.modules.analysis.enabled ? createOfflineAnalysisAPI() : null,
-    jobs: createOfflineJobsAPI(),
-    events: createOfflineJobEvents(),
+    jobs: http ? createLiveJobsAPI(http) : createOfflineJobsAPI(),
+    events: http ? createLiveJobEvents(createEventStreamTransport()) : createOfflineJobEvents(),
     dispose() { status.dispose(); queue.dispose(); },
   };
 }
