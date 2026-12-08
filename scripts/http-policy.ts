@@ -7,26 +7,16 @@ export const staticHeaders = {
 } as const;
 export function safePath(rawUrl: string): string | null {
   try {
-    if (!rawUrl.startsWith('/') || rawUrl.length > 8192)
-      return null;
+    if (!rawUrl.startsWith('/') || rawUrl.length > 8192) return null;
     const rawPath = rawUrl.split('?')[0] ?? '/';
     let decoded = rawPath;
-    for (let i = 0; i < 3; i++) {
-      const next = decodeURIComponent(decoded);
-      if (next === decoded)
-        break;
-      decoded = next;
-    }
-    if (/[\u0000-\u001f\u007f\\]/.test(decoded) || decoded.split('/').some((part) => part === '..' || part === '.'))
-      return null;
+    for (let i = 0; i < 3; i++) { const next = decodeURIComponent(decoded); if (next === decoded) break; decoded = next; }
+    if (/[\u0000-\u001f\u007f\\]/.test(decoded) || decoded.split('/').some((part) => part === '..' || part === '.')) return null;
     return decoded;
-  }
-  catch {
-    return null;
-  }
+  } catch { return null; }
 }
 export function forbiddenPath(urlPath: string): boolean {
-  return /(?:^|\/)(?:\.env(?:\.[^/]*)?|\.git|conf|deploy|scripts|docs|tests|\.yarn|coverage|test-results)(?:\/|$)/i.test(urlPath) || /\.(?:pem|key|crt)$/i.test(urlPath) || /^\/(?:package\.json|yarn\.lock|tsconfig[^/]*|vite\.config[^/]*|README[^/]*|Dockerfile|compose\.yaml|Makefile|\.node-version)$/i.test(urlPath);
+  return /(?:^|\/)(?:\.env(?:\.[^/]*)?|\.git|conf|deploy|scripts|docs|tests|\.yarn|\.artifacts|coverage|test-results)(?:\/|$)/i.test(urlPath) || /\.(?:pem|key|crt|yaml|yml)$/i.test(urlPath) || /\.local\.json$/i.test(urlPath) || /^\/(?:package\.json|yarn\.lock|tsconfig[^/]*|vite\.config[^/]*|README[^/]*|Dockerfile|compose\.yaml|Makefile|\.node-version)$/i.test(urlPath);
 }
 export function isAppPath(urlPath: string): boolean {
   return /^\/(?:posts(?:\/[^/]+\/[^/]+)?|favorites|tags|pools|history|upload|search|jobs(?:\/[^/]+)?|system|settings)?\/?$/.test(urlPath);

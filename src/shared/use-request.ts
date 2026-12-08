@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { safeError, type AppError } from '../core/errors.ts';
 export type RequestState<T> = Readonly<{
   phase: 'loading';
@@ -32,5 +32,6 @@ export function useRequest<T>(load: (signal: AbortSignal) => Promise<T>): Reques
     });
     return () => { current = false; controller.abort(); };
   }, [load, attempt]);
-  return { ...state, refresh: () => setAttempt((value) => value + 1) };
+  const refresh = useCallback(() => setAttempt((value) => value + 1), []);
+  return { ...state, refresh };
 }

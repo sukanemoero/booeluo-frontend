@@ -1,0 +1,84 @@
+import http from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { lstatSync, readFileSync, realpathSync } from 'node:fs';
+import path from 'node:path';
+import { classifyGatewayRoute, isLocalRequest, bodyPolicy } from './gateway-policy.ts';
+export { classifyGatewayRoute, isLocalRequest } from './gateway-policy.ts';
+export function parseUpstream(value: string, frontendPort: number): URL {
+  if (!/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}\/?$/.test(value)) throw new Error('Live Mode requires backend.url or BOOELUO_API_URL: an explicit loopback HTTP address and port.');
+  const target = new URL(value);
+  const port = Number(target.port || '80');
+  if (port < 1 || port > 65535 || port === frontendPort) throw new Error('Invalid or self-referencing backend port.');
+  return target;
+}
+function tokenFile(value: string | undefined, root: string, required: boolean, field: string): string | null {
+  if (!value && !required) return null;
+  try {
+    if (!value || !path.isAbsolute(value)) throw new Error();
+    const st = lstatSync(value);
+    if (!st.isFile() || st.isSymbolicLink() || st.size > 1026) throw new Error();
+    const rel = path.relative(realpathSync(root), realpathSync(value));
+    if (rel === '' || (!rel.startsWith('..' + path.sep) && rel !== '..' && !path.isAbsolute(rel))) throw new Error();
+    const token = readFileSync(value, 'utf8').trim();
+    if (!/^[\x21-\x7e]{1,1024}$/.test(token)) throw new Error();
+    return token;
+  } catch { throw new Error(`${field}: missing or unsafe API token file; use an absolute regular file outside the frontend checkout.`); }
+}
+const jsonHeaders = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'", 'Referrer-Policy': 'no-referrer' };
+function fail(res: ServerResponse, status: number, code: string) {
+  if (res.headersSent) { res.destroy(); return; }
+  res.writeHead(status, jsonHeaders);
+  res.end(JSON.stringify({ error: { code, message: 'Local gateway request rejected or unavailable.' } }));
+}
+/** Fixed upstream, server-side credentials, no redirects, cookies or generic forwarding. */
+export function createLocalGateway(port: number, root: string, env: NodeJS.ProcessEnv = process.env) {
+  const target = parseUpstream(env.BOOELUO_API_URL ?? '', port);
+  const client = tokenFile(env.BOOELUO_API_CLIENT_TOKEN_FILE, root, true, 'backend.clientTokenFile / BOOELUO_API_CLIENT_TOKEN_FILE');
+  const admin = tokenFile(env.BOOELUO_API_ADMIN_TOKEN_FILE, root, false, 'backend.adminTokenFile / BOOELUO_API_ADMIN_TOKEN_FILE');
+  return (req: IncomingMessage, res: ServerResponse): boolean => {
+    const raw = req.url ?? '';
+    if (!/^\/(?:v1|health)(?:\/|\?|$)/.test(raw)) return false;
+    if (!isLocalRequest(req.headers, port, req.method ?? '')) { fail(res, 403, 'origin_not_allowed'); return true; }
+    if (raw.length > 8192 || /[\u0000-\u0020\u007f\\#]/.test(raw)) { fail(res, 400, 'invalid_path'); return true; }
+    const pathname = raw.split('?')[0] ?? '';
+    const route = classifyGatewayRoute(req.method ?? '', pathname);
+    if (!route) { fail(res, 404, 'gateway_route_not_allowed'); return true; }
+    const body = bodyPolicy(route, req.headers, raw.includes('?') ? raw.slice(raw.indexOf('?') + 1) : '');
+    if (!body.ok) { fail(res, body.status, body.code); return true; }
+    const token = route.access === 'admin' ? admin : route.access === 'client' ? client : null;
+    if (route.access !== 'public' && !token) { fail(res, 403, 'gateway_credential_unavailable'); return true; }
+    // Only the configured loopback address, never token values, token paths,
+    // provider URLs, or arbitrary configuration. This is a local workspace
+    // diagnostic, not an authenticated multi-user admin console.
+    if (pathname === '/v1/frontend/diagnostics') {
+      if (raw !== pathname) { fail(res, 400, 'invalid_path'); return true; }
+      res.writeHead(200, jsonHeaders);
+      res.end(req.method === 'HEAD' ? undefined : JSON.stringify({ backend_endpoint: 'http://127.0.0.1:' + (target.port || '80') }));
+      return true;
+    }
+    const headers: Record<string, string> = { ...body.headers, Accept: route.response === 'media' ? 'image/png,image/jpeg,image/gif,image/webp' : route.response === 'events' ? 'text/event-stream' : 'application/json' };
+    if (route.response === 'events' && typeof req.headers['last-event-id'] === 'string' && /^\d{1,16}$/.test(req.headers['last-event-id'])) headers['Last-Event-ID'] = req.headers['last-event-id'];
+    if (token) headers.Authorization = 'Bearer ' + token;
+    const upstream = http.request({ hostname: target.hostname, port: target.port || 80, method: req.method, path: raw, headers, timeout: route.response === 'events' ? 90000 : route.body === 'upload' ? 180000 : 30000 }, (reply) => {
+      const status = reply.statusCode ?? 502;
+      const type = (reply.headers['content-type'] ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
+      const allowedType = status < 400 && route.response === 'media' ? /^image\/(?:png|jpeg|gif|webp)$/.test(type) : status < 400 && route.response === 'events' ? type === 'text/event-stream' : type === 'application/json';
+      if (status < 200 || (status >= 300 && status < 400) || !allowedType) { reply.destroy(); fail(res, 502, 'invalid_upstream_response'); return; }
+      res.writeHead(status, {
+        'Content-Type': type,
+        'Cache-Control': route.response === 'media' && status < 400 ? 'private, no-cache' : 'no-store',
+        'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'", 'Referrer-Policy': 'no-referrer',
+        ...(typeof reply.headers['content-length'] === 'string' ? { 'Content-Length': reply.headers['content-length'] } : {}),
+      });
+      if (route.response === 'events') res.flushHeaders();
+      reply.on('error', () => res.destroy());
+      reply.pipe(res);
+    });
+    upstream.on('timeout', () => { fail(res, 504, 'timeout'); upstream.destroy(); });
+    upstream.on('error', () => { if (!res.writableEnded) fail(res, 502, 'backend_unavailable'); });
+    res.on('close', () => upstream.destroy());
+    req.on('aborted', () => upstream.destroy());
+    if (route.body === 'none') upstream.end(); else req.pipe(upstream);
+    return true;
+  };
+}

@@ -10,27 +10,19 @@ import { ErrorBoundary } from './shared/ui/ErrorBoundary.tsx';
 import { Loading } from './shared/ui/common.tsx';
 import { t } from './shared/text.ts';
 import './styles.css';
+import './stabilization.css';
 const element = document.getElementById('root');
-if (!element)
-  throw new Error('Missing root element.');
+if (!element) throw new Error('Missing root element.');
 const root = createRoot(element);
 const navigation = createBrowserNavigation(window);
 root.render(<div className="startup"><Loading /></div>);
 let scope: AppScope | undefined;
 let active = true;
 void loadRuntimeConfig(parseConfig).then((config) => {
-  if (!active)
-    return;
+  if (!active) return;
   scope = createScope(config);
   root.render(<StrictMode><ErrorBoundary><NavigationProvider navigation={navigation}><App scope={scope} /></NavigationProvider></ErrorBoundary></StrictMode>);
 }, () => {
-  if (active)
-    root.render(<section className="fatal" role="alert">
-      <p className="eyebrow">CONFIGURATION ERROR</p>
-      <h1>{t.startupError}</h1>
-      <p>{t.startupHelp}</p>
-      <button className="button" onClick={() => window.location.reload()}>{t.reload}</button>
-    </section>);
+  if (active) root.render(<section className="fatal" role="alert"><p className="eyebrow">CONFIGURATION ERROR</p><h1>{t.startupError}</h1><p>{t.startupHelp}</p><button className="button" onClick={() => window.location.reload()}>{t.reload}</button></section>);
 });
-if (import.meta.hot)
-  import.meta.hot.dispose(() => { active = false; scope?.dispose(); root.unmount(); });
+if (import.meta.hot) import.meta.hot.dispose(() => { active = false; scope?.dispose(); root.unmount(); });

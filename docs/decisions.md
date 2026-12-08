@@ -2,27 +2,22 @@
 
 ## Source precedence
 
-1. Latest explicit user instruction: maintain an independent repository; implement React/TypeScript UI and API abstraction only; start without backend; clearly show offline server status.
-2. Existing mandatory project rules: fishbone modularity, ownership, no private egress, upload safety, reliable state and no unauthorized Git/deployment changes.
-3. Frontend-first plan v0.2 and prior review, adapted to the offline requirement rather than mocked success.
-4. Historical 00-12 Knowledge, with 07/08 integrated P0-P3 and 11 upload-security rules overriding older phase/supervisor statements.
+Latest explicit user decisions, mandatory project safety/ownership rules, then the frontend-first plan and historical Knowledge. Repository source and tested API contracts determine what is actually implemented; historical verification is not current release evidence.
 
-## Implemented choices
+## Current decisions
 
-- Independent frontend repository named `booeluo-frontend`.
-- `dataSource.mode=offline`, no mock world or live adapter. Explicit offline implementations satisfy typed ports while refusing data operations.
-- React + strict TypeScript + Vite source toolchain, pinned Yarn Modern, node_modules linker and a committed lockfile. Yarn4.19.0 immutable installation succeeds.
-- Small framework-independent domain/configuration models; feature UI in React; native CSS and injected browser history. Additional router/cache/store/schema/component frameworks were candidates and are not installed without a current need.
-- Local upload metadata queue only. No simulated transfer clock, scanner, storage, duplicate detector or AI interpretation of selected files.
-- StatusController is independent of page navigation and frontend startup; application errors cannot silently mark services healthy.
-- Runtime config is an explicit public document; launch settings are private-to-the-launcher but must contain no secrets. Module flags and defaults are not user preference/authorization state.
-- A static Nginx runtime and local-only Compose templates; no backend topology changes. Host Nginx verified, container execution deferred.
-- Configuration validation, boundaries for 60 source files, strict typechecking, 92 unit/contract tests, the Vite7.3.8 production build and the build-privacy check pass with the committed dependencies. URL-based Playwright E2E, `release:check` and container acceptance remain pending; the earlier React18 component run is supplemental compatibility evidence only.
+- Maintain independent `booeluo-frontend`, React/TypeScript/Vite and pinned Yarn. Default Offline Mode, explicit local Live Mode; never fabricate successful data or service health.
+- Prefer launcher YAML with a restricted, validated config subset. Preserve legacy public JSON compatibility and existing `.env`/local settings. Only validated public JSON reaches the browser; the optional backend block is launcher-only.
+- Keep one fixed loopback gateway and existing bearer-token model. No interactive login or production exposure in this MVP. Narrow read-only diagnostics may use the optional admin token. Missing monitoring permission is not an offline backend.
+- Use one shared health snapshot; service details are expandable, statuses human-readable, and missing telemetry explicit. AI disabled is a normal configuration; readiness is not proof of inference success.
+- Use contained Gallery previews and image-first upload rows. Separate transfer, acceptance, security, storage and AI tracks; actual job steps supply finer-grained progress. No fake percentages. Verified backend previews only.
+- Add narrow text search and read-only analysis integration without broadening the reserved extension APIs. Explicit text transfer approval is required; do not automatically execute model requests.
+- Keep Moebooru and Go responsibilities, the security gateway, no-private-egress rules, durable jobs and receipt reconciliation. No backend rewrite, new runtime dependency, or workflow orchestration system.
 
-## Scope retained but deferred
+## Deferred
 
-Actual API auth/media/SSE/upload, durable server recovery, malware scanning, official tag/pool/favorite mutations, real search/inference, interactive image viewing, graph/Atlas, advanced review/writeback, full cursor pagination and production deployment. Ports and safe unavailable UI preserve these integration boundaries; placeholders do not imply those capabilities are implemented.
+Interactive login, account registration/identity, dynamic RBAC, personal favorites, graph/Atlas, image/region/hybrid/rerank UI, human correction/reprocessing, UI provider config and container control, public deployment, and full real-backend safety/production acceptance. Do not classify planned capabilities as bugs solely because they are not implemented.
 
-## Knowledge synchronization
+## Evidence
 
-The historical documents are copied unchanged into reference/ so their original organization and claims remain inspectable. They are not active implementation instructions when contradicted above. New frontend ownership and delivery scope are summarized here rather than silently modifying the user's Project files or backend repository. Parent roadmap/safety acceptance is not rewritten by this frontend delivery.
+Historical offline baseline remains in `docs/verification.md` and `docs/verification/`. The overlay is an unmerged stabilization proposal; see `docs/live-stabilization.md` for its tested and untested scope. Historical source manifests are not release evidence for this overlay. Parent project Knowledge is not overwritten.

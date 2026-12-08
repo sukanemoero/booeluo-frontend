@@ -1,22 +1,33 @@
 import type { RuntimeConfig } from './config.ts';
-import { createOfflineLibraryAPI } from '../features/library/index.ts';
-import { createOfflineUploadAPI, UploadQueue } from '../features/upload/index.ts';
-import { createOfflineSearchAPI } from '../features/search/index.ts';
-import { createOfflineAnalysisAPI } from '../features/analysis/index.ts';
-import { createOfflineJobsAPI, createOfflineJobEvents } from '../features/jobs/index.ts';
-import { createOfflineSystemAPI, StatusController } from '../features/system/index.ts';
+import { createCapabilityCatalog, createDeferredPorts } from './capabilities.ts';
+import { createUploadTransport } from '../infrastructure/http/upload.ts';
+import { createEventStreamTransport } from '../infrastructure/http/events.ts';
+import { createHttpClient } from '../infrastructure/http/client.ts';
+import { createOfflineLibraryAPI, createLiveLibraryAPI } from '../features/library/index.ts';
+import { createOfflineUploadAPI, createLiveUploadAPI, LiveUploadQueue, UploadQueue } from '../features/upload/index.ts';
+import { createOfflineSearchAPI, createLiveTextSearch } from '../features/search/index.ts';
+import { createOfflineAnalysisAPI, createLiveAnalysisRead } from '../features/analysis/index.ts';
+import { createOfflineJobsAPI, createOfflineJobEvents, createLiveJobsAPI, createLiveJobEvents } from '../features/jobs/index.ts';
+import { createOfflineSystemAPI, createLiveSystemAPI, StatusController } from '../features/system/index.ts';
 /** Static composition, one scope per bootstrap. UI receives narrow feature dependencies. */
 export function createScope(config: RuntimeConfig) {
-  const status = new StatusController(createOfflineSystemAPI(), config.modules.system.checkTimeoutMs);
-  const queue = new UploadQueue(config.modules.upload);
+  const http = config.dataSource.mode === 'live' ? createHttpClient() : null;
+  const status = new StatusController(http ? createLiveSystemAPI(http, config.modules.system.checkTimeoutMs) : createOfflineSystemAPI(), config.modules.system.checkTimeoutMs, config.dataSource.mode);
+  const upload = http ? createLiveUploadAPI(http, createUploadTransport()) : createOfflineUploadAPI();
+  const jobs = http ? createLiveJobsAPI(http) : createOfflineJobsAPI();
+  const queue = http ? new LiveUploadQueue(config.modules.upload, upload, jobs.getJob) : new UploadQueue(config.modules.upload);
+  const deferred = createDeferredPorts();
+  const capabilities = createCapabilityCatalog(config, deferred);
   return {
-    config, status, queue,
-    library: createOfflineLibraryAPI(),
-    upload: createOfflineUploadAPI(),
+    config, status, queue, deferred, capabilities,
+    library: http ? createLiveLibraryAPI(http) : createOfflineLibraryAPI(),
+    upload,
     search: config.modules.search.enabled ? createOfflineSearchAPI() : null,
     analysis: config.modules.analysis.enabled ? createOfflineAnalysisAPI() : null,
-    jobs: createOfflineJobsAPI(),
-    events: createOfflineJobEvents(),
+    liveSearch: http && config.modules.search.enabled ? createLiveTextSearch(http) : null,
+    liveAnalysis: http && config.modules.analysis.enabled ? createLiveAnalysisRead(http) : null,
+    jobs,
+    events: http ? createLiveJobEvents(createEventStreamTransport()) : createOfflineJobEvents(),
     dispose() { status.dispose(); queue.dispose(); },
   };
 }

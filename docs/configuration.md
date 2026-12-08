@@ -1,52 +1,47 @@
 # Configuration
 
+## YAML configuration (preferred)
+
+The launcher defaults to `conf/frontend.yaml`. Copy it to `conf/frontend.local.yaml` and edit the copy. An existing `.env` that selects JSON continues to select it until explicitly changed. Existing JSON files are accepted for public runtime settings; the optional private `backend` block is YAML-only. There is no automatic migration or overwrite of user configuration.
+
+The supported YAML subset is deliberately bounded: indentation-based mappings, scalar lists, booleans, integers, strings (plain or quoted), null, comments, and JSON-compatible scalar flow lists. Duplicate keys, anchors, aliases, tags, merge keys, directives, multiline scalars, tab indentation, invalid indentation and non-schema keys reject. It is not a general YAML processor. The file must be a regular non-symlink file of at most 64 KiB. The existing strict module validators and schemaVersion 1 are unchanged.
+
+```yaml
+# Within the full local configuration; retain all other fields.
+dataSource:
+  mode: live
+backend:
+  url: http://127.0.0.1:46273
+  clientTokenFile: /absolute/path/to/api_client_token
+  # Optional read-only monitoring credential:
+  adminTokenFile: /absolute/path/to/api_admin_token
+```
+
+The launcher separates the private backend block from the public configuration before validating and serving the browser snapshot. `backend.url` must be explicit HTTP numeric loopback with a non-recursive port. Token files are regular, non-symlink, absolute paths outside the frontend checkout; no inline tokens are accepted. The optional admin token is scoped to allowlisted read-only diagnostics. The gateway is for a trusted local operator, not a multi-user login or remotely exposed administrator console. Do not share local configuration files.
+
+Existing shell API variables override the matching YAML fields: `BOOELUO_API_URL`, `BOOELUO_API_CLIENT_TOKEN_FILE`, `BOOELUO_API_ADMIN_TOKEN_FILE`. Unset stale exports to use YAML exclusively. These API variables are not accepted in the root `.env` literal allowlist. `config:check` verifies configuration and configured token files without contacting the backend; `/health/live` and service endpoints verify connectivity independently.
+
 ## Launch settings: root .env
 
-The root `.env` is optional and ignored by Git. `node scripts/init.mjs` creates it exclusively when absent. Defaults match `.env.example` and Compose.
+| Variable | Default |
+|---|---|
+| COMPOSE_PROJECT_NAME | booeluo-frontend |
+| BOOELUO_WEB_IMAGE_TAG | 0.3.0-offline |
+| BOOELUO_WEB_BIND_HOST | 127.0.0.1 |
+| BOOELUO_WEB_HOST_PORT | 3000 |
+| BOOELUO_WEB_DEV_PORT | 5173 |
+| BOOELUO_WEB_CONFIG_FILE | ./conf/frontend.yaml |
 
-| Variable | Default | Validation |
-|---|---|---|
-| COMPOSE_PROJECT_NAME | booeluo-frontend | This isolated namespace, optionally followed by a lowercase suffix |
-| BOOELUO_WEB_IMAGE_TAG | 0.3.0-offline | Bounded plain image tag |
-| BOOELUO_WEB_BIND_HOST | 127.0.0.1 | Loopback only in supported launchers |
-| BOOELUO_WEB_HOST_PORT | 3000 | Integer 1024..65535 |
-| BOOELUO_WEB_DEV_PORT | 5173 | Integer 1024..65535; Vite strict port |
-| BOOELUO_WEB_CONFIG_FILE | ./conf/frontend.json | Existing readable regular JSON file, at most 64 KiB; symlinks rejected |
+Only these exact keys are accepted. Literal nonempty values, no expansions/commands/duplicates; shell values override `.env`, then launcher defaults. Use `BOOELUO_WEB_CONFIG_FILE=./conf/frontend.local.yaml` in `.env` or export it. Relative paths resolve from the repository root. An explicitly selected missing file fails closed. Ports must be 1024..65535; the Compose project uses the isolated frontend namespace. `CONTAINER_ENGINE` is a shell-only `docker`/`podman` choice. The wrapper strips ambient Compose overrides and uses its explicit empty env file.
 
-Only the exact allowlisted keys are read. Shell values override file values, which override defaults. Duplicate/unknown file keys, expansion, shell quotes, command syntax and empty values reject. This is a literal-only subset, not a shell script. File paths are relative to the repository root unless absolute. A specifically selected missing file fails; there is no fallback.
+## Public runtime settings
 
-Ports affect launch, not browser behavior. No blanket container `env_file` is used. The Compose wrapper anchors the file/project directory, constrains the project name, strips ambient `COMPOSE_*` overrides, selects an explicit empty env file, and passes only resolved deployment values. `CONTAINER_ENGINE` is a separately allowlisted shell choice (`docker` or `podman`), not an arbitrary command.
+The validated public schema keeps `schemaVersion`, `app` (name, zh-TW locale, theme, initial route), `dataSource.mode` (`offline` or `live`), and the existing library, upload, search, analysis, jobs and mandatory system module bounds. See `src/features/*/config.ts` for exact validators. No module flag implies authorization. Only theme may be persisted in browser storage. Configuration is frozen; changing it requires restart, not a browser preference override.
 
-## Public runtime JSON
+## Serving and container behavior
 
-`conf/frontend.json` is a complete baseline. For local changes, copy it to `conf/frontend.local.json` and select that path in `.env`. There is no deep merge, alternate per-feature environment system or hot reload.
+`/runtime-config.json` remains a fixed same-origin JSON API with no-store; the browser never parses YAML or sees `backend` configuration or token paths. Private config directories, YAML files, local JSON and generated snapshot directories are denied as static paths. Vite dotenv discovery remains disabled. The built bundle does not require a selected runtime config at build time.
 
-Required schema:
+Use the provided Compose wrapper (`corepack yarn up`); it validates Offline Mode, writes a unique public JSON snapshot beneath ignored `.artifacts/runtime-config-*`, and mounts that snapshot read-only in the static Nginx container. Do not mount the source YAML directly. Recreate the container after changes. Generated snapshots contain public data only; remove obsolete ones manually only after their containers are down. Live Mode requires the loopback host gateway; static container mode is not a substitute. `/healthz` indicates frontend HTTP liveness only.
 
-- `schemaVersion: 1`.
-- `app`: bounded display name; locale currently **zh-TW only**; theme light/dark/system; enabled allowed initial route.
-- `dataSource.mode: offline` only. `mock`, `real`, `api`, `http` and arbitrary URLs reject.
-- `modules.library`: mandatory pageSize and thumbnailSize defaults for future data-backed views.
-- `modules.upload`: enabled, maximum concurrent-transfer bound reserved for future integration, per-selection count, total metadata queue count, per-file byte hint and PNG/JPEG extension allowlist.
-- `modules.search`, `analysis`, `jobs`: explicit optional flags and relevant UI bounds.
-- `modules.system`: bounded status timeout; no disable switch.
-
-Inspect each feature's `config.ts` for exact bounds. Unknown/missing keys, invalid values, unsupported extensions, inconsistent bounds and disabled initial routes reject. JSON values are recursively frozen. Configuration controls modules, not authorization.
-
-Jobs navigation can be hidden while upload remains enabled: its required status contract is still composed. Turning AI off does not disable Library. System status and configuration/error handling remain mandatory.
-
-## Serving and reload
-
-Only the validated selected document is returned at exact `/runtime-config.json`, with JSON MIME and `Cache-Control: no-store`. Vite serves a validated startup snapshot. The static container mounts only the public JSON file outside its document root. The browser fetch has a deadline, redirect rejection, status/MIME checks and a bounded response body before validation.
-
-Vite `.env` discovery is disabled (`envDir: false`, `envPrefix: []`). The development filesystem allowlist/denylist and middleware block configuration, scripts, deployment files, knowledge, credentials and backend paths. Development source modules necessarily remain accessible to Vite; it is not a production server.
-
-Restart Vite or the preview process after changing its config snapshot. For Compose, recreate the frontend container when changing the selected path **or editing/replacing the mounted file**, because atomic editor replacement can leave an old bind-mounted inode. Supported `up` always uses `--force-recreate`. Refresh the browser afterwards. The same built bundle accepts different valid public offline configurations.
-
-Missing/invalid public configuration is a bootstrap failure, not an offline-backend screen. Backend failures are recoverable feature states after valid startup. `/healthz` proves only frontend HTTP liveness, never backend availability, scanning readiness or login.
-
-## Secrets
-
-Everything in runtime JSON is public. `.env` being ignored does not make it a credential store. Do not add `VITE_API_KEY`, admin tokens, private paths, DB/NATS credentials, certificates, external provider endpoints or secret values to these files. The build-privacy test passed using a fake sentinel in an isolated temporary build.
-
-Only a versioned theme preference may enter browser storage. Module flags, mode, limits, credentials and file metadata cannot be overridden by localStorage.
+Never place credential values, private provider endpoints or token-file paths in browser configuration, logs, browser storage, screenshots, or build artifacts.

@@ -6,7 +6,7 @@ export type PostRef = Readonly<{
 export type AssetRef = Readonly<{
   assetId: string;
   contentRevision: string;
-  generation: string;
+  generation: string | null;
 }>;
 export type RequestContext = Readonly<{
   signal?: AbortSignal;

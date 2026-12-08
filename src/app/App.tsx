@@ -1,5 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
-import { t } from '../shared/text.ts';
+import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react';
 import { useLocation, useNavigate } from '../shared/navigation.tsx';
 import { DisabledPage, Loading, NotFound } from '../shared/ui/common.tsx';
 import { ErrorBoundary } from '../shared/ui/ErrorBoundary.tsx';
@@ -16,31 +15,36 @@ const PoolsPage = lazy(() => import('../features/library/ui.ts').then((m) => ({ 
 const HistoryPage = lazy(() => import('../features/library/ui.ts').then((m) => ({ default: m.HistoryPage })));
 const UploadPage = lazy(() => import('../features/upload/ui.ts').then((m) => ({ default: m.UploadPage })));
 const SearchPage = lazy(() => import('../features/search/ui.ts').then((m) => ({ default: m.SearchPage })));
+const LiveSearchPage = lazy(() => import('../features/search/ui.ts').then((m) => ({ default: m.LiveSearchPage })));
+const LiveAnalysisPanel = lazy(() => import('../features/analysis/ui.ts').then((m) => ({ default: m.LiveAnalysisPanel })));
 const AnalysisPanel = lazy(() => import('../features/analysis/ui.ts').then((m) => ({ default: m.AnalysisPanel })));
 const JobsPage = lazy(() => import('../features/jobs/ui.ts').then((m) => ({ default: m.JobsPage })));
 const JobDetailPage = lazy(() => import('../features/jobs/ui.ts').then((m) => ({ default: m.JobDetailPage })));
 const SystemPage = lazy(() => import('../features/system/ui.ts').then((m) => ({ default: m.SystemPage })));
-export function App({ scope }: {
-  scope: AppScope;
-}) {
+export function App({ scope }: { scope: AppScope }) {
   const location = useLocation();
   const navigate = useNavigate();
   const route = parseRoute(location);
   const { config } = scope;
+  const health = useSyncExternalStore(scope.status.subscribe, scope.status.getSnapshot);
   const [theme, setTheme] = useState<Theme>(() => readTheme(config.app.theme, browserStorage()));
-  useEffect(() => { void scope.status.check(); }, [scope.status]);
   useEffect(() => {
-    if (route.page === 'home')
-      navigate(config.app.initialRoute, true);
-  }, [route.page, config.app.initialRoute, navigate]);
+    void scope.status.check();
+    if (config.dataSource.mode !== 'live') return;
+    const refresh = () => { if (!scope.status.getSnapshot().checking) void scope.status.check(); };
+    const timer = window.setInterval(refresh, 15000);
+    window.addEventListener('online', refresh);
+    window.addEventListener('focus', refresh);
+    return () => { window.clearInterval(timer); window.removeEventListener('online', refresh); window.removeEventListener('focus', refresh); };
+  }, [scope.status, config.dataSource.mode]);
+  useEffect(() => { if (route.page === 'home') navigate(config.app.initialRoute, true); }, [route.page, config.app.initialRoute, navigate]);
   useEffect(() => {
     const media = window.matchMedia('(prefers-color-scheme: dark)');
     const apply = () => { document.documentElement.dataset.theme = theme === 'system' ? media.matches ? 'dark' : 'light' : theme; };
-    apply();
-    media.addEventListener('change', apply);
+    apply(); media.addEventListener('change', apply);
     return () => media.removeEventListener('change', apply);
   }, [theme]);
-  useEffect(() => { document.title = `${config.app.name} / ${t.offline}`; }, [config.app.name]);
+  useEffect(() => { document.title = `${config.app.name} / ${config.dataSource.mode === 'offline' ? 'Offline' : 'Live'}`; }, [config.app.name, config.dataSource.mode]);
   function changeTheme(next: Theme) { setTheme(next); writeTheme(next, browserStorage()); }
   function page() {
     switch (route.page) {
@@ -49,15 +53,15 @@ export function App({ scope }: {
       case 'favorites': return <PostsPage key={location} api={scope.library} limit={config.modules.library.pageSize} tags={route.tags} favorites={route.page === 'favorites'} canUpload={config.modules.upload.enabled} />;
       case 'post': {
         const ref = { instanceId: route.instanceId, postId: route.postId };
-        return <PostDetailPage api={scope.library} refId={ref} analysis={scope.analysis ? <AnalysisPanel api={scope.analysis} post={ref} /> : null} />;
+        return <PostDetailPage api={scope.library} refId={ref} analysis={scope.liveAnalysis ? <LiveAnalysisPanel api={scope.liveAnalysis} post={ref} /> : scope.analysis ? <AnalysisPanel api={scope.analysis} post={ref} /> : null} />;
       }
       case 'tags': return <TagsPage api={scope.library} limit={config.modules.library.pageSize} />;
       case 'pools': return <PoolsPage api={scope.library} limit={config.modules.library.pageSize} />;
       case 'history': return <HistoryPage api={scope.library} limit={config.modules.library.pageSize} />;
-      case 'upload': return config.modules.upload.enabled ? <UploadPage queue={scope.queue} config={config.modules.upload} analysisEnabled={config.modules.analysis.enabled} /> : <DisabledPage />;
-      case 'search': return scope.search ? <SearchPage api={scope.search} /> : <DisabledPage />;
+      case 'upload': return config.modules.upload.enabled ? <UploadPage queue={scope.queue} api={scope.upload} config={config.modules.upload} analysisEnabled={config.modules.analysis.enabled} aiPlanAvailable={health.aiPlanAvailable ?? null} /> : <DisabledPage />;
+      case 'search': return scope.liveSearch ? <LiveSearchPage api={scope.liveSearch} limit={config.modules.search.pageSize} /> : scope.search ? <SearchPage api={scope.search} /> : <DisabledPage />;
       case 'jobs': return config.modules.jobs.enabled ? <JobsPage api={scope.jobs} limit={config.modules.jobs.pageSize} /> : <DisabledPage />;
-      case 'job': return config.modules.jobs.enabled ? <JobDetailPage api={scope.jobs} id={route.jobId} /> : <DisabledPage />;
+      case 'job': return config.modules.jobs.enabled ? <JobDetailPage key={route.jobId} api={scope.jobs} events={scope.events} id={route.jobId} /> : <DisabledPage />;
       case 'system': return <SystemPage status={scope.status} />;
       case 'settings': return <SettingsPage config={config} theme={theme} onTheme={changeTheme} onReset={() => { resetTheme(browserStorage()); setTheme(config.app.theme); }} />;
       case 'not-found': return <NotFound />;

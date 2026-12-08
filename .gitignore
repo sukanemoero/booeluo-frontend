@@ -5,6 +5,8 @@ dist/
 .env.*
 !.env.example
 conf/*.local.json
+conf/*.local.yaml
+conf/*.local.yml
 .yarn/cache/
 .yarn/install-state.gz
 .yarn/unplugged/
