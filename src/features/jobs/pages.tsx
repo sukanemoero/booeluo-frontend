@@ -111,7 +111,8 @@ function StepRow({ step, active }: { step: JobStep; active: boolean }) {
     <small>Attempt {step.attempts}{step.dispatchGeneration === null ? '' : ` · generation ${step.dispatchGeneration}`}{step.optional ? ' · optional' : ''}{step.errorCode ? ` · ${step.errorCode}` : ''}</small>
     {step.profileId && <small>Profile: {step.profileId}</small>}
     {step.parentStepId && <small>Fan-out: {step.branchKey ?? step.parentStepId}</small>}
-    {step.blockedReason && <small>等待原因：{step.blockedReason}</small>}
+    {step.blockedReason && <small>等待原因：{step.blockedReason === 'waiting_for_provider_capacity' ? '等待 Provider 容量／預算（尚未計入失敗重試）' : step.blockedReason}{step.blockedSince ? ` · ${step.blockedSince}` : ''}</small>}
+    {step.capacityDeferrals !== null && <small>容量延後 {step.capacityDeferrals} 次 · 已用重試額度 {step.retryBudgetUsed ?? '—'}</small>}
     {step.errorClass && <small>Failure class: {step.errorClass}</small>}
     {e ? <details><summary>{active ? '目前觀測階段' : '最後觀測階段'}：{e.phase ? phaseLabel(e.phase) : '未知'}{e.progress ? ` · ${e.progress.completed}/${e.progress.total} items` : ''}</summary>
       <dl>

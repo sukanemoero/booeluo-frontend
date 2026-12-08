@@ -1,33 +1,66 @@
 import type { PostRef, RequestContext } from '../../core/contracts.ts';
-import { AppError } from '../../core/errors.ts';
-import type { HttpClient } from '../../infrastructure/http/client.ts';
+import { AppError, safeError } from '../../core/errors.ts';
+import type { HttpClient, JsonClient } from '../../infrastructure/http/client.ts';
 import { array, integer, invalidResponse, record, string, uuid } from '../../infrastructure/http/client.ts';
-export type Evidence = Readonly<{ id: string; kind: string; source: string; sourceRef: string; text: string; lifecycle: string; score: number | null; scoreKind: string }>;
-export type LiveEvidence = Readonly<{ assetId: string | null; revision: number | null; observations: readonly Evidence[]; snapshot: { id: string; version: number; policy: string } | null }>;
-export interface LiveAnalysisRead { read(ref: PostRef, context?: RequestContext): Promise<LiveEvidence> }
+import { mapUnderstanding, mapAsset, mapRegions, mapComparisons, text, words } from './evidence-model.ts';
+import type { Understanding, AssetSummary, RegionSet, Comparison } from './evidence-model.ts';
+export type Evidence = Readonly<{ id: string; kind: string; source: string; sourceRef: string; text: string; lifecycle: string; score: number | null; scoreKind: string; understanding: Understanding|null; classification:Readonly<{domain:string|null;medium:string|null;subjects:readonly string[];composition:string|null}>|null }>;
+export type Snapshot=Readonly<{id:string;version:number;policy:string;observationIds:readonly string[]}>;
+export type ReadPart<T>=Readonly<{value:T;error:null}>|Readonly<{value:null;error:string}>;
+export type LiveEvidence = Readonly<{ assetId: string | null; revision: number | null; observations: readonly Evidence[]; snapshot: Snapshot|null; asset:AssetSummary|null; errors:readonly string[]; regions:ReadPart<readonly RegionSet[]>; comparisons:ReadPart<{items:readonly Comparison[];hidden:number}>; approval:ReadPart<boolean> }>;
+export const refreshPlans=['p2-semantic-v3-refresh','p2-semantic-v4-refresh','p2-semantic-v5-refresh'] as const;
+export type RefreshPlan=typeof refreshPlans[number];
+export interface LiveAnalysisRead {
+  read(ref:PostRef,context?:RequestContext):Promise<LiveEvidence>;
+  readAsset(id:string,revision:number|null,context?:RequestContext):Promise<LiveEvidence>;
+  refresh(id:string,revision:number,plan:RefreshPlan,key:string,approved:boolean,context?:RequestContext):Promise<{jobId:string;plan:string;revision:number}>;
+}
 export function mapEvidence(raw: unknown, assetId: string, revision: number): readonly Evidence[] {
   return array(record(raw).observations ?? []).map((v) => {
     const o = record(v); if (uuid(o.asset_id) !== assetId || integer(o.revision) !== revision) return invalidResponse();
     const value = record(o.value); const kind = string(o.kind);
     const candidates = [value.text, value.tag, value.label, value.caption, value.name];
-    const text = candidates.find((v): v is string => typeof v === 'string') ?? '結構化證據（詳見 Backend）';
-    return { id: uuid(o.id), kind, source: string(o.source_kind), sourceRef: string(o.source_ref), text: text.slice(0,2000), lifecycle: string(o.lifecycle), score: typeof o.raw_score === 'number' && Number.isFinite(o.raw_score) ? o.raw_score : null, scoreKind: typeof o.score_kind === 'string' ? o.score_kind : '' };
+    const summary = candidates.find((v): v is string => typeof v === 'string') ?? (kind==='classification'?'圖片分類證據':'結構化證據');
+    // Classification observations are untrusted model output, not identity facts.
+    const classification=kind==='classification'?{domain:text(value.domain),medium:text(value.medium),subjects:Array.isArray(value.subjects)?words(value.subjects):[],composition:text(value.composition)}:null;
+    return { id: uuid(o.id), kind, source: string(o.source_kind), sourceRef: string(o.source_ref), text: summary.slice(0,2000), lifecycle: string(o.lifecycle), score: typeof o.raw_score === 'number' && Number.isFinite(o.raw_score) ? o.raw_score : null, scoreKind: typeof o.score_kind === 'string' ? o.score_kind : '',understanding:kind==='classification'?mapUnderstanding(value):null,classification };
   });
 }
-export function createLiveAnalysisRead(http: HttpClient): LiveAnalysisRead {
-  return { async read(ref, ctx) {
+async function part<T>(promise:Promise<T>):Promise<ReadPart<T>> {try{return {value:await promise,error:null};}catch(e){return {value:null,error:safeError(e).message};}}
+const noPart=<T,>():ReadPart<T>=>({value:null,error:'尚未取得'});
+export function createLiveAnalysisRead(http: HttpClient & Partial<Pick<JsonClient,'post'>>): LiveAnalysisRead {
+  const assetRead=async(id:string,ctx?:RequestContext)=>mapAsset(await http.get(`/v1/assets/${uuid(id)}`,undefined,ctx),id);
+  async function approvalRead(id:string,ctx?:RequestContext):Promise<boolean>{
+    try{const a=record(await http.get(`/v1/assets/${uuid(id)}/transfer-approval`,undefined,ctx));if(uuid(a.asset_id)!==id||a.scope!=='external_model'||typeof a.active!=='boolean')return invalidResponse();return a.active;}
+    catch(e){if(e instanceof AppError&&e.code==='not_found')return false;throw e;}
+  }
+  async function readAsset(id:string,requested:number|null,ctx?:RequestContext):Promise<LiveEvidence>{
+    const asset=await assetRead(id,ctx);const revision=requested??asset.currentRevision;
+    if(!Number.isSafeInteger(revision)||revision<1||!asset.revisions.some(r=>r.revision===revision))throw new AppError('not_found','此 Revision 不在後端授權的資產中。');
+    const base=`/v1/assets/${id}`;
+    const [observations,snapshot,regions,comparisons,approval]=await Promise.all([
+      part(http.get(`${base}/observations`,{revision,limit:200},ctx).then(v=>mapEvidence(v,id,revision))),
+      part((async()=>{try{const s=record(await http.get(`${base}/snapshot`,{revision},ctx));if(uuid(s.asset_id)!==id||integer(s.revision)!==revision)return invalidResponse();return {id:uuid(s.id),version:integer(s.version),policy:string(s.policy_version),observationIds:array(s.observation_ids??[]).map(uuid)};}catch(e){if(e instanceof AppError&&e.code==='not_found')return null;throw e;}})()),
+      part(http.get(`${base}/regions`,{revision,limit:20},ctx).then(v=>mapRegions(v,id,revision))),
+      part(http.get(`${base}/comparisons`,{limit:20},ctx).then(v=>mapComparisons(v,id,revision))),
+      part(approvalRead(id,ctx)),
+    ]);
+    return {assetId:id,revision,asset,observations:observations.value??[],snapshot:snapshot.value,errors:[...(observations.error?['Observation: '+observations.error]:[]),...(snapshot.error?['Snapshot: '+snapshot.error]:[])],regions,comparisons,approval};
+  }
+  return {readAsset,async read(ref,ctx){
     if (!/^[1-9][0-9]{0,15}$/.test(ref.postId) || !Number.isSafeInteger(Number(ref.postId))) throw new AppError('validation','圖片 ID 無效。');
     const p = record(await http.get(`/v1/booru/posts/${ref.postId}`, undefined, ctx));
     if (string(p.instance_id) !== ref.instanceId || String(integer(p.id)) !== ref.postId) throw new AppError('not_found','圖片識別不一致。');
-    if (p.processing == null) return { assetId: null, revision: null, observations: [], snapshot: null };
-    const link = record(p.processing); const assetId = uuid(link.asset_id); const revision = integer(link.revision);
-    const observations = mapEvidence(await http.get(`/v1/assets/${assetId}/observations`, { revision, limit: 100 }, ctx), assetId, revision);
-    let snapshot: LiveEvidence['snapshot'] = null;
-    try {
-      const s = record(await http.get(`/v1/assets/${assetId}/snapshot`, { revision }, ctx));
-      if (uuid(s.asset_id) !== assetId || integer(s.revision) !== revision) return invalidResponse();
-      snapshot = { id: uuid(s.id), version: integer(s.version), policy: string(s.policy_version) };
-    } catch(e) { if (!(e instanceof AppError && e.code === 'not_found')) throw e; }
-    return { assetId, revision, observations, snapshot };
-  } };
+    if (p.processing == null) return {assetId:null,revision:null,observations:[],snapshot:null,asset:null,errors:[],regions:noPart(),comparisons:noPart(),approval:noPart()};
+    const link=record(p.processing);return readAsset(uuid(link.asset_id),integer(link.revision),ctx);
+  },async refresh(id,revision,plan,key,approved,ctx){
+    if(!http.post)throw new AppError('unsupported','目前沒有分析寫入 Adapter。');
+    if(!approved||!refreshPlans.includes(plan)||!/^[A-Za-z0-9._-]{1,128}$/.test(key))throw new AppError('validation','需確認 Refresh 方案、外傳核准及請求識別碼。');
+    const asset=await assetRead(id,ctx);
+    if(asset.currentRevision!==revision||asset.revisions.find(r=>r.revision===revision)?.storageState!=='stored')throw new AppError('conflict','資產版本或儲存狀態已變更，請先重新讀取。');
+    if(!(await approvalRead(id,ctx)))throw new AppError('forbidden','沒有有效的 Asset 外傳核准。');
+    const raw=record(await http.post(`/v1/assets/${id}/analysis/refresh`,undefined,ctx,{query:{plan},idempotencyKey:key}));
+    try{const a=record(raw.asset);if(uuid(a.id)!==id||integer(a.revision)!==revision||string(raw.plan_version)!==plan)return invalidResponse();return {jobId:uuid(raw.id),plan,revision};}
+    catch{throw new AppError('acceptance_unknown','Refresh 可能已受理或版本已變更，請先查詢 Asset Jobs。');}
+  }};
 }

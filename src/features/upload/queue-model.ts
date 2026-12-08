@@ -4,7 +4,7 @@ import type { JobProgress, JobOutcome, StepExecution } from '../../core/processi
 import type { UploadConfig } from './config.ts';
 import type { AcceptanceState, AIState, IngestionState, SecurityState, TransferState } from './contract.ts';
 export type FileDescriptor = Readonly<{ name: string; size: number; type: string; lastModified: number }>;
-export type ProcessingStep = Readonly<{ id?: string | null; name: string; state: string; attempts?: number; execution?: StepExecution | null; errorCode?: string | null }>;
+export type ProcessingStep = Readonly<{ id?: string | null; name: string; state: string; attempts?: number; execution?: StepExecution | null; errorCode?: string | null; blockedReason?: string | null; capacityDeferrals?: number | null; retryBudgetUsed?: number | null }>;
 export type QueueItem = Readonly<{
   id: string; idempotencyKey: string; name: string; size: number;
   transfer: TransferState; acceptance: AcceptanceState; security: SecurityState; ingestion: IngestionState; ai: AIState;

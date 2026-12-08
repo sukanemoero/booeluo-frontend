@@ -23,10 +23,11 @@ export function uploadTracks(item: QueueItem): readonly Track[] {
 export function processingTracks(item: Pick<QueueItem, 'steps'>): readonly Track[] {
   return (item.steps ?? []).map((s,i) => {
     const phase = s.execution?.phase;
+    const capacity = s.blockedReason === 'waiting_for_provider_capacity';
     const active = s.state === 'running' || s.state === 'cancel_requested';
     const count = s.execution?.progress;
     const detail = phase ? ` · ${active ? '' : '最後階段：'}${phaseLabel(phase)}${count ? ` (${count.completed}/${count.total} items)` : ''}` : '';
-    return { id: s.id ?? `legacy-step-${i}`, label: (names[s.name] ?? s.name) + detail + (s.errorCode ? ` · ${s.errorCode}` : ''), raw: s.state, state: trackState(s.state) };
+    return { id: s.id ?? `legacy-step-${i}`, label: (names[s.name] ?? s.name) + (capacity ? ' · 等待 Provider 容量' : detail) + (s.errorCode ? ` · ${s.errorCode}` : ''), raw: s.state, state: capacity ? 'waiting' : trackState(s.state) };
   });
 }
 /** Only ask the authorized backend for a preview after an observed safe, stored verdict. */

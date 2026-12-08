@@ -4,13 +4,13 @@ UI ports and wire DTOs are distinct. The following local Live Mode mappings use 
 
 | Feature | Current live contract |
 |---|---|
-| Library | Booru posts, tags, pools, authorized same-origin media; edits, history and personal favorites deferred |
+| Library | Booru posts, native tag search, tag suggestions, pool detail, authorized media, capability-gated metadata edits and upload receipt history; personal favorites and full edit history deferred |
 | System | `/health/live`, `/health/ready`, `/v1/system/health`, `/v1/system/ai`, `/v1/system/messaging`, Booru read probe |
 | Local gateway diagnostics | `/v1/frontend/diagnostics` returns only configured numeric-loopback upstream; admin monitoring credential required |
 | Upload | `/v1/uploads` submit/receipt/list; bounded raw JPEG/PNG transfers with stable idempotency key and explicit external approval for semantic v3/v4/v5; per-upload writeback opt-out |
 | Jobs | `/v1/jobs`, job detail, explicit retry/cancel, failure-history read and SSE; upload follows accepted job snapshots through injected read port |
-| Search | Narrow live text adapter: catalog `/v1/search/spaces`, explicit POST `/v1/search/text`, immutable candidate set read; broader extension ports reserved |
-| Analysis | Resolve post processing link, read `/v1/assets/{id}/observations` and `/snapshot` for that revision; no mutation or reprocessing |
+| Search | Catalog `/v1/search/spaces`; single/multi/adaptive text, local tags/structured predicates, stored-image/hybrid queries, candidate-set reads and explicit text rerank |
+| Analysis | Resolve PostRef or AssetRef; revision-bound evidence, snapshots, region sets/crops, comparison runs, external approval status and explicit v3/v4/v5 analysis refresh |
 
 PostRef is `{instanceId, postId}` and independent of an asset. Candidate sets preserve asset/revision identity rather than fabricating a PostRef. IDs, job, content revision, profile, space and event identities are distinct. Scores preserve raw metric/evidence meaning; no probability or human confirmation is inferred.
 
@@ -46,6 +46,48 @@ upstream messages. Mutation transport supports query parameters, PATCH, DELETE
 and explicit idempotency keys; this does not expand gateway authorization.
 Administrator mutations and remaining library/search/analysis/system features
 are outside this phase. No new dependency or backend configuration is required
-by the frontend patch itself. Run `yarn check` in a complete checkout and verify
+by the frontend patch itself. Run `corepack yarn check` in a complete checkout and verify
 live v4/v5 admission, polling/SSE recovery and security-gated previews against
 an appropriately configured backend before deployment.
+
+## Library and multidimensional search integration (phase 2)
+
+Frontend base: `ce33721c1ca0ee9d563c432b3455103c84a7b1076fc2733f49672cec5cb70630`.
+Reviewed backend: `booeluo/feature/multidimensional-vision` at
+`49aee7a297be113cace8e7d24a4c9b44be23771715a3293ec591ffeab9668b28`.
+The backend adds provider capacity deferrals and retry-budget counters; a step
+waiting for provider capacity is not necessarily a failed provider attempt.
+Keep the existing job state enum; show the backend reason, deferral count,
+retry budget used and blocked timestamp separately. Missing fields are unknown.
+
+Native Booru pagination and tag queries retain upstream semantics. Metadata
+edits are per-operation capability-gated, check the observed `expected_change`,
+and send tag deltas rather than a replacement tag list. The server remains
+the concurrency and authorization authority. Re-read after conflicts or
+ambiguous mutations; never automatically replay them. History is upload receipt
+history, not an invented record of upstream edits.
+
+Search uses registered spaces and query profiles. Multi-space fusion is limited
+to 2–4 distinct compatible spaces; Adaptive uses backend-defined roles,
+strategies, subject constraints and scores. Tags/structured-only searches omit
+query text and need no provider catalog. Text-based search and text-only rerank
+require separate explicit transfer confirmation. Image-origin queries use an
+existing authorized asset revision and compatible stored vector, not raw files.
+Preserve backend candidate order, all components, evidence coverage, constraints
+and missing signals. Never infer probability, compare raw distances across
+spaces, or turn a subject reference into a verified identity.
+
+Asset detail keeps storage, observations, snapshot adoption, technical tags,
+writeback, region and comparison evidence separate. Coordinate diagrams are
+not overlaid on an unrelated resized image; current media is not an archive
+of historical revisions. Refresh is explicit, checks current stored revision
+and active external approval, sends an idempotency key, and does not grant
+approval or silently retry. Reconcile ambiguous refresh against asset jobs.
+The backend may reject an unavailable plan, stale asset or exhausted budget.
+
+Full per-asset representation inventory, selective whole-image reanalysis,
+raw-image search, graph/atlas, personal favorites, full upstream edit history
+and admin operations are not supplied by this patch. No dependency changes,
+backend migration or deployment configuration changes are performed here.
+Run `corepack yarn check` in a complete checkout; live integration and browser
+acceptance require a configured backend.

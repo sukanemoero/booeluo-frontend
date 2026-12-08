@@ -12,6 +12,8 @@ const PostsPage = lazy(() => import('../features/library/ui.ts').then((m) => ({ 
 const PostDetailPage = lazy(() => import('../features/library/ui.ts').then((m) => ({ default: m.PostDetailPage })));
 const TagsPage = lazy(() => import('../features/library/ui.ts').then((m) => ({ default: m.TagsPage })));
 const PoolsPage = lazy(() => import('../features/library/ui.ts').then((m) => ({ default: m.PoolsPage })));
+const PoolDetailPage = lazy(() => import('../features/library/ui.ts').then(m=>({default:m.PoolDetailPage})));
+const AssetDetailPage = lazy(() => import('../features/analysis/ui.ts').then(m=>({default:m.AssetDetailPage})));
 const HistoryPage = lazy(() => import('../features/library/ui.ts').then((m) => ({ default: m.HistoryPage })));
 const UploadPage = lazy(() => import('../features/upload/ui.ts').then((m) => ({ default: m.UploadPage })));
 const SearchPage = lazy(() => import('../features/search/ui.ts').then((m) => ({ default: m.SearchPage })));
@@ -53,13 +55,15 @@ export function App({ scope }: { scope: AppScope }) {
       case 'favorites': return <PostsPage key={location} api={scope.library} limit={config.modules.library.pageSize} tags={route.tags} favorites={route.page === 'favorites'} canUpload={config.modules.upload.enabled} />;
       case 'post': {
         const ref = { instanceId: route.instanceId, postId: route.postId };
-        return <PostDetailPage api={scope.library} refId={ref} analysis={scope.liveAnalysis ? <LiveAnalysisPanel api={scope.liveAnalysis} post={ref} /> : scope.analysis ? <AnalysisPanel api={scope.analysis} post={ref} /> : null} />;
+        return <PostDetailPage key={location} api={scope.library} refId={ref} analysis={scope.liveAnalysis ? <LiveAnalysisPanel api={scope.liveAnalysis} post={ref} /> : scope.analysis ? <AnalysisPanel api={scope.analysis} post={ref} /> : null} />;
       }
       case 'tags': return <TagsPage api={scope.library} limit={config.modules.library.pageSize} />;
       case 'pools': return <PoolsPage api={scope.library} limit={config.modules.library.pageSize} />;
+      case 'pool': return <PoolDetailPage key={route.id} id={route.id} api={scope.library}/>;
+      case 'asset': return scope.liveAnalysis ? <AssetDetailPage key={location} api={scope.liveAnalysis} id={route.id} revision={route.revision}/> : <DisabledPage/>;
       case 'history': return <HistoryPage api={scope.library} limit={config.modules.library.pageSize} />;
       case 'upload': return config.modules.upload.enabled ? <UploadPage queue={scope.queue} api={scope.upload} config={config.modules.upload} analysisEnabled={config.modules.analysis.enabled} planCatalog={health.uploadPlans ?? null} /> : <DisabledPage />;
-      case 'search': return scope.liveSearch ? <LiveSearchPage api={scope.liveSearch} limit={config.modules.search.pageSize} /> : scope.search ? <SearchPage api={scope.search} /> : <DisabledPage />;
+      case 'search': return scope.liveSearch ? <LiveSearchPage key={location} api={scope.liveSearch} limit={config.modules.search.pageSize} location={location} /> : scope.search ? <SearchPage api={scope.search} /> : <DisabledPage />;
       case 'jobs': return config.modules.jobs.enabled ? <JobsPage api={scope.jobs} limit={config.modules.jobs.pageSize} /> : <DisabledPage />;
       case 'job': return config.modules.jobs.enabled ? <JobDetailPage key={route.jobId} api={scope.jobs} events={scope.events} id={route.jobId} /> : <DisabledPage />;
       case 'system': return <SystemPage status={scope.status} />;

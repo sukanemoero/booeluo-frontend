@@ -7,6 +7,9 @@ export type JobStep = Readonly<{
   state: JobState;
   attempts: number;
   dispatchGeneration: number | null;
+  capacityDeferrals: number | null;
+  retryBudgetUsed: number | null;
+  blockedSince: string | null;
   profileId: string | null;
   optional: boolean | null;
   parentStepId: string | null;
