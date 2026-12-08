@@ -15,7 +15,10 @@
 !public/**
 !conf/
 !conf/frontend.json
+!conf/frontend.yaml
 !tests/
 !tests/**
 conf/*.local.json
+conf/*.local.yaml
+conf/*.local.yml
 **/*.log

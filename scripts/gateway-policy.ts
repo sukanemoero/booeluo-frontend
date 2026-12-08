@@ -7,13 +7,13 @@ export type GatewayRoute = Readonly<{
 const post = '[1-9][0-9]{0,15}';
 const uuid = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
 const media = new RegExp('^/v1/(?:booru/posts/' + post + '|assets/' + uuid + ')/media/(?:original|sample|preview)$');
-const client = new RegExp('^/v1/(?:booru(?:/posts(?:/' + post + ')?|/tags|/pools(?:/' + post + ')?)?|assets/' + uuid + '(?:/observations|/snapshot)?|jobs(?:/' + uuid + ')?|uploads|search/spaces|search/sets/' + uuid + ')$');
+const client = new RegExp('^/v1/(?:booru(?:/posts(?:/' + post + ')?|/tags|/pools(?:/' + post + ')?)?|assets/' + uuid + '(?:/observations|/snapshot)?|jobs(?:/' + uuid + ')?|uploads|search/spaces|search/sets/' + uuid + '|system/ai)$');
 const events = new RegExp('^/v1/jobs/' + uuid + '/events$');
 const jobAction = new RegExp('^/v1/jobs/' + uuid + '/(?:retry|cancel)$');
 export function classifyGatewayRoute(method: string, pathname: string): GatewayRoute | null {
   if (method === 'GET' || method === 'HEAD') {
     if (pathname === '/health/live' || pathname === '/health/ready') return { access: 'public', response: 'json', body: 'none' };
-    if (pathname === '/v1/system/health' || pathname === '/v1/workers') return { access: 'admin', response: 'json', body: 'none' };
+    if (['/v1/system/health', '/v1/workers', '/v1/system/messaging', '/v1/frontend/diagnostics'].includes(pathname)) return { access: 'admin', response: 'json', body: 'none' };
     if (media.test(pathname)) return { access: 'client', response: 'media', body: 'none' };
     if (method === 'GET' && events.test(pathname)) return { access: 'client', response: 'events', body: 'none' };
     if (client.test(pathname)) return { access: 'client', response: 'json', body: 'none' };
@@ -55,8 +55,7 @@ export function bodyPolicy(route: GatewayRoute, headers: IncomingMessage['header
   const key = headers['idempotency-key'];
   if (typeof key !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(key)) return reject(400, 'invalid_idempotency_key');
   const params = new URLSearchParams(query);
-  if ([...params.keys()].some((k) => k !== 'plan' && k !== 'external_transfer' && k !== 'batch') ||
-    [...params.keys()].some((k) => params.getAll(k).length !== 1)) return reject(400, 'invalid_upload_query');
+  if ([...params.keys()].some((k) => k !== 'plan' && k !== 'external_transfer' && k !== 'batch') || [...params.keys()].some((k) => params.getAll(k).length !== 1)) return reject(400, 'invalid_upload_query');
   const plan = params.get('plan');
   if (plan !== 'p1-storage-v2' && plan !== 'p2-semantic-v3') return reject(400, 'invalid_upload_plan');
   if (plan === 'p2-semantic-v3' && params.get('external_transfer') !== 'approve') return reject(403, 'transfer_not_approved');

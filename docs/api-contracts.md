@@ -1,31 +1,19 @@
 # API and domain contracts
 
-These are UI-facing TypeScript ports, not claims about backend endpoints. No HTTP path, generated wire client, bearer token, EventSource or live media implementation is included.
+UI ports and wire DTOs are distinct. The following local Live Mode mappings use the reviewed backend API contract (see [backend integration](backend-integration.md)). Offline adapters remain explicit failures rather than fake results.
 
-| Contract | Source | Behavior today |
-|---|---|---|
-| LibraryAPI | features/library/contract.ts | Read/edit/favorite intents reject typed offline errors |
-| UploadAPI | features/upload/contract.ts | Submission/receipt/retry/cancel abstractions; no bytes sent |
-| SearchAPI | features/search/contract.ts | Explicit compatible vector spaces and query variants; offline |
-| AnalysisAPI | features/analysis/contract.ts | Evidence/provenance and reprocessing intent; offline |
-| JobsAPI / JobEvents | features/jobs/contract.ts | Snapshots and intents; event source reports offline, no timers |
-| SystemAPI | features/system/contract.ts | Observed health contract; offline adapter rejects |
-| MediaAPI | core/contracts.ts | Authorized verified-media abstraction only; no implementation |
+| Feature | Current live contract |
+|---|---|
+| Library | Booru posts, tags, pools, authorized same-origin media; edits, history and personal favorites deferred |
+| System | `/health/live`, `/health/ready`, `/v1/system/health`, `/v1/system/ai`, `/v1/system/messaging`, Booru read probe |
+| Local gateway diagnostics | `/v1/frontend/diagnostics` returns only configured numeric-loopback upstream; admin monitoring credential required |
+| Upload | `/v1/uploads` submit/receipt/list; bounded raw JPEG/PNG transfers with stable idempotency key and explicit external approval for semantic plan |
+| Jobs | `/v1/jobs`, job detail, explicit retry/cancel and SSE; upload follows accepted job snapshots through injected read port |
+| Search | Narrow live text adapter: catalog `/v1/search/spaces`, explicit POST `/v1/search/text`, immutable candidate set read; broader extension ports reserved |
+| Analysis | Resolve post processing link, read `/v1/assets/{id}/observations` and `/snapshot` for that revision; no mutation or reprocessing |
 
-PostRef is `{ instanceId, postId }`, independent of whether a Processing asset exists. External IDs are opaque; never coerce large IDs to unsafe JavaScript numbers. Asset content revision/generation, job, upload, profile, space and event identities are distinct. Wire DTOs need an explicit future adapter mapping.
+PostRef is `{instanceId, postId}` and independent of an asset. Candidate sets preserve asset/revision identity rather than fabricating a PostRef. IDs, job, content revision, profile, space and event identities are distinct. Scores preserve raw metric/evidence meaning; no probability or human confirmation is inferred.
 
-Reads accept RequestContext with AbortSignal. Canceling a read is not a durable cancellation of an upload or job. Offline adapters reject with a safe typed AppError; they do not return empty collections, fake capabilities or confirmed mutations. Unknown underlying exceptions are reduced to a safe generic error rather than exposing stack traces or credentials.
+Reads accept abort signals. Cancellation of a read is not durable cancellation. An upload timeout is not proof of non-acceptance; lookup the receipt before replaying the same intent and key. No file read/decode/hash/preview/persistence outside the approved backend safety path. Security, ingestion and AI state are independent of byte transfer. A job snapshot supplies actual step states and `dimensions.security.preview_available`; only passed, stored, observed assets may request a verified preview. Backend authorization still controls every media request.
 
-Pages are bounded, using opaque optional cursors. Concrete cursor stability and server sorting must be agreed with the actual backend before real integration. Current views use bounded first-page queries and unavailable states; complete live cursor pagination, alias management, media viewing and collection editing are not claimed.
-
-Mutations describe specific intent and confirmed/ambiguous outcomes. An acceptance timeout is not proof the server did nothing. Stable per-item idempotency is not proof of ownership or exactly-once delivery. Future accepted uploads must use receipt lookup/reconciliation before unsafe retry. `duplicate` is not semantic similarity.
-
-Upload state dimensions are separately modeled: transfer, durable acceptance, security, ingestion and AI. The shipped queue never leaves the local/unaccepted side of those contracts. A filename extension is a UI hint, not validated image content. No mock scanner assigns passed/rejected security results to user files.
-
-Job events expose a callback and unsubscribe function, not a guessed transport. The event policy uses explicit revisions/generations, ignores duplicates/older events and requests snapshot resync on gaps or incompatible generations. It does not compare opaque event IDs lexically. Real replay, retention, authentication and snapshot consistency are deferred.
-
-Search contracts retain profile/space identity, modality, metric and evidence. Similarity is not probability, AI observations are not human-confirmed tags, and image/region queries must reference authorized validated assets. Current controls without required capabilities remain disabled rather than sending synthetic searches.
-
-## Contract acceptance today
-
-The Node tests exercise offline failures, cancellation, mutation failure, event cleanup/order classification, status-controller failure/timeout/reordering, and local upload invariants. They do not certify a remote API or security gateway. Replace an offline adapter only after the integration checklist is satisfied.
+The UI shows partial/unknown/disabled states rather than a made-up aggregate percentage. Provider readiness reports capability availability, not live inference success. No credentials, raw provider config or arbitrary URLs are accepted as public runtime state.

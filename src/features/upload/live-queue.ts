@@ -1,8 +1,24 @@
 import { safeError } from '../../core/errors.ts';
+import type { PostRef, RequestContext } from '../../core/contracts.ts';
 import type { UploadConfig } from './config.ts';
-import type { UploadAPI, UploadIntent, UploadReceipt } from './contract.ts';
+import type { UploadAPI, UploadIntent, UploadReceipt, AIState, IngestionState, SecurityState } from './contract.ts';
 import { QueueStore, makeQueueItem, queueCapacity } from './queue-model.ts';
-import type { FileDescriptor, QueueItem, UploadQueuePort, UploadSelection } from './queue-model.ts';
+import type { FileDescriptor, QueueItem, UploadQueuePort, UploadSelection, ProcessingStep } from './queue-model.ts';
+
+/** Narrow projection of the existing authorized Jobs read port. */
+export type AcceptedJob = Readonly<{ id: string; assetId: string; plan: string; state: string; cursor: string; post: PostRef | null; storageState: string | null; securityState: string | null; aiState: string | null; ingestionState?: string | null; previewAvailable?: boolean; steps?: readonly ProcessingStep[] | null }>;
+type ReadJob = (id: string, context?: RequestContext) => Promise<AcceptedJob>;
+const finished = new Set(['succeeded', 'failed', 'canceled', 'superseded']);
+const securityStates = ['unknown', 'not_checked', 'pending', 'scanning', 'validating', 'passed', 'blocked', 'rejected'] as const;
+const ingestionStates = ['unknown', 'not_started', 'queued', 'running', 'retry_wait', 'needs_reconciliation', 'duplicate', 'stored', 'failed', 'canceled'] as const;
+const aiStates = ['unknown', 'disabled', 'not_started', 'queued', 'running', 'retry_wait', 'partial', 'blocked', 'succeeded', 'failed', 'canceled', 'superseded'] as const;
+function securityState(value: string | null): SecurityState {
+  if (value?.startsWith('blocked_')) return 'blocked';
+  if (value?.startsWith('rejected_')) return 'rejected';
+  return securityStates.includes(value as SecurityState) ? value as SecurityState : 'unknown';
+}
+function ingestionState(value: string | null): IngestionState { return ingestionStates.includes(value as IngestionState) ? value as IngestionState : 'unknown'; }
+function aiState(value: string | null): AIState { if (value === 'pending') return 'queued'; return aiStates.includes(value as AIState) ? value as AIState : 'unknown'; }
 
 /** A single app-scoped scheduler. File references live only in memory until accepted or discarded. */
 export class LiveUploadQueue implements UploadQueuePort {
@@ -13,10 +29,14 @@ export class LiveUploadQueue implements UploadQueuePort {
   private readonly reconcile = new Set<string>();
   private readonly api: UploadAPI;
   private readonly config: UploadConfig;
+  private readonly readJob: ReadJob | undefined;
+  private readonly polling = new Map<string, AbortController>();
+  private pollTimer: ReturnType<typeof setTimeout> | undefined;
+  private pollCursor = 0;
   private sequence = 0;
   private started = false;
   private disposed = false;
-  constructor(config: UploadConfig, api: UploadAPI) { this.config = { ...config, maxFileBytes: Math.min(config.maxFileBytes, 16777216) }; this.api = api; }
+  constructor(config: UploadConfig, api: UploadAPI, readJob?: ReadJob) { this.config = { ...config, maxFileBytes: Math.min(config.maxFileBytes, 16777216) }; this.api = api; this.readJob = readJob; }
   getSnapshot = this.store.getSnapshot;
   subscribe = this.store.subscribe;
   add(files: readonly FileDescriptor[], metadata: UploadSelection) {
@@ -25,8 +45,7 @@ export class LiveUploadQueue implements UploadQueuePort {
     const items = files.slice(0, capacity).map((file): QueueItem => {
       const item = makeQueueItem(file, { ...metadata, tags: '', source: '' }, this.config, 'local-' + ++this.sequence, snapshot.paused);
       if (item.reason) return item;
-      if (metadata.analyze && !metadata.externalTransferApproved)
-        return Object.freeze({ ...item, transfer: 'client_rejected', reason: 'approval_required' });
+      if (metadata.analyze && !metadata.externalTransferApproved) return Object.freeze({ ...item, transfer: 'client_rejected', reason: 'approval_required' });
       if (!(file instanceof Blob)) return Object.freeze({ ...item, transfer: 'client_rejected', reason: 'file_missing' });
       const contentType = /\.png$/i.test(file.name) ? 'image/png' : 'image/jpeg';
       this.intents.set(item.id, { idempotencyKey: item.idempotencyKey, file, contentType, plan: metadata.analyze ? 'p2-semantic-v3' : 'p1-storage-v2', externalTransferApproved: metadata.analyze && metadata.externalTransferApproved === true });
@@ -40,7 +59,7 @@ export class LiveUploadQueue implements UploadQueuePort {
     const item = this.getSnapshot().items.find((x) => x.id === id);
     if (this.disposed || this.getSnapshot().paused || this.active.has(id) || !this.intents.has(id) || item?.transfer !== 'transfer_failed') return;
     this.reconcile.add(id);
-    this.store.patch(id, { transfer: 'local_queued', reason: null, error: '' });
+    this.store.patch(id, { transfer: 'local_queued', reason: null, error: '', bytesSent: 0, bytesTotal: null });
     this.start();
   }
   setPaused(paused: boolean): void {
@@ -49,9 +68,9 @@ export class LiveUploadQueue implements UploadQueuePort {
   }
   cancel(id: string): void {
     const item = this.getSnapshot().items.find((x) => x.id === id);
-    if (!item || item.acceptance === 'staged') return; // durable cancellation belongs to Jobs
+    if (!item || item.acceptance === 'staged') return;
     const current = this.active.get(id);
-    if (current) { current.abort(); return; } // result may be ambiguous
+    if (current) { current.abort(); return; }
     if (item.acceptance === 'acceptance_unknown') return;
     this.intents.delete(id); this.reconcile.delete(id);
     this.store.patch(id, { transfer: 'canceled' });
@@ -60,16 +79,19 @@ export class LiveUploadQueue implements UploadQueuePort {
     const item = this.getSnapshot().items.find((x) => x.id === id);
     if (this.active.has(id) || item?.acceptance === 'acceptance_unknown') return;
     this.intents.delete(id); this.reconcile.delete(id);
+    this.polling.get(id)?.abort(); this.polling.delete(id);
     this.store.publish(this.getSnapshot().items.filter((x) => x.id !== id));
   }
   clearInactive(): void {
     for (const item of this.getSnapshot().items)
-      if (item.transfer === 'canceled' || item.transfer === 'client_rejected') this.remove(item.id);
+      if (item.transfer === 'canceled' || item.transfer === 'client_rejected' || (item.jobState && finished.has(item.jobState))) this.remove(item.id);
   }
   dispose(): void {
     this.disposed = true;
+    if (this.pollTimer !== undefined) clearTimeout(this.pollTimer);
     for (const ctrl of this.active.values()) ctrl.abort();
-    this.active.clear(); this.intents.clear(); this.reconcile.clear(); this.store.dispose();
+    for (const ctrl of this.polling.values()) ctrl.abort();
+    this.active.clear(); this.polling.clear(); this.intents.clear(); this.reconcile.clear(); this.store.dispose();
   }
   private pump(): void {
     if (this.disposed || !this.started || this.getSnapshot().paused) return;
@@ -85,7 +107,44 @@ export class LiveUploadQueue implements UploadQueuePort {
   }
   private accepted(id: string, receipt: UploadReceipt): void {
     this.intents.delete(id); this.reconcile.delete(id);
-    this.store.patch(id, { transfer: 'transferred', acceptance: 'staged', security: 'unknown', ingestion: 'unknown', ai: receipt.plan === 'p1-storage-v2' ? 'disabled' : 'unknown', jobId: receipt.jobId, externalTransfer: receipt.externalTransfer, reason: null, error: '' });
+    this.store.patch(id, { transfer: 'transferred', acceptance: 'staged', security: 'unknown', ingestion: 'unknown', ai: receipt.plan === 'p1-storage-v2' ? 'disabled' : 'unknown', jobId: receipt.jobId, assetId: receipt.assetId, externalTransfer: receipt.externalTransfer, reason: null, error: '', followState: 'pending' });
+    this.schedulePoll(0);
+  }
+  /** Read snapshots only, with bounded concurrency; no re-upload or AI retry. */
+  private schedulePoll(delay = 1500): void {
+    if (!this.readJob || this.disposed || this.pollTimer !== undefined) return;
+    if (!this.getSnapshot().items.some((i) => i.jobId && (!i.jobState || !finished.has(i.jobState)))) return;
+    this.pollTimer = setTimeout(() => { this.pollTimer = undefined; this.poll(); }, delay);
+  }
+  private poll(): void {
+    if (!this.readJob || this.disposed) return;
+    const candidates = this.getSnapshot().items.filter((i) => i.jobId && (!i.jobState || !finished.has(i.jobState)));
+    if (!candidates.length) return;
+    const start = this.pollCursor % candidates.length;
+    for (let offset = 0; offset < candidates.length && this.polling.size < 3; offset++) {
+      const item = candidates[(start + offset) % candidates.length];
+      if (!item?.jobId || this.polling.has(item.id)) continue;
+      this.pollCursor = start + offset + 1;
+      const ctrl = new AbortController(); this.polling.set(item.id, ctrl);
+      void this.refresh(item, ctrl, this.readJob);
+    }
+    this.schedulePoll();
+  }
+  private async refresh(item: QueueItem, ctrl: AbortController, read: ReadJob): Promise<void> {
+    const timer = setTimeout(() => ctrl.abort(), 10000);
+    try {
+      const j = await read(item.jobId!, { signal: ctrl.signal });
+      if (this.disposed || ctrl.signal.aborted || this.polling.get(item.id) !== ctrl || j.id !== item.jobId || j.assetId !== item.assetId) return;
+      const prior = this.getSnapshot().items.find((i) => i.id === item.id);
+      if (!prior || (prior.jobCursor !== undefined && Number(j.cursor) < Number(prior.jobCursor))) return;
+      this.store.patch(item.id, { jobState: j.state, jobCursor: j.cursor, security: securityState(j.securityState), ingestion: ingestionState(j.ingestionState ?? j.storageState), ai: j.plan === 'p1-storage-v2' ? 'disabled' : aiState(j.aiState), post: j.post, previewAvailable: j.previewAvailable === true, steps: Object.freeze((j.steps ?? []).map((s) => Object.freeze({ name: s.name, state: s.state }))), followState: 'observed' });
+    } catch {
+      if (!this.disposed && this.polling.get(item.id) === ctrl) this.store.patch(item.id, { followState: 'unavailable' });
+    } finally {
+      clearTimeout(timer);
+      if (this.polling.get(item.id) === ctrl) this.polling.delete(item.id);
+      this.schedulePoll();
+    }
   }
   private async run(id: string, intent: UploadIntent, ctrl: AbortController): Promise<void> {
     let sent = false;
@@ -93,7 +152,6 @@ export class LiveUploadQueue implements UploadQueuePort {
       if (this.reconcile.has(id)) {
         const receipt = await this.api.lookupReceipt(intent.idempotencyKey, { signal: ctrl.signal });
         if (receipt) { if (!this.disposed) this.accepted(id, receipt); return; }
-        // An explicit retry may replay the same immutable request and key, never a new key.
       }
       if (ctrl.signal.aborted) throw new Error('canceled');
       sent = true;

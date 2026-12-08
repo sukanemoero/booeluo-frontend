@@ -2,19 +2,16 @@ import http from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
-
 import { classifyGatewayRoute, isLocalRequest, bodyPolicy } from './gateway-policy.ts';
 export { classifyGatewayRoute, isLocalRequest } from './gateway-policy.ts';
 export function parseUpstream(value: string, frontendPort: number): URL {
-  if (!/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}\/?$/.test(value))
-    throw new Error('BOOELUO_API_URL must be an explicit loopback HTTP address and port.');
+  if (!/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}\/?$/.test(value)) throw new Error('Live Mode requires backend.url or BOOELUO_API_URL: an explicit loopback HTTP address and port.');
   const target = new URL(value);
   const port = Number(target.port || '80');
-  if (port < 1 || port > 65535 || port === frontendPort)
-    throw new Error('Invalid or self-referencing backend port.');
+  if (port < 1 || port > 65535 || port === frontendPort) throw new Error('Invalid or self-referencing backend port.');
   return target;
 }
-function tokenFile(value: string | undefined, root: string, required: boolean): string | null {
+function tokenFile(value: string | undefined, root: string, required: boolean, field: string): string | null {
   if (!value && !required) return null;
   try {
     if (!value || !path.isAbsolute(value)) throw new Error();
@@ -25,20 +22,19 @@ function tokenFile(value: string | undefined, root: string, required: boolean): 
     const token = readFileSync(value, 'utf8').trim();
     if (!/^[\x21-\x7e]{1,1024}$/.test(token)) throw new Error();
     return token;
-  } catch {
-    throw new Error('A configured API token file is missing or unsafe; use an absolute regular file outside the frontend checkout.');
-  }
+  } catch { throw new Error(`${field}: missing or unsafe API token file; use an absolute regular file outside the frontend checkout.`); }
 }
+const jsonHeaders = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'", 'Referrer-Policy': 'no-referrer' };
 function fail(res: ServerResponse, status: number, code: string) {
   if (res.headersSent) { res.destroy(); return; }
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'", 'Referrer-Policy': 'no-referrer' });
+  res.writeHead(status, jsonHeaders);
   res.end(JSON.stringify({ error: { code, message: 'Local gateway request rejected or unavailable.' } }));
 }
 /** Fixed upstream, server-side credentials, no redirects, cookies or generic forwarding. */
 export function createLocalGateway(port: number, root: string, env: NodeJS.ProcessEnv = process.env) {
   const target = parseUpstream(env.BOOELUO_API_URL ?? '', port);
-  const client = tokenFile(env.BOOELUO_API_CLIENT_TOKEN_FILE, root, true);
-  const admin = tokenFile(env.BOOELUO_API_ADMIN_TOKEN_FILE, root, false);
+  const client = tokenFile(env.BOOELUO_API_CLIENT_TOKEN_FILE, root, true, 'backend.clientTokenFile / BOOELUO_API_CLIENT_TOKEN_FILE');
+  const admin = tokenFile(env.BOOELUO_API_ADMIN_TOKEN_FILE, root, false, 'backend.adminTokenFile / BOOELUO_API_ADMIN_TOKEN_FILE');
   return (req: IncomingMessage, res: ServerResponse): boolean => {
     const raw = req.url ?? '';
     if (!/^\/(?:v1|health)(?:\/|\?|$)/.test(raw)) return false;
@@ -51,6 +47,15 @@ export function createLocalGateway(port: number, root: string, env: NodeJS.Proce
     if (!body.ok) { fail(res, body.status, body.code); return true; }
     const token = route.access === 'admin' ? admin : route.access === 'client' ? client : null;
     if (route.access !== 'public' && !token) { fail(res, 403, 'gateway_credential_unavailable'); return true; }
+    // Only the configured loopback address, never token values, token paths,
+    // provider URLs, or arbitrary configuration. This is a local workspace
+    // diagnostic, not an authenticated multi-user admin console.
+    if (pathname === '/v1/frontend/diagnostics') {
+      if (raw !== pathname) { fail(res, 400, 'invalid_path'); return true; }
+      res.writeHead(200, jsonHeaders);
+      res.end(req.method === 'HEAD' ? undefined : JSON.stringify({ backend_endpoint: 'http://127.0.0.1:' + (target.port || '80') }));
+      return true;
+    }
     const headers: Record<string, string> = { ...body.headers, Accept: route.response === 'media' ? 'image/png,image/jpeg,image/gif,image/webp' : route.response === 'events' ? 'text/event-stream' : 'application/json' };
     if (route.response === 'events' && typeof req.headers['last-event-id'] === 'string' && /^\d{1,16}$/.test(req.headers['last-event-id'])) headers['Last-Event-ID'] = req.headers['last-event-id'];
     if (token) headers.Authorization = 'Bearer ' + token;
@@ -58,15 +63,11 @@ export function createLocalGateway(port: number, root: string, env: NodeJS.Proce
       const status = reply.statusCode ?? 502;
       const type = (reply.headers['content-type'] ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
       const allowedType = status < 400 && route.response === 'media' ? /^image\/(?:png|jpeg|gif|webp)$/.test(type) : status < 400 && route.response === 'events' ? type === 'text/event-stream' : type === 'application/json';
-      if (status < 200 || (status >= 300 && status < 400) || !allowedType) {
-        reply.destroy(); fail(res, 502, 'invalid_upstream_response'); return;
-      }
+      if (status < 200 || (status >= 300 && status < 400) || !allowedType) { reply.destroy(); fail(res, 502, 'invalid_upstream_response'); return; }
       res.writeHead(status, {
         'Content-Type': type,
         'Cache-Control': route.response === 'media' && status < 400 ? 'private, no-cache' : 'no-store',
-        'X-Content-Type-Options': 'nosniff',
-        'Content-Security-Policy': "default-src 'none'",
-        'Referrer-Policy': 'no-referrer',
+        'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'", 'Referrer-Policy': 'no-referrer',
         ...(typeof reply.headers['content-length'] === 'string' ? { 'Content-Length': reply.headers['content-length'] } : {}),
       });
       if (route.response === 'events') res.flushHeaders();

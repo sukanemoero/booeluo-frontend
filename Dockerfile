@@ -7,7 +7,7 @@ COPY tsconfig.json vite.config.ts index.html ./
 COPY src ./src
 COPY scripts ./scripts
 COPY tests ./tests
-COPY conf/frontend.json ./conf/frontend.json
+COPY conf/frontend.json conf/frontend.yaml ./conf/
 COPY public ./public
 RUN corepack yarn check
 

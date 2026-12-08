@@ -12,15 +12,13 @@ export type Job = Readonly<{
   storageState: string | null;
   securityState: string | null;
   aiState: string | null;
+  ingestionState?: string | null;
+  previewAvailable?: boolean;
   partial: boolean | null;
   missingEvidence: readonly string[];
   steps: readonly { name: string; state: JobState; attempts: number; errorCode: string | null }[] | null;
 }>;
-export type JobEvent = Readonly<{
-  jobId: string;
-  seq: number;
-  kind: 'changed' | 'resync_required' | 'end';
-}>;
+export type JobEvent = Readonly<{ jobId: string; seq: number; kind: 'changed' | 'resync_required' | 'end' }>;
 export type JobStreamStatus = 'offline' | 'connecting' | 'connected' | 'resync_required' | 'closed';
 export interface JobsAPI {
   listJobs(query: PageRequest & { state?: JobState }, context?: RequestContext): Promise<Page<Job>>;

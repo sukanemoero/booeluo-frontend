@@ -1,9 +1,15 @@
-import { loadLaunch, readConfig } from './launch.ts';
+import { loadLaunch, readLaunchConfig, ROOT } from './launch.ts';
+import { createLocalGateway } from './gateway.ts';
 try {
-  const config = readConfig(loadLaunch());
-  console.log(`Configuration valid: schema=${config.schemaVersion}, mode=${config.dataSource.mode}. No backend configured.`);
-}
-catch (error) {
+  const settings = loadLaunch();
+  const { config, gatewayEnv } = readLaunchConfig(settings);
+  if (config.dataSource.mode === 'live') {
+    // Validate both supported launch ports and the actual token files without network I/O.
+    createLocalGateway(Number(settings.BOOELUO_WEB_DEV_PORT), ROOT, gatewayEnv);
+    createLocalGateway(Number(settings.BOOELUO_WEB_HOST_PORT), ROOT, gatewayEnv);
+    console.log(`Configuration valid: schema=${config.schemaVersion}, mode=live. Local backend address and token files validated; connectivity not tested.`);
+  } else console.log(`Configuration valid: schema=${config.schemaVersion}, mode=offline. Backend access intentionally disabled.`);
+} catch (error) {
   console.error(error instanceof Error ? error.message : 'Invalid configuration.');
   process.exitCode = 1;
 }

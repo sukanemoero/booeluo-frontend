@@ -29,7 +29,11 @@ test('health does not turn missing scanner, AI or admin permission into success'
     throw new Error('admin unavailable');
   } };
   const status = await createLiveSystemAPI(http).readHealth();
-  assert.equal(status.state, 'online');
+  assert.equal(status.state, 'degraded');
+  assert.equal(status.services.find((s) => s.id === 'processing')?.state, 'online');
+  assert.equal(status.services.find((s) => s.id === 'booru')?.state, 'online');
+  assert.equal(status.services.find((s) => s.id === 'ai')?.state, 'unknown');
+  assert.equal(status.aiPlanAvailable, null);
   assert.equal(status.services.find((s) => s.id === 'scanner')?.state, 'unknown');
   assert.equal(status.services.find((s) => s.id === 'workers')?.state, 'unknown');
 });

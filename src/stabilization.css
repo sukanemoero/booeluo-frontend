@@ -1,0 +1,85 @@
+/* Live integration polish. Keep shared tokens and existing responsive shell. */
+@layer stabilization {
+  /* Deliberately empty: rules below must win against the baseline layer. */
+}
+.post-results { grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); align-items: start; }
+.post-card { min-width: 0; max-width: 100%; overflow: hidden; }
+.post-placeholder { position: relative; width: 100%; min-width: 0; min-height: 0; overflow: hidden; }
+.post-placeholder > .live-thumbnail { position: absolute; inset: 0; width: 100%; height: 100%; max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
+.post-results.list .post-placeholder { width: min(160px, 100%); }
+.media-placeholder { min-width: 0; overflow: hidden; }
+.media-placeholder .live-original { display: block; max-width: 100%; max-height: 75vh; width: auto; height: auto; object-fit: contain; }
+.post-card .muted { min-width: 0; overflow-wrap: anywhere; }
+.badge-warning { color: var(--accent); border-color: var(--amber-line); background: var(--amber-bg); }
+.badge-offline { color: #9e3333; border-color: #dcb4b4; background: #fff0f0; }
+:root[data-theme="dark"] .badge-offline { color: #ffb3b3; border-color: #704747; background: #382626; }
+.banner-unknown { background: var(--soft); color: var(--muted); border-color: var(--border); }
+.connection-banner .banner-label { flex-shrink: 0; }
+.connection-online .connection-icon { color: var(--good); }
+.connection-degraded .connection-icon { color: var(--accent); }
+.connection-offline .connection-icon { color: #be5252; }
+.status-grid { grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); align-items: start; }
+.service-detail > summary { list-style: none; cursor: pointer; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.service-detail > summary::-webkit-details-marker { display: none; }
+.service-detail > summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 6px; }
+.service-detail .service-title { width: 100%; display: flex; gap: 8px; align-items: center; }
+.service-name { font-size: 14px; font-weight: 650; flex: 1; }
+.service-detail[open] .service-title > .icon:last-child { transform: rotate(90deg); }
+.service-summary { font-size: 12px; color: var(--muted); line-height: 1.6; }
+.diagnostic-fields { margin: 15px 0 0; padding: 12px 0 0; border-top: 1px solid var(--border); }
+.diagnostic-fields > div { padding: 7px 0; min-width: 0; }
+.diagnostic-fields dt { color: var(--muted); font-size: 11px; }
+.diagnostic-fields dd { margin: 3px 0 0; font-size: 12px; overflow-wrap: anywhere; }
+.function-status { display: flex; gap: 18px; flex-wrap: wrap; margin-bottom: 18px; padding: 15px 20px; }
+.function-status > div { flex: 1 1 150px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.dropzone.is-dragging { border-color: var(--focus); background: var(--selection); }
+.upload-item { flex-wrap: wrap; }
+.upload-info { flex: 1 1 180px; }
+.upload-info .small { font-size: 11px; overflow-wrap: anywhere; }
+.upload-item .button-row { flex-wrap: wrap; }
+.upload-progress { display: grid; gap: 5px; width: 100%; padding: 7px 0; }
+.upload-progress progress { display: block; width: 100%; height: 8px; border: 0; accent-color: var(--good); }
+.upload-progress-label { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 5px; font-size: 11px; color: var(--muted); }
+.upload-progress-indeterminate { height: 6px; overflow: hidden; background: var(--soft); border-radius: 8px; position: relative; }
+.upload-progress-indeterminate::after { content: ''; position: absolute; inset-block: 0; width: 32%; border-radius: 8px; background: var(--focus); animation: upload-slide 1.15s ease-in-out infinite alternate; }
+@keyframes upload-slide { from { transform: translateX(0); } to { transform: translateX(210%); } }
+.upload-batch { padding: 12px 20px; border-bottom: 1px solid var(--border); display: grid; gap: 5px; }
+@media (max-width: 520px) { .upload-item { align-items: flex-start; } .upload-info { flex-basis: calc(100% - 60px); } .connection-banner .banner-label { display: none; } }
+@media (prefers-reduced-motion: reduce) { .upload-progress-indeterminate::after { animation: none; width: 100%; opacity: .55; } }
+.file-placeholder { overflow: hidden; flex-shrink: 0; }
+.queue-safe-preview { width: 100%; height: 100%; display: block; object-fit: contain; }
+.upload-progress-label .icon { width: 14px; height: 14px; vertical-align: middle; color: var(--good); }
+/* Compact, image-first multi-track pipeline. Stage labels are on demand. */
+.queue-preview { width: 84px; height: 84px; position: relative; border-radius: 5px; background: var(--soft); }
+.upload-pipeline { display: grid; gap: 7px; padding: 8px 0 6px; min-width: 0; }
+.pipeline-main, .pipeline-steps { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0,1fr); gap: 4px; }
+.pipeline-steps { gap: 3px; }
+.process-track, .legend-swatch { --track-color: #78988a; position: relative; background: var(--soft); border: 1px solid var(--border); border-radius: 4px; }
+.process-track { height: 10px; min-width: 0; outline-offset: 3px; }
+.pipeline-steps .process-track { height: 5px; border-radius: 2px; }
+.track-done { --track-color: #559671; background: var(--track-color); border-color: var(--track-color); }
+.track-active { --track-color: #6799c6; }
+.track-warning { --track-color: #c3964f; background: var(--track-color); border-color: var(--track-color); }
+.track-failed { --track-color: #bb6265; background: var(--track-color); border-color: var(--track-color); }
+.track-disabled { background: repeating-linear-gradient(135deg, var(--soft) 0 4px, var(--border) 4px 6px); }
+.track-unknown { background: var(--surface); border-style: dashed; }
+.track-active .process-fill { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; }
+.track-active .process-fill::after { content: ''; position: absolute; inset-block: 0; width: 34%; background: var(--track-color); border-radius: inherit; animation: upload-slide 1.05s ease-in-out infinite alternate; }
+.process-track progress { display: block; width: 100%; height: 100%; border: 0; border-radius: inherit; overflow: hidden; appearance: none; background: transparent; accent-color: var(--track-color); }
+.process-track progress::-webkit-progress-bar { background: transparent; }
+.process-track progress::-webkit-progress-value { background: var(--track-color); border-radius: inherit; transition: width .18s linear; }
+.process-track progress::-moz-progress-bar { background: var(--track-color); border-radius: inherit; }
+.track-awaiting progress { opacity: .65; }
+.process-tooltip { display: none; position: absolute; z-index: 3; left: 0; bottom: calc(100% + 6px); padding: 6px 9px; font-size: 11px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface); color: var(--text); white-space: normal; min-width: max-content; max-width: 240px; box-shadow: 0 4px 12px #0002; pointer-events: none; }
+.process-track:hover .process-tooltip, .process-track:focus-visible .process-tooltip { display: block; }
+.process-track:last-child .process-tooltip { left: auto; right: 0; }
+.pipeline-stale { opacity: .65; }
+.pipeline-stale .process-fill::after { animation: none; }
+.pipeline-legend { margin: 8px 20px; font-size: 11px; color: var(--muted); }
+.pipeline-legend summary { cursor: pointer; }
+.pipeline-legend-items { display: flex; flex-wrap: wrap; gap: 12px; margin: 8px 0; }
+.pipeline-legend-items > span { display: flex; align-items: center; gap: 5px; }
+.legend-swatch { width: 20px; height: 7px; }
+.legend-swatch.track-active { background: var(--track-color); }
+@media (max-width: 520px) { .queue-preview { width: 64px; height: 64px; } .upload-info { flex-basis: calc(100% - 85px); } .process-tooltip { min-width: 80px; max-width: 140px; } }
+@media (prefers-reduced-motion: reduce) { .track-active .process-fill::after { animation: none; width: 100%; opacity: .6; } .process-track progress::-webkit-progress-value { transition: none; } }

@@ -11,7 +11,7 @@ for (const source of ['VITE_TOKEN=secret', 'BOOELUO_WEB_DEV_PORT=${PORT}', 'BOOE
 test('public bind and backend project namespace reject', () => { assert.throws(() => resolveLaunch({}, { BOOELUO_WEB_BIND_HOST: '0.0.0.0' })); assert.throws(() => resolveLaunch({}, { COMPOSE_PROJECT_NAME: 'booeluo' })); });
 for (const port of ['80', '0', '-1', '65536', '3e3', '3000; echo secret'])
   test(`invalid port ${port}`, () => assert.throws(() => resolveLaunch({}, { BOOELUO_WEB_HOST_PORT: port })));
-test('ambient Compose settings cannot change the resolved launch file', () => { const v = resolveLaunch({}, { COMPOSE_FILE: '/tmp/backend.yaml', VITE_TOKEN: 'sentinel' }); assert.equal(v.BOOELUO_WEB_CONFIG_FILE, './conf/frontend.json'); assert.ok(!JSON.stringify(v).includes('sentinel')); });
+test('ambient Compose settings cannot change the resolved launch file', () => { const v = resolveLaunch({}, { COMPOSE_FILE: '/tmp/backend.yaml', VITE_TOKEN: 'sentinel' }); assert.equal(v.BOOELUO_WEB_CONFIG_FILE, './conf/frontend.yaml'); assert.ok(!JSON.stringify(v).includes('sentinel')); });
 test('missing explicitly selected config fails', () => assert.throws(() => readConfig(resolveLaunch({}, { BOOELUO_WEB_CONFIG_FILE: '/not-present/config.json' }))));
 test('absent .env is allowed; config directories, symlinks and oversize files reject', () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'booeluo-test-'));
@@ -23,8 +23,5 @@ test('absent .env is allowed; config directories, symlinks and oversize files re
     assert.throws(() => readConfig(resolveLaunch({}, { BOOELUO_WEB_CONFIG_FILE: 'large.json' }), dir));
     symlinkSync(path.join(dir, 'large.json'), path.join(dir, 'link.json'));
     assert.throws(() => readConfig(resolveLaunch({}, { BOOELUO_WEB_CONFIG_FILE: 'link.json' }), dir));
-  }
-  finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
