@@ -1,10 +1,32 @@
 # Local backend integration
 
-This is the separate `booeluo-frontend` workstream. The backend is independently deployed; Moebooru owns original images/posts/tags, and Go owns durable processing, safety, media authorization, provider policy and credentials. This patch changes no backend code, deployment, database or secrets.
+This is the separate `booeluo-frontend` workstream. The backend is independently deployed; Moebooru owns original images/posts/tags, and Go owns durable processing, safety, media authorization, provider policy and credentials. The frontend integration does not modify the backend, its database, deployment or secrets.
 
 ## Backend prerequisites
 
-Against the reviewed backend `booeluo/feature/multidimensional-vision` commit `49aee7a297be113cace8e7d24a4c9b44be23771715a3293ec591ffeab9668b28`, verify the existing API Booru BFF is enabled (now enabled by default in the example deployment) in the **effective backend YAML**, merging these fields into existing sections rather than replacing the file:
+The development candidate was reviewed against backend
+`feature/multidimensional-vision` commit
+`49aee7a297be113cace8e7d24a4c9b44be23771715a3293ec591ffeab9668b28`.
+Use a separate test installation and the backend's own installation and upgrade
+procedures. Do not assume that `main`, an older image or an existing custom YAML
+contains the reviewed contract.
+
+### Upgrade an existing backend
+
+If upgrading from a version before migration 0031, follow
+[Provider capacity waiting](https://github.com/sukanemoero/booeluo/blob/49aee7a297be113cace8e7d24a4c9b44be23771715a3293ec591ffeab9668b28/docs/provider-capacity-wait.md).
+Stop and drain all older processing roles before applying that additive
+migration. Mixed old/new processing roles are unsupported. Rebuild the complete
+role set with the backend's documented `make compose-up` procedure, preserving
+the actual installation's Compose files, profiles, project and secrets; recreate
+separately started ingestion and metadata workers as well. Preserve provider
+profile IDs and existing budget and database history. Do not reset the database
+or budget, or apply an API-only restart as a version upgrade. The documentation
+patch does not execute any of these backend operations.
+
+### Enable or verify the Booru API
+
+The reviewed Compose YAML enables the authenticated read-only Booru BFF by default; deploying Booru itself remains opt-in. Verify the BFF in the **effective backend YAML**. Existing custom settings may still disable it. Merge these fields into the relevant sections rather than replacing the file; the example preserves read-only native metadata policy:
 
 ```yaml
 api:
@@ -28,7 +50,7 @@ services:
       - moebooru_service_api_key
 ```
 
-This references a secret defined by the backend Compose stack. Verify the existing definition, selected secrets directory and service account provisioning using the backend's `docs/booru.md`, `docs/installation.md`, `docs/operations.md` and `deploy/compose.library.example.yaml`. Do not blindly copy the full library template: it configures the backend's own built UI and TLS, not this separate HTTP loopback gateway. Preserve existing TLS deployments; this frontend does not currently proxy HTTPS upstreams. Do not disable TLS for a non-loopback deployment. Recreate only the API using the same Compose files/profiles/project as the existing stack after reviewing the plan. Do not use `down -v`, reset databases or regenerate keys to fix a frontend configuration problem.
+This references a secret defined by the backend Compose stack. Verify the existing definition, selected secrets directory and service account provisioning using the backend's `docs/booru.md`, `docs/installation.md`, `docs/operations.md` and `deploy/compose.library.example.yaml`. Do not blindly copy the full library template: it configures the backend's own built UI and TLS, not this separate HTTP loopback gateway. Preserve existing TLS deployments; this frontend does not currently proxy HTTPS upstreams. Do not disable TLS for a non-loopback deployment. For a configuration-only BFF change on an already compatible backend version, recreate the API using the same Compose files/profiles/project after reviewing the plan. This advice does not apply to a backend version or migration upgrade. Do not use `down -v`, reset databases or regenerate keys to fix a frontend configuration problem.
 
 Use existing `api_client_token` and optional `api_admin_token` host files from the backend's selected secret directory. No interactive login or session API is needed. Never mount or expose these tokens in the browser. Use the actual loopback-published API address, not the Moebooru native web address.
 
@@ -44,7 +66,7 @@ curl -i 'http://127.0.0.1:5173/v1/booru/posts?page=1&limit=1'
 curl -i http://127.0.0.1:5173/v1/system/ai
 curl -i http://127.0.0.1:5173/v1/system/health
 curl -i http://127.0.0.1:5173/v1/system/messaging
-curl -i http://127.0.0.1:5173/v1/system/providers?window=24h
+curl -i 'http://127.0.0.1:5173/v1/system/providers?window=24h'
 curl -i http://127.0.0.1:5173/v1/system/storage
 curl -i http://127.0.0.1:5173/v1/writeback/status
 ```
@@ -53,7 +75,7 @@ Only the first checks frontend liveness. 401/403 means an auth or gateway-policy
 
 ## Implemented scope and limits
 
-Live reads exist for Library, System, Jobs and receipt recovery. Upload uses bounded raw transfers to the backend security gateway and backend job snapshots for progress. Search supports registered single/multi-space text, adaptive/local structured, stored-image and hybrid queries and explicit text rerank. Candidate results retain asset revision, component metrics and evidence. Analysis reads revision-bound evidence, snapshots, regions and comparisons, and exposes explicit refresh plus asset-scoped transfer approval management. Neither area triggers model inference automatically on navigation. Metadata edits are capability-gated; do not enable backend edits solely for frontend acceptance.
+Live reads exist for Library, System, Jobs and receipt recovery. Upload uses bounded raw transfers to the backend security gateway and backend job snapshots for progress. Search supports registered single/multi-space text, adaptive/local structured, stored-image and hybrid queries and explicit text rerank. Candidate results retain asset revision, component metrics and evidence. Analysis reads revision-bound evidence, snapshots, regions and comparisons, and exposes explicit refresh plus asset-scoped transfer approval management. Neither area triggers model inference automatically on navigation. Metadata edits are capability-gated. The read-only example above leaves them disabled. To test writes, use an isolated installation with the reviewed guarded edit mode and compatible upstream guard; do not enable unguarded edits or weaken production policy merely to pass frontend acceptance.
 
 The gateway forwards fixed routes with server-side client/admin credentials. No arbitrary forwarding, direct database/Booru/provider operations, direct scanner access, interactive login, account management, production exposure or unverified preview. Provider endpoint URLs are intentionally absent from the current non-secret AI API. Details report unknown when an actual field is not provided. This frontend does not add backend endpoint discovery, external provider test calls or container-control APIs.
 
@@ -66,4 +88,18 @@ deletion or forced repairs are available in this workspace. Check the current
 backend policy and reconcile uncertain operations by reading again, not by
 replaying mutations.
 
-Keep live integration and upload-security acceptance distinct from offline UI regression testing. See [live stabilization](live-stabilization.md).
+## Verification
+
+Use [Testing](testing.md) for full local checks and [Live acceptance](live-stabilization.md)
+for the integration matrix. For paid-capacity contention use an authorized
+isolated backend and its documented capacity-test configuration. Observe
+`retry_budget_used`, `capacity_deferrals` and `blocked.reason`; a safe
+pre-reservation capacity deferral is not an ordinary failure. A provider
+readiness report is not a successful inference or a payment guarantee.
+
+Use non-private synthetic fixtures, explicitly authorized provider transfers
+and a bounded budget. Keep writeback disabled or use `writeback=false` for
+semantic fixtures unless testing writeback itself on an isolated collection.
+Never execute admin mutation examples on a real collection just to obtain a
+passing test. Keep live integration and upload-security acceptance distinct
+from offline UI regression testing.

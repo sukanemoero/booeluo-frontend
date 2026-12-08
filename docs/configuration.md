@@ -19,7 +19,7 @@ backend:
 
 The launcher separates the private backend block from the public configuration before validating and serving the browser snapshot. `backend.url` must be explicit HTTP numeric loopback with a non-recursive port. Token files are regular, non-symlink, absolute paths outside the frontend checkout; no inline tokens are accepted. The optional admin token is scoped to allowlisted diagnostics and operational reads by default. The gateway is for a trusted local operator, not a multi-user login or remotely exposed administrator console. Do not share local configuration files.
 
-Existing shell API variables override the matching YAML fields: `BOOELUO_API_URL`, `BOOELUO_API_CLIENT_TOKEN_FILE`, `BOOELUO_API_ADMIN_TOKEN_FILE`. Unset stale exports to use YAML exclusively. These API variables are not accepted in the root `.env` literal allowlist. `config:check` verifies configuration and configured token files without contacting the backend; `/health/live` and service endpoints verify connectivity independently.
+Existing shell API variables override the matching YAML fields: `BOOELUO_API_URL`, `BOOELUO_API_CLIENT_TOKEN_FILE`, `BOOELUO_API_ADMIN_TOKEN_FILE`. Unset stale exports to use YAML exclusively. These API variables are not accepted in the root `.env` literal allowlist. The shell-only admin-write flag below is separate from them. `config:check` verifies configuration and configured token files without contacting the backend; `/health/live` and service endpoints verify connectivity independently.
 
 ### Explicit local admin writes (optional)
 
@@ -32,7 +32,29 @@ key, YAML field or browser configuration field. Restart the gateway after
 changing it. The diagnostic response exposes only an opt-in boolean and the
 already allowed loopback backend address; it does not establish user identity.
 Never expose an enabled gateway to untrusted local processes or remote users.
-Backend authorization, writeback guards and policy still apply.
+Backend authorization, writeback guards and policy still apply. Client-scoped
+metadata, job and asset transfer approval actions have separate backend
+permission checks and do not become admin writes.
+
+With the local Live Mode file already selected and its admin token configured:
+
+```bash
+BOOELUO_WEB_ADMIN_WRITES=1 corepack yarn dev
+```
+
+To return to read-only administration, stop the gateway and restart without the
+flag (unset a previously exported value):
+
+```bash
+unset BOOELUO_WEB_ADMIN_WRITES
+corepack yarn dev
+```
+
+The same server-side opt-in applies to the built local preview. Keep it disabled
+for ordinary browsing and monitoring. Check the authorized
+`/v1/frontend/diagnostics` response for `admin_writes_enabled`; it indicates
+local admission configuration, not backend permission or user identity. See
+[Security](../SECURITY.md) for the trust boundary.
 
 ## Launch settings: root .env
 

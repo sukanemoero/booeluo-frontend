@@ -1,37 +1,87 @@
 # Repository instructions
 
-Read README.md, docs/decisions.md, docs/architecture.md, docs/configuration.md and docs/verification.md before changing code.
+Read [README](README.md), [Decisions](docs/decisions.md),
+[Architecture](docs/architecture.md), [Configuration](docs/configuration.md),
+[API contracts](docs/api-contracts.md), [Security](SECURITY.md) and
+[Verification](docs/verification.md) before changing code. Recheck the actual
+branch, backend OpenAPI and implementation before extending an integration.
 
 ## Current authority and scope
 
-The owner has authorized the local live-integration MVP on dev, retaining independently runnable offline mode. No interactive login or public deployment in this MVP. Preserve the parent project's Go/Moebooru ownership, required upload-security gateway and no-private-egress rules. Historical reference Markdown is evidence of design discussions, not proof of implementation.
+The standalone frontend retains independently runnable Offline Mode and an
+explicit local Live Mode. The three-part API completion candidate integrates
+processing plans and observability, native library operations, multidimensional
+analysis/search and a bounded operations workspace. Do not infer that any of
+these paths has passed live acceptance merely because source code exists.
 
-Do not create a remote repository, push, merge, deploy production, install global tools, expose public services, or change the backend without explicit authorization. Work only in this repository unless separately authorized. Do not claim a test passed unless its actual command completed successfully against the relevant source.
+Keep the parent project's Go/Moebooru ownership, Fishbone architecture, required
+upload-security gateway and no-private-egress rules. Historical reference
+Markdown is design evidence, not a declaration of implementation. The parent
+integrated P0-P3 roadmap is not replaced by the frontend patch sequence.
+
+Do not create remote repositories, push, merge, deploy production, install
+global tools, expose public services or change the backend without explicit
+authorization. Work only in this repository unless separately authorized.
+Do not claim a test passed unless its actual command completed successfully
+against the relevant source. Keep current decisions, proposals, implementation
+and verification distinct.
 
 ## Fishbone modularity
 
 - App composes dependencies and configuration; domain behavior belongs to the responsible feature.
-- Feature ports and types live in feature contract.ts; adapters implement only those ports.
-- Cross-feature imports use a documented index.ts or ui.ts. Never import private components, stores or adapters. No dependency cycles.
+- Feature ports and types live at documented feature boundaries; adapters implement those contracts. Existing separate live and reserved extension ports must not be confused.
+- Cross-feature imports use a documented `index.ts` or `ui.ts`. Never import private components, stores or adapters. No dependency cycles.
 - Core does not import features. Shared UI does not access business adapters. Infrastructure owns low-level mechanisms, not feature orchestration.
-- Navigation uses the injected NavigationPort. Real browser history is a replaceable infrastructure implementation; tests may inject memory navigation.
+- Navigation uses the injected `NavigationPort`. Real browser history is a replaceable infrastructure implementation; tests may inject memory navigation.
 - Keep lifecycle objects scoped once per bootstrap. Do not instantiate controllers during render or introduce singleton queues. Preserve StrictMode-safe subscriptions, abort handling and cleanup.
-- Add an abstraction only for an actual boundary or replaceable capability. Avoid generic CRUD frameworks, empty base services, speculative modules and unneeded dependencies.
+- Add abstractions only for real boundaries or replaceable capabilities. Avoid generic CRUD frameworks, empty base services, speculative modules and unneeded dependencies.
 
 ## Safety and truthful state
 
-- Default to offline. Explicit live configuration selects the same-origin, loopback-only gateway. No silent fallback to fake successful data.
-- Browser connectivity is not backend health. Keep frontend running, backend offline, and unobserved dependencies unknown as separate facts.
-- No direct fetch/XHR/SSE/WebSocket in features or UI. Only the fixed public config reader and reviewed infrastructure transports may perform same-origin requests. Gateway credentials stay in server-side files outside the checkout; never forward arbitrary paths or browser credentials.
-- Do not read, decode, preview, hash, upload or persist unverified user file bytes. Metadata-only local queue operations are permitted. Client extension/size checks are not antivirus or server authorization.
-- No secrets in source, logs, public config, screenshots, browser storage or build artifacts. Theme is the only persisted browser preference.
-- No direct Booru mutation or DB/NATS/provider access. Real scanning, staging, receipt durability, media authorization and image storage remain backend responsibilities.
-- Graph/Atlas, interactive login and production exposure remain deferred. Implement live capabilities incrementally and keep unimplemented operations unavailable. No user file transport until the dedicated upload-security integration is reviewed.
+- Default to offline. Explicit Live Mode selects the same-origin, loopback-only gateway. No silent fallback to fake successful data.
+- Browser connectivity is not backend health. Distinguish disabled, unavailable, unobserved and healthy states. Missing admin permission is not a stopped backend.
+- No direct fetch/XHR/SSE/WebSocket in features or UI. Only the fixed public config reader and reviewed infrastructure transports may make same-origin requests. Never expand the gateway to generic forwarding or pass browser credentials upstream.
+- Do not read, decode, preview, hash or persist unverified user file bytes. Offline selection is metadata-only. Live raw JPEG/PNG transport is permitted only through the approved upload path. Preserve the backend security gate, bounded transfer, idempotency, receipt reconciliation and verified media authorization. Client validation is not antivirus.
+- No secrets in source, logs, public config, screenshots, browser storage or build artifacts. Theme is the only persisted browser preference. Do not expose raw provider config or infer that UI field filtering sanitizes gateway responses.
+- No direct Booru mutation or DB/NATS/provider access. Backend scanning, storage, ownership, durable jobs, budgets, writeback and media authorization remain authoritative. Native metadata edits use capability gates and tag deltas; do not bypass guarded preconditions.
+- Separate upload consent, asset-wide external transfer approval and explicit text/rerank approval. Never send private or unauthorized data. Do not trigger model calls on navigation or enable an unavailable plan silently. Local-only tag/structured queries must not transmit query text to a provider.
+- Preserve job state, step identity, attempt/generation, event cursor and observed provider diagnostics. Capacity deferral is not a failed provider call. Never infer model-internal percentages, ETA, selected upstream or successful writeback from readiness or progress.
+- Preserve the distinction between registered spaces, served capabilities and actual vectors for a revision. Retain score kind, component distances, evidence and backend order; do not infer identity or calibrated probabilities.
+- Admin reads use the optional admin token. Only the reviewed writeback settings, proposal decisions and incident resolution may use admin writes; require the server-side opt-in, direct loopback and same-origin checks. UI confirmation does not replace backend authorization. Re-read after an uncertain mutation; never automatically retry it.
+- Interactive login, accounts/RBAC, personal favorites, Graph/Atlas, raw-image query upload, selective Vision reprocessing, forced maintenance and public deployment remain deferred. Do not treat reserved ports as authorization to expose unsupported features.
 
 ## Toolchain and verification
 
-Use the exact packageManager in package.json and Yarn only. Do not introduce npm/pnpm lockfiles. Track the committed yarn.lock and use immutable installs for normal installation. Dependency changes must use the pinned Yarn and include review of the resulting lockfile.
+Use the exact `packageManager` in `package.json` through `corepack yarn`.
+Do not introduce npm/pnpm lockfiles. Track the committed `yarn.lock` and use
+immutable installs for normal installation. Dependency changes must use the
+pinned Yarn and include review of the resulting lockfile.
 
-Run focused tests during changes, then consolidated checks and browser acceptance. Use the pinned React/Vite/TypeScript versions for final acceptance; the historical React18 component compatibility run is not substitute evidence. Do not copy the compatibility harness into production.
+```bash
+corepack yarn install --immutable
+corepack yarn check
+corepack yarn test:build-privacy
+```
 
-Maintain configuration defaults, docs, scripts, tests and container behavior consistently. Preserve user configuration and original Project knowledge. Use English identifiers/filenames; Traditional Chinese (Taiwan) for user-facing explanations.
+Run focused tests during changes, then consolidated checks and browser
+acceptance. Use the pinned React/Vite/TypeScript versions for final acceptance;
+Node type stripping, syntax transpilation and temporary type declarations are
+not substitutes for full typechecking. Historical React18 component compatibility
+is supplemental evidence only. Do not copy the compatibility harness into
+production. Test live operations using isolated infrastructure, never a real
+private image collection. Record exact commits and actual test outcomes.
+
+## Documentation
+
+Write all maintained repository Markdown in English, including README, guides,
+decision records, handoffs and agent instructions. Follow the backend's concise
+user-facing README and task-oriented documentation style. Put complete setup and
+operational instructions under `docs/`; use clear prerequisites, copyable
+commands, expected outcomes and known limitations. Use `vi` for terminal editing
+examples. Preserve historical source files under `docs/reference/` and clearly
+label any English summary or translation rather than silently rewriting them.
+
+Maintain configuration defaults, docs, scripts, tests and container behavior
+consistently. Preserve user configuration and original Project knowledge. Use
+English identifiers and filenames; keep existing Traditional Chinese (Taiwan)
+UI localization. A documentation update does not authorize a UI language change.

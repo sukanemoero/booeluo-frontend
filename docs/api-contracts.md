@@ -1,141 +1,221 @@
 # API and domain contracts
 
-UI ports and wire DTOs are distinct. The following local Live Mode mappings use the reviewed backend API contract (see [backend integration](backend-integration.md)). Offline adapters remain explicit failures rather than fake results.
-
-| Feature | Current live contract |
-|---|---|
-| Library | Booru posts, native tag search, tag suggestions, pool detail, authorized media, capability-gated metadata edits and upload receipt history; personal favorites and full edit history deferred |
-| System | `/health/live`, `/health/ready`, `/v1/system/health`, `/v1/system/ai`, `/v1/system/messaging`, Booru read probe; provider usage, worker leases, storage/integrity and writeback operations |
-| Local gateway diagnostics | `/v1/frontend/diagnostics` returns configured numeric-loopback upstream and local admin-write opt-in status; admin credential required |
-| Upload | `/v1/uploads` submit/receipt/list; bounded raw JPEG/PNG transfers with stable idempotency key and explicit external approval for semantic v3/v4/v5; per-upload writeback opt-out |
-| Jobs | `/v1/jobs`, job detail, explicit retry/cancel, failure-history read and SSE; upload follows accepted job snapshots through injected read port |
-| Search | Catalog `/v1/search/spaces`; single/multi/adaptive text, local tags/structured predicates, stored-image/hybrid queries, candidate-set reads and explicit text rerank |
-| Analysis | Resolve PostRef or AssetRef; revision-bound evidence, snapshots, region sets/crops, comparison runs, asset-scoped external approval read/grant/revoke and explicit v3/v4/v5 analysis refresh |
-
-PostRef is `{instanceId, postId}` and independent of an asset. Candidate sets preserve asset/revision identity rather than fabricating a PostRef. IDs, job, content revision, profile, space and event identities are distinct. Scores preserve raw metric/evidence meaning; no probability or human confirmation is inferred.
-
-Reads accept abort signals. Cancellation of a read is not durable cancellation. An upload timeout is not proof of non-acceptance; lookup the receipt before replaying the same intent and key. No file read/decode/hash/preview/persistence outside the approved backend safety path. Security, ingestion and AI state are independent of byte transfer. A job snapshot supplies actual step states and `dimensions.security.preview_available`; only passed, stored, observed assets may request a verified preview. Backend authorization still controls every media request.
-
-The UI shows partial/unknown/disabled states rather than a made-up aggregate percentage. Provider readiness reports capability availability, not live inference success. No credentials, raw provider config or arbitrary URLs are accepted as public runtime state.
-
-## Core and processing integration (phase 1)
-
-Reviewed backend: `booeluo/feature/multidimensional-vision` at
-`e7f98f8ee90a4efa21f8170b8d5d72f35657a4593bd9bf7242312e8d3da63235`.
-The frontend uses the plan catalog returned by `/v1/system/ai`, intersected with
-its reviewed permanent-storage allowlist (`p1-storage-v2`, `p2-semantic-v3`,
-`p2-semantic-v4`, `p2-semantic-v5`). Unknown plans, legacy non-gated plans and
-mock plans are not admitted. If the catalog cannot be read, only a storage
-attempt is offered; the backend remains the admission authority. Provider
-plans need explicit batch transfer approval. Plan, approval and optional
-`writeback=false` are fixed in the queued intent and retained across receipt
-recovery/retry; the default inherits global writeback policy rather than
-asserting that writeback will occur. No global writeback mutation is exposed.
-
-Job detail projects outcome, terminal/known step counts, branch expansion,
-AI capabilities, step IDs, attempt/generation, latest observed execution phase,
-provider request diagnostics and paginated failure history. The snapshot is
-read before SSE subscription; `Last-Event-ID` resumes after its cursor.
-`step.phase_changed` invalidates the snapshot like other job events. Events are
-not used to infer model progress, provider delivery, or writeback completion.
-Missing additive fields remain unknown. Stale attempt/cursor observations are
-ignored, and local batch counts do not represent overall model progress.
-
-HTTP error handling retains bounded machine codes and request IDs, not arbitrary
-upstream messages. Mutation transport supports query parameters, PATCH, DELETE
-and explicit idempotency keys; this does not expand gateway authorization.
-Administrator mutations and remaining library/search/analysis/system features
-are outside this phase. No new dependency or backend configuration is required
-by the frontend patch itself. Run `corepack yarn check` in a complete checkout and verify
-live v4/v5 admission, polling/SSE recovery and security-gated previews against
-an appropriately configured backend before deployment.
-
-## Library and multidimensional search integration (phase 2)
-
-Frontend base: `ce33721c1ca0ee9d563c432b3455103c84a7b1076fc2733f49672cec5cb70630`.
-Reviewed backend: `booeluo/feature/multidimensional-vision` at
+The standalone frontend is a consumer of the Go API, not a second API or
+processing runtime. This reference describes the three-part integration
+candidate at frontend `1db229d124b6e220dadbfa4ffc570d5d1cbb859d176a06be8877201f8254f532`,
+reviewed against backend `feature/multidimensional-vision` commit
 `49aee7a297be113cace8e7d24a4c9b44be23771715a3293ec591ffeab9668b28`.
-The backend adds provider capacity deferrals and retry-budget counters; a step
-waiting for provider capacity is not necessarily a failed provider attempt.
-Keep the existing job state enum; show the backend reason, deferral count,
-retry budget used and blocked timestamp separately. Missing fields are unknown.
+The full backend schema is in
+[OpenAPI](https://github.com/sukanemoero/booeluo/blob/49aee7a297be113cace8e7d24a4c9b44be23771715a3293ec591ffeab9668b28/api/openapi.yaml).
+Check the actual deployed version, configuration and permission before use.
+Source integration is not live acceptance.
+
+## Access and transport
+
+All live API requests use the same-origin local gateway; no direct browser
+access to Booru, databases, NATS, scanners or providers. The launcher keeps
+credentials server-side. Offline adapters fail explicitly rather than return
+invented successful data. See [Security](../SECURITY.md) and
+[Configuration](configuration.md#explicit-local-admin-writes-optional).
+
+The following table describes supported frontend routes, not the entire
+backend API. Path placeholders denote validated numeric post/pool IDs or UUIDs
+as appropriate. The gateway also classifies HEAD for allowlisted reads except
+SSE; this is not a promise that every upstream route implements HEAD.
+
+| Method | Path | Access | Purpose |
+|---|---|---|---|
+| GET | `/health/live`, `/health/ready` | Public | Backend liveness/readiness |
+| GET | `/v1/booru`, `/v1/booru/posts`, `/v1/booru/posts/{post_id}` | Client | Capabilities, native collection and post detail |
+| GET | `/v1/booru/tags`, `/v1/booru/pools`, `/v1/booru/pools/{pool_id}` | Client | Tags and pools |
+| PATCH | `/v1/booru/posts/{post_id}` | Client | Capability-gated metadata delta |
+| GET | `/v1/booru/posts/{post_id}/media/{variant}`, `/v1/assets/{id}/media/{variant}` | Client | Authorized original/sample/preview media only |
+| POST | `/v1/uploads` | Client | Bounded raw image transfer, plan and stable idempotency key |
+| GET | `/v1/uploads` | Client | Receipt lookup by `idempotency_key` and paginated history |
+| GET | `/v1/jobs`, `/v1/jobs/{id}`, `/v1/jobs/{id}/failures` | Client | Jobs, detail and attempt failure history |
+| GET | `/v1/jobs/{id}/events` | Client | SSE with cursor resume |
+| POST | `/v1/jobs/{id}/retry`, `/v1/jobs/{id}/cancel` | Client | Explicit durable job action |
+| GET | `/v1/search/spaces`, `/v1/search/sets/{id}` | Client | Registered search spaces and candidate sets |
+| POST | `/v1/search/text` | Client | Single/multi/adaptive/local structured retrieval |
+| POST | `/v1/search/image`, `/v1/search/hybrid` | Client | Stored-vector origin and text/image hybrid |
+| POST | `/v1/search/sets/{id}/rerank` | Client | Explicit text-only rerank |
+| GET | `/v1/assets/{id}`, `/v1/assets/{id}/observations`, `/v1/assets/{id}/snapshot` | Client | Revision-bound asset and evidence |
+| GET | `/v1/assets/{id}/regions`, `/v1/assets/{id}/comparisons`, `/v1/regions/{id}/crop` | Client | Region sets, comparison evidence and authorized crop |
+| POST | `/v1/assets/{id}/analysis/refresh` | Client | Explicit supported refresh plan, idempotency key |
+| GET, POST, DELETE | `/v1/assets/{id}/transfer-approval` | Client | Read, grant and revoke asset-wide external transfer approval |
+| GET | `/v1/system/ai` | Client | AI capability/plan/search/budget report |
+| GET | `/v1/system/health`, `/v1/system/messaging`, `/v1/workers` | Admin | Role readiness, outbox/broker observations and worker leases |
+| GET | `/v1/system/providers`, `/v1/system/storage` | Admin | Usage and storage/integrity summaries |
+| GET | `/v1/frontend/diagnostics` | Admin | Local gateway endpoint and admin-write opt-in flag (not an upstream API) |
+| GET | `/v1/writeback/status`, `/v1/writeback/proposals`, `/v1/writeback/proposals/{id}`, `/v1/writeback/incidents` | Admin | Writeback status, paged proposals and bounded incidents |
+| PATCH | `/v1/writeback/settings` | Admin + opt-in | Global automatic writeback switch |
+| POST | `/v1/writeback/proposals/{id}/approve`, `/v1/writeback/proposals/{id}/reject` | Admin + opt-in | Explicit proposal decision |
+| POST | `/v1/writeback/incidents/{id}/resolve` | Admin + opt-in | Resolve an inspected incident |
+
+Frontend-only `/runtime-config.json` and `/healthz` remain distinct from
+backend routes. The gateway rejects arbitrary URLs and methods; it bounds raw
+upload bodies to 16 MiB, JSON bodies to 32 KiB and admin-write/transfer JSON
+bodies to 2 KiB. Backend validation remains authoritative. UI confirmation
+and local request checks do not replace backend authentication, owner scope,
+transfer approval, budget admission or guard checks. Admin mutations require
+`BOOELUO_WEB_ADMIN_WRITES=1`, an admin credential and a direct loopback peer
+in addition to same-origin mutation checks. Admin reads remain available without
+that opt-in when authorized.
+
+## Identity, errors and evidence
+
+`PostRef` is `{instanceId, postId}`; a processing asset/revision is a different
+identity. Candidate sets retain their asset/revision identity and never invent
+a native PostRef. Job, step, attempt, dispatch generation, profile, space,
+observation and event identities are distinct. Reads accept abort signals;
+stopping a browser wait does not establish durable cancellation. Mutation
+transport supports bounded query parameters, PATCH/DELETE and explicit
+idempotency keys without expanding the allowlist. Keep bounded machine error
+codes and request IDs rather than arbitrary upstream messages. Re-read after
+conflicts and ambiguous writes; never silently replay a mutation.
+
+## Library and upload
 
 Native Booru pagination and tag queries retain upstream semantics. Metadata
-edits are per-operation capability-gated, check the observed `expected_change`,
-and send tag deltas rather than a replacement tag list. The server remains
-the concurrency and authorization authority. Re-read after conflicts or
-ambiguous mutations; never automatically replay them. History is upload receipt
-history, not an invented record of upstream edits.
+writes check the observed `expected_change`, send tag deltas (`add_tags`,
+`remove_tags`) and only requested source/rating fields. Each operation is gated
+by backend capability. The server owns concurrency and authorization. The
+History view is upload receipt history, not complete native edit history.
 
-Search uses registered spaces and query profiles. Multi-space fusion is limited
-to 2–4 distinct compatible spaces; Adaptive uses backend-defined roles,
-strategies, subject constraints and scores. Tags/structured-only searches omit
-query text and need no provider catalog. Text-based search and text-only rerank
-require separate explicit transfer confirmation. Image-origin queries use an
-existing authorized asset revision and compatible stored vector, not raw files.
-Preserve backend candidate order, all components, evidence coverage, constraints
-and missing signals. Never infer probability, compare raw distances across
-spaces, or turn a subject reference into a verified identity.
+Upload admission intersects `/v1/system/ai` with the reviewed safe plan allowlist:
 
-Asset detail keeps storage, observations, snapshot adoption, technical tags,
-writeback, region and comparison evidence separate. Coordinate diagrams are
-not overlaid on an unrelated resized image; current media is not an archive
-of historical revisions. Refresh is explicit, checks current stored revision
-and active external approval, sends an idempotency key, and does not grant
-approval or silently retry. Reconcile ambiguous refresh against asset jobs.
-The backend may reject an unavailable plan, stale asset or exhausted budget.
+| Plan | Purpose |
+|---|---|
+| `p1-storage-v2` | Verified permanent storage and source metadata |
+| `p2-semantic-v3` | Semantic processing with region/comparison branches where available |
+| `p2-semantic-v4` | v3 plus semantic and affective snapshot representations |
+| `p2-semantic-v5` | v4 plus subject, region and enriched representations |
 
-Full per-asset representation inventory, selective whole-image reanalysis,
-raw-image search, graph/atlas, personal favorites, full upstream edit history
-and admin operations are not supplied by this patch. No dependency changes,
-backend migration or deployment configuration changes are performed here.
-Run `corepack yarn check` in a complete checkout; live integration and browser
-acceptance require a configured backend.
+Unknown/legacy plans are not automatically admitted. If the catalog is absent,
+only a storage attempt is offered; backend admission still applies. AI plans
+require explicit batch transfer approval (`external_transfer=approve`). A queued
+intent fixes the plan, external approval and optional `writeback=false` across
+receipt recovery/retry. Default writeback inherits global policy; opting out
+is not permission to override a disabled global switch. An upload timeout is
+not proof of non-acceptance; look up the receipt before replaying the same
+intent and idempotency key. No pre-validation local decoding, hashing, preview
+or file persistence. Transfer, acceptance, security, storage and AI remain
+independent. A preview requires observed passed security and stored status;
+backend media authorization applies to every request. Prefer the reported
+asset preview, with the existing authorized stored-post fallback.
 
-## System operations and workspace integration (phase 3)
+## Jobs and runtime observations
 
-Frontend base: `18dc16d71dfa1990d4ce3b7ee7e1d12112dc6ad998dfc8efe917cabbec68aaef`.
-Reviewed backend: `booeluo/feature/multidimensional-vision` at
-`49aee7a297be113cace8e7d24a4c9b44be23771715a3293ec591ffeab9668b28`.
+Job detail projects outcome, terminal/known step counts, branch expansion,
+AI capabilities, step IDs, attempt/generation, the last observed execution
+phase, provider request diagnostics and paginated failure history. Completed
+counts include terminal failures; known counts may increase with fan-out.
+`outcome=partial` can describe a succeeded job with missing optional evidence,
+not a failed permanent-storage operation.
 
-System keeps the existing health overview and loads AI/Providers,
-Storage/Integrity and Writeback sections only when selected. `/v1/system/ai`
-and `/v1/search/spaces` are client reads; admin usage `/v1/system/providers`
-(window `1h`, `24h`, `7d`, `30d`), `/v1/system/storage`, `/v1/workers`, and
-writeback status/proposal/incident reads require the existing admin credential.
-Render settled, estimated and unresolved costs independently; keep decimal USD
-strings without floating-point aggregation. A profile/capability or vector
-space declaration is not evidence of successful inference or current asset vectors.
-Only explicitly projected operational fields are rendered, never raw provider
-config, credentials or arbitrary upstream endpoint addresses.
+Job detail reads the snapshot before subscribing to SSE and resumes by cursor
+(`Last-Event-ID`). `step.phase_changed` and `step.capacity_deferred` invalidate
+observations like other job events. Do not infer provider completion or model
+progress from the stream. Checkpoints are the last observed phase of the exact
+attempt, not necessarily a phase-start time. Provider routing is requested
+routing, not proof of the upstream selected or even of remote inference.
+Local measured work items are not overall model progress. Missing fields
+remain unknown; stale attempt/cursor observations must not overwrite new ones.
 
-Writeback exposes a global enabled flag, separate effective status and guard,
-proposal and incident state counts, paged proposals and bounded incident reads.
-The only new admin mutations are `PATCH /v1/writeback/settings`, proposal
-approve/reject and incident resolve. They require `BOOELUO_WEB_ADMIN_WRITES=1`,
-a configured admin credential, a direct loopback connection and same-origin
-mutation checks. This is a trusted single-operator workspace, not multi-user
-RBAC. The flag is shell-only, disabled by default and never persisted in
-browser runtime settings. Backend authorization and policy remain authoritative.
+Capacity waiting retains the backend `retry_wait` state with
+`blocked.reason=waiting_for_provider_capacity`, `blocked.since` and no ordinary
+failure record for the deferral. `attempt` is a physical claim count and
+`retry_budget_used = attempt - capacity_deferrals` is the charged retry count.
+`due_at` is an eligibility check, not a dispatch ETA. Reconcile unresolved
+reservations from actual backend evidence. Migration 0031 requires a coordinated
+backend upgrade; see [Backend integration](backend-integration.md).
 
-Mutations require explicit confirmation and re-read the displayed record before
-submission. This is a freshness check, not an atomic CAS for endpoints that do
-not accept an expected revision. Unknown results require a new read, never an
-automatic retry. Disabling writeback invalidates unsent work; enabling does not
-revive it. Rejecting an add proposal records suppression. Approval is not
-actual Booru delivery; resolving an incident does not restore missing tags.
-No generic admin proxy, bulk transfer grant, writeback send/reconcile, forced
-watchdog scan or deletion mutation is exposed.
+## Search and multidimensional analysis
 
-Asset-scoped transfer approval uses client credentials and server owner scope.
-Grant requires a current stored revision and explicit confirmation of asset-wide
-`external_model` scope; revoke is a separate action, not a recall of past or
-in-flight transfers. Neither grants permission for arbitrary providers nor
-starts a refresh. Re-read after an ambiguous result.
+Use registered spaces, compatible query profiles and permitted document scopes.
+Multi-space text search supports 2-4 distinct compatible spaces; region scope
+is excluded from that mode. Single-space search can include region documents.
+Stored-image retrieval uses an existing asset revision with a compatible
+`full` or `enriched` origin vector, not raw file bytes or an arbitrary region
+origin. Hybrid combines single-space text and stored-image retrieval. Adaptive
+uses backend-defined roles, intent, strategies, weights and structured subject
+and tag constraints. Explicitly selected unavailable roles are not silently
+substituted. The catalog does not establish all currently served role bindings
+or a complete inventory of vectors for an asset.
 
-Unsupported personal favorites remain excluded from navigation; existing route
-compatibility is retained. Full account/RBAC, Graph/Atlas, complete per-asset
-representation status and selective Vision reprocessing remain deferred. No
-new third-party dependencies or backend migrations are introduced. Run
-`corepack yarn check` in a complete checkout; browser, live provider and
-admin-operation acceptance require a configured test backend.
+Local `tags`/`structured` intents omit provider query text and do not require
+a successful provider catalog read. Text-based search and explicit text-only
+rerank require separate user confirmations; never send unauthorized content.
+Rerank may involve candidate text evidence, not image bytes in this UI. An
+explicit search can incur costs; navigation does not execute model requests.
+Preserve backend candidate order, raw component metrics, evidence coverage,
+constraints and missing signals. Do not compare raw distances across spaces,
+treat coverage or a ranking score as probability, or turn a subject reference
+into a confirmed persistent identity. Calibration configuration is not exposed.
+
+Asset detail separates storage, observations, snapshot adoption, technical
+tags, writeback provenance, region sets, subject associations and comparison
+judgments. Reads are bounded (up to 200 observations and 20 region/comparison
+sets per request); they are not an exhaustive historical evidence inventory.
+Region coordinate diagrams and subject proposals are not identity verification;
+no unverified bounding-box transform is overlaid on an unrelated image. Current
+media is not an archive of historical revisions. Refresh is explicit, checks
+the current stored revision and active external approval, and sends an
+idempotency key with `p2-semantic-v3-refresh`, `p2-semantic-v4-refresh` or
+`p2-semantic-v5-refresh`. It does not grant approval or implement arbitrary
+Vision reruns. Reconcile uncertain refresh against asset jobs.
+
+Asset-wide `external_model` transfer approval uses client credentials and
+server owner scope. Grant requires the current stored revision and explicit
+confirmation. The UI re-reads the current revision and approval before changing
+either grant or revocation. Revocation is not recall of past/in-flight
+transfers. Neither approval operation starts a refresh or authorizes arbitrary
+providers. Re-read after uncertainty.
+
+## System, costs and writeback
+
+The shared health overview remains; other System panels load on selection.
+Provider usage accepts `window=1h|24h|7d|30d`. Readiness and registered model
+profiles are not live inference tests. Operational adapters project only selected
+fields; raw provider config is not rendered, but the gateway forwards upstream
+response bodies and relies on backend redaction.
+
+| Field | Meaning |
+|---|---|
+| `actual_usd` | Sum of reported request costs |
+| `estimated_usd` | Pre-send estimates for sent requests lacking reported costs |
+| `unknown_cost_requests` | Count of sent requests with unknown billing; not free |
+| `cap_usd`, `remaining_usd` | Budget cap and backend-reported remaining amount |
+| `settled_usd` | Known settled spending in the budget ledger |
+| `reserved_usd` | Amount held by open reservations |
+| `unresolved_usd` | Amount still held for unresolved outcomes |
+
+Keep decimal USD strings and separate measures; do not add usage totals to
+budget balances or fill unknown fields with zero. Worker/lease, messaging,
+staging, artifacts and integrity summaries reflect reported backend observations.
+No direct broker query, filesystem access or forced repair is introduced.
+
+Writeback exposes the global `enabled` flag, separate effective status and guard,
+request/proposal counts, paged proposals (50 per page) and bounded incident
+reads (100). The administrator switch sends `{ "enabled": true }` or false.
+Proposal decisions and incident resolution use explicit confirmation and a
+bounded single-line note (required by the UI for incident resolution). The UI
+re-reads the displayed record before submission; this freshness check is not
+an atomic CAS for endpoints without an expected revision. The backend owns the
+transition. Disabling invalidates older unsent work; enabling never revives it.
+Rejecting an add records suppression. Approval is not delivery; resolving an
+incident does not restore lost tags. See the backend's
+[writeback guide](https://github.com/sukanemoero/booeluo/blob/49aee7a297be113cace8e7d24a4c9b44be23771715a3293ec591ffeab9668b28/docs/writeback.md).
+No bulk transfer grant, forced send/reconcile, watchdog scan, destructive
+mutation or generic admin proxy is exposed.
+
+## Scope and acceptance
+
+Personal favorites are excluded from navigation; route compatibility remains.
+Full account/RBAC, Graph/Atlas, complete representation status, selective Vision
+reprocessing, raw-image queries, human corrections and broader maintenance
+controls remain outside the current integration. No dependency changes or
+backend migrations are introduced by the frontend patches themselves. Run
+[Testing](testing.md) in a complete checkout and perform live backend/provider
+and browser acceptance separately. See [Verification](verification.md) for
+what has and has not been established.
