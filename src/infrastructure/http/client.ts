@@ -48,6 +48,7 @@ const backendMessages: Readonly<Record<string, string>> = Object.freeze({
   job_not_retryable: '此任務目前不能重試。',
   job_finished: '任務已結束。',
   reconcile_required: '請先確認外部儲存狀態，不要直接重送。',
+  admin_writes_disabled: '本機管理寫入未啟用。請檢查 Gateway 啟動設定。',
   gateway_credential_unavailable: '本機 Gateway 尚未配置此操作所需的憑證。',
 });
 /** Only retain bounded machine codes and request UUIDs. Never render the wire message. */

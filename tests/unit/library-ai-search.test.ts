@@ -25,7 +25,7 @@ test('phase 2 exact gateway routes and bodyless refresh admission',()=>{
   assert.equal(bodyPolicy(refresh,{},'plan=p2-semantic-v5-refresh').ok,false);
   assert.equal(bodyPolicy(refresh,{'content-length':'1','idempotency-key':'intent'},'plan=p2-semantic-v5-refresh').ok,false);
   assert.equal(classifyGatewayRoute('GET',`/v1/regions/${id}/crop`)?.response,'media');
-  assert.equal(classifyGatewayRoute('POST',`/v1/assets/${asset}/transfer-approval`),null);
+  assert.equal(classifyGatewayRoute('POST',`/v1/assets/${asset}/transfer-approval`)?.access,'client');
   assert.equal(classifyGatewayRoute('POST','/v1/admin/users'),null);
   const patch=classifyGatewayRoute('PATCH','/v1/booru/posts/7');assert.ok(patch);assert.equal(bodyPolicy(patch,{'content-type':'application/json','content-length':'10'},'admin=true').ok,false);
 });

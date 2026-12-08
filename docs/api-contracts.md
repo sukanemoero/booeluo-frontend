@@ -5,12 +5,12 @@ UI ports and wire DTOs are distinct. The following local Live Mode mappings use 
 | Feature | Current live contract |
 |---|---|
 | Library | Booru posts, native tag search, tag suggestions, pool detail, authorized media, capability-gated metadata edits and upload receipt history; personal favorites and full edit history deferred |
-| System | `/health/live`, `/health/ready`, `/v1/system/health`, `/v1/system/ai`, `/v1/system/messaging`, Booru read probe |
-| Local gateway diagnostics | `/v1/frontend/diagnostics` returns only configured numeric-loopback upstream; admin monitoring credential required |
+| System | `/health/live`, `/health/ready`, `/v1/system/health`, `/v1/system/ai`, `/v1/system/messaging`, Booru read probe; provider usage, worker leases, storage/integrity and writeback operations |
+| Local gateway diagnostics | `/v1/frontend/diagnostics` returns configured numeric-loopback upstream and local admin-write opt-in status; admin credential required |
 | Upload | `/v1/uploads` submit/receipt/list; bounded raw JPEG/PNG transfers with stable idempotency key and explicit external approval for semantic v3/v4/v5; per-upload writeback opt-out |
 | Jobs | `/v1/jobs`, job detail, explicit retry/cancel, failure-history read and SSE; upload follows accepted job snapshots through injected read port |
 | Search | Catalog `/v1/search/spaces`; single/multi/adaptive text, local tags/structured predicates, stored-image/hybrid queries, candidate-set reads and explicit text rerank |
-| Analysis | Resolve PostRef or AssetRef; revision-bound evidence, snapshots, region sets/crops, comparison runs, external approval status and explicit v3/v4/v5 analysis refresh |
+| Analysis | Resolve PostRef or AssetRef; revision-bound evidence, snapshots, region sets/crops, comparison runs, asset-scoped external approval read/grant/revoke and explicit v3/v4/v5 analysis refresh |
 
 PostRef is `{instanceId, postId}` and independent of an asset. Candidate sets preserve asset/revision identity rather than fabricating a PostRef. IDs, job, content revision, profile, space and event identities are distinct. Scores preserve raw metric/evidence meaning; no probability or human confirmation is inferred.
 
@@ -91,3 +91,51 @@ and admin operations are not supplied by this patch. No dependency changes,
 backend migration or deployment configuration changes are performed here.
 Run `corepack yarn check` in a complete checkout; live integration and browser
 acceptance require a configured backend.
+
+## System operations and workspace integration (phase 3)
+
+Frontend base: `18dc16d71dfa1990d4ce3b7ee7e1d12112dc6ad998dfc8efe917cabbec68aaef`.
+Reviewed backend: `booeluo/feature/multidimensional-vision` at
+`49aee7a297be113cace8e7d24a4c9b44be23771715a3293ec591ffeab9668b28`.
+
+System keeps the existing health overview and loads AI/Providers,
+Storage/Integrity and Writeback sections only when selected. `/v1/system/ai`
+and `/v1/search/spaces` are client reads; admin usage `/v1/system/providers`
+(window `1h`, `24h`, `7d`, `30d`), `/v1/system/storage`, `/v1/workers`, and
+writeback status/proposal/incident reads require the existing admin credential.
+Render settled, estimated and unresolved costs independently; keep decimal USD
+strings without floating-point aggregation. A profile/capability or vector
+space declaration is not evidence of successful inference or current asset vectors.
+Only explicitly projected operational fields are rendered, never raw provider
+config, credentials or arbitrary upstream endpoint addresses.
+
+Writeback exposes a global enabled flag, separate effective status and guard,
+proposal and incident state counts, paged proposals and bounded incident reads.
+The only new admin mutations are `PATCH /v1/writeback/settings`, proposal
+approve/reject and incident resolve. They require `BOOELUO_WEB_ADMIN_WRITES=1`,
+a configured admin credential, a direct loopback connection and same-origin
+mutation checks. This is a trusted single-operator workspace, not multi-user
+RBAC. The flag is shell-only, disabled by default and never persisted in
+browser runtime settings. Backend authorization and policy remain authoritative.
+
+Mutations require explicit confirmation and re-read the displayed record before
+submission. This is a freshness check, not an atomic CAS for endpoints that do
+not accept an expected revision. Unknown results require a new read, never an
+automatic retry. Disabling writeback invalidates unsent work; enabling does not
+revive it. Rejecting an add proposal records suppression. Approval is not
+actual Booru delivery; resolving an incident does not restore missing tags.
+No generic admin proxy, bulk transfer grant, writeback send/reconcile, forced
+watchdog scan or deletion mutation is exposed.
+
+Asset-scoped transfer approval uses client credentials and server owner scope.
+Grant requires a current stored revision and explicit confirmation of asset-wide
+`external_model` scope; revoke is a separate action, not a recall of past or
+in-flight transfers. Neither grants permission for arbitrary providers nor
+starts a refresh. Re-read after an ambiguous result.
+
+Unsupported personal favorites remain excluded from navigation; existing route
+compatibility is retained. Full account/RBAC, Graph/Atlas, complete per-asset
+representation status and selective Vision reprocessing remain deferred. No
+new third-party dependencies or backend migrations are introduced. Run
+`corepack yarn check` in a complete checkout; browser, live provider and
+admin-operation acceptance require a configured test backend.

@@ -4,7 +4,7 @@ This is the separate `booeluo-frontend` workstream. The backend is independently
 
 ## Backend prerequisites
 
-Against the reviewed backend `booeluo` dev commit `1e3284a5e5b2725b607b69b81343f753fefac82978a7ee8d55f99f796c21e86e`, enable the existing API Booru BFF in the **effective backend YAML**, merging these fields into existing sections rather than replacing the file:
+Against the reviewed backend `booeluo/feature/multidimensional-vision` commit `49aee7a297be113cace8e7d24a4c9b44be23771715a3293ec591ffeab9668b28`, verify the existing API Booru BFF is enabled (now enabled by default in the example deployment) in the **effective backend YAML**, merging these fields into existing sections rather than replacing the file:
 
 ```yaml
 api:
@@ -44,14 +44,26 @@ curl -i 'http://127.0.0.1:5173/v1/booru/posts?page=1&limit=1'
 curl -i http://127.0.0.1:5173/v1/system/ai
 curl -i http://127.0.0.1:5173/v1/system/health
 curl -i http://127.0.0.1:5173/v1/system/messaging
+curl -i http://127.0.0.1:5173/v1/system/providers?window=24h
+curl -i http://127.0.0.1:5173/v1/system/storage
+curl -i http://127.0.0.1:5173/v1/writeback/status
 ```
 
 Only the first checks frontend liveness. 401/403 means an auth or gateway-policy problem, 404 may indicate an unsupported route/version, 502/504 may indicate unavailable upstream or timeout. Admin monitoring requires an optional admin token. A capability report is not an actual provider inference probe. Scanner health comes from current ingestion instance heartbeat check `malware_scanner`; require actual per-file safety and verified storage before preview.
 
 ## Implemented scope and limits
 
-Live reads exist for Library, System, Jobs and receipt recovery. Upload uses bounded raw transfers to the backend security gateway and backend job snapshots for progress. Text search uses registered text-capable query profiles and an explicit user action/approval; candidate results retain asset identity and raw distance. Analysis reads revision-bound evidence and snapshot metadata only. Neither area triggers model inference automatically on navigation.
+Live reads exist for Library, System, Jobs and receipt recovery. Upload uses bounded raw transfers to the backend security gateway and backend job snapshots for progress. Search supports registered single/multi-space text, adaptive/local structured, stored-image and hybrid queries and explicit text rerank. Candidate results retain asset revision, component metrics and evidence. Analysis reads revision-bound evidence, snapshots, regions and comparisons, and exposes explicit refresh plus asset-scoped transfer approval management. Neither area triggers model inference automatically on navigation. Metadata edits are capability-gated; do not enable backend edits solely for frontend acceptance.
 
 The gateway forwards fixed routes with server-side client/admin credentials. No arbitrary forwarding, direct database/Booru/provider operations, direct scanner access, interactive login, account management, production exposure or unverified preview. Provider endpoint URLs are intentionally absent from the current non-secret AI API. Details report unknown when an actual field is not provided. This frontend does not add backend endpoint discovery, external provider test calls or container-control APIs.
+
+System includes provider usage, budget, workers, storage/integrity and
+writeback. Admin reads need the optional administrator credential. Writeback
+settings, proposal decisions and incident resolution additionally require the
+shell-only `BOOELUO_WEB_ADMIN_WRITES=1` opt-in (see configuration). Do not use
+that mode for a shared or remotely reachable deployment. No bulk writes,
+deletion or forced repairs are available in this workspace. Check the current
+backend policy and reconcile uncertain operations by reading again, not by
+replaying mutations.
 
 Keep live integration and upload-security acceptance distinct from offline UI regression testing. See [live stabilization](live-stabilization.md).

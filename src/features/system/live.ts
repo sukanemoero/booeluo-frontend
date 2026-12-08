@@ -7,7 +7,8 @@ import { mapUploadPlanCatalog } from './ai-catalog.ts';
 
 const requiredRoles = ['api', 'coordinator', 'outbox', 'worker-embedding', 'worker-ingestion', 'worker-metadata'];
 const code = (value: unknown): string => typeof value === 'string' && /^[a-z0-9_:-]{1,80}$/i.test(value) ? value : 'unknown';
-const label = (value: unknown): string => typeof value === 'string' && /^[a-z0-9._:/@+ -]{1,160}$/i.test(value) ? value : '—';
+const label = (value: unknown): string => typeof value === 'string' && /^[a-z0-9._:/@+ -]{1,160}$/i.test(value) && !value.includes('://') ? value : '—';
+const metric = (value:unknown):string => typeof value==='number' && Number.isSafeInteger(value) && value>=0 ? String(value) : '—';
 const failure = (error: unknown) => safeError(error).code;
 const reason = (prefix: string, result: PromiseSettledResult<unknown>) => result.status === 'rejected' ? prefix + '_' + failure(result.reason) : prefix + '_unconfirmed';
 function details(path: string, more: readonly HealthDetail[] = []): HealthDetail[] {
@@ -61,7 +62,7 @@ function readRoles(value: unknown, aiEnabled: boolean) {
     return { name: string(role.role), status: code(role.status), ready: integer(role.ready_instances), instances: array(role.instances).map(record) };
   });
   const expected = aiEnabled ? [...requiredRoles, 'worker-attributes', 'worker-vision'] : requiredRoles;
-  const roleDetails = expected.map((name) => {
+  const roleDetails = [...new Set([...expected,...roles.map(r=>r.name)])].map((name) => {
     const role = roles.find((x) => x.name === name);
     return { label: name, value: role ? `${role.ready} ready · ${role.status}` : 'missing from health snapshot' };
   });
@@ -81,6 +82,7 @@ function readRoles(value: unknown, aiEnabled: boolean) {
   ]) };
   const workers: ServiceHealth = { id: 'workers', state: allReady ? 'online' : 'degraded', reason: missing.length ? 'required_roles_missing' : allReady ? 'workers_ready' : 'workers_degraded', details: details('/v1/system/health', [
     ...roleDetails,
+    ...roles.flatMap(role=>role.instances.filter(i=>i.stale===false&&i.status!=='stopped').flatMap((i,index)=>array(i.checks??[]).map(record).map(c=>({label:`${label(role.name)} / ${index+1} / ${code(c.name)}`,value:`${code(c.status)} / ${code(c.code)} · ${metric(c.duration_ms)} ms` })))),
     { label: 'Observed at', value: label(r.generated_at) },
   ]) };
   return { status: r.status, scanner, workers };
@@ -92,6 +94,8 @@ function readMessaging(value: unknown): readonly HealthDetail[] {
     const name = label(b.name);
     return [{ label: `${name} / broker`, value: code(broker.status) },
       { label: `${name} / outbox`, value: `${integer(o.pending)} pending · ${integer(o.claimed)} claimed · ${integer(o.dead)} dead` },
+      { label: `${name} / published last hour`, value: metric(o.published_last_hour) },
+      ...array(b.routes??[]).map(record).map(route=>({label:`${name} / route revision`,value:metric(route.revision)})),
       ...array(broker.streams ?? []).flatMap((rawStream) => {
         const stream = record(rawStream);
         return array(stream.consumers ?? []).map((rawConsumer) => {

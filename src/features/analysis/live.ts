@@ -1,6 +1,6 @@
 import type { PostRef, RequestContext } from '../../core/contracts.ts';
 import { AppError, safeError } from '../../core/errors.ts';
-import type { HttpClient, JsonClient } from '../../infrastructure/http/client.ts';
+import type { HttpClient, WritableJsonClient } from '../../infrastructure/http/client.ts';
 import { array, integer, invalidResponse, record, string, uuid } from '../../infrastructure/http/client.ts';
 import { mapUnderstanding, mapAsset, mapRegions, mapComparisons, text, words } from './evidence-model.ts';
 import type { Understanding, AssetSummary, RegionSet, Comparison } from './evidence-model.ts';
@@ -13,6 +13,7 @@ export type RefreshPlan=typeof refreshPlans[number];
 export interface LiveAnalysisRead {
   read(ref:PostRef,context?:RequestContext):Promise<LiveEvidence>;
   readAsset(id:string,revision:number|null,context?:RequestContext):Promise<LiveEvidence>;
+  setTransferApproval(id:string,revision:number,expectedActive:boolean,active:boolean,note:string,confirmed:boolean,context?:RequestContext):Promise<boolean>;
   refresh(id:string,revision:number,plan:RefreshPlan,key:string,approved:boolean,context?:RequestContext):Promise<{jobId:string;plan:string;revision:number}>;
 }
 export function mapEvidence(raw: unknown, assetId: string, revision: number): readonly Evidence[] {
@@ -28,7 +29,7 @@ export function mapEvidence(raw: unknown, assetId: string, revision: number): re
 }
 async function part<T>(promise:Promise<T>):Promise<ReadPart<T>> {try{return {value:await promise,error:null};}catch(e){return {value:null,error:safeError(e).message};}}
 const noPart=<T,>():ReadPart<T>=>({value:null,error:'尚未取得'});
-export function createLiveAnalysisRead(http: HttpClient & Partial<Pick<JsonClient,'post'>>): LiveAnalysisRead {
+export function createLiveAnalysisRead(http: HttpClient & Partial<Pick<WritableJsonClient,'post'|'delete'>>): LiveAnalysisRead {
   const assetRead=async(id:string,ctx?:RequestContext)=>mapAsset(await http.get(`/v1/assets/${uuid(id)}`,undefined,ctx),id);
   async function approvalRead(id:string,ctx?:RequestContext):Promise<boolean>{
     try{const a=record(await http.get(`/v1/assets/${uuid(id)}/transfer-approval`,undefined,ctx));if(uuid(a.asset_id)!==id||a.scope!=='external_model'||typeof a.active!=='boolean')return invalidResponse();return a.active;}
@@ -53,6 +54,17 @@ export function createLiveAnalysisRead(http: HttpClient & Partial<Pick<JsonClien
     if (string(p.instance_id) !== ref.instanceId || String(integer(p.id)) !== ref.postId) throw new AppError('not_found','圖片識別不一致。');
     if (p.processing == null) return {assetId:null,revision:null,observations:[],snapshot:null,asset:null,errors:[],regions:noPart(),comparisons:noPart(),approval:noPart()};
     const link=record(p.processing);return readAsset(uuid(link.asset_id),integer(link.revision),ctx);
+  },async setTransferApproval(id,revision,expectedActive,active,note,confirmed,ctx){
+    if(!confirmed||active===expectedActive)throw new AppError('validation','請確認此次外傳授權變更。');
+    if((active&&!http.post)||(!active&&!http.delete))throw new AppError('unsupported','目前沒有外傳授權寫入 Adapter。');
+    const message=note.trim();
+    if(new TextEncoder().encode(message).length>512||/[\u0000-\u001f\u007f]/.test(message))throw new AppError('validation','備註須為單行，最多 512 bytes。');
+    const asset=await assetRead(id,ctx);
+    if(asset.currentRevision!==revision||(active&&asset.revisions.find(r=>r.revision===revision)?.storageState!=='stored'))throw new AppError('conflict','目前版本或儲存狀態已變更。');
+    if(await approvalRead(id,ctx)!==expectedActive)throw new AppError('conflict','外傳核准已變更，請重新讀取。');
+    const path=`/v1/assets/${uuid(id)}/transfer-approval`;
+    const raw=active?await http.post!(path,{note:message},ctx):await http.delete!(path,ctx);
+    try{const a=record(raw);if(uuid(a.asset_id)!==id||a.scope!=='external_model'||a.active!==active)return invalidResponse();return active;}catch{throw new AppError('acceptance_unknown','外傳核准可能已變更，請重新讀取確認。');}
   },async refresh(id,revision,plan,key,approved,ctx){
     if(!http.post)throw new AppError('unsupported','目前沒有分析寫入 Adapter。');
     if(!approved||!refreshPlans.includes(plan)||!/^[A-Za-z0-9._-]{1,128}$/.test(key))throw new AppError('validation','需確認 Refresh 方案、外傳核准及請求識別碼。');

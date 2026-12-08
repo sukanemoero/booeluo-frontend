@@ -44,7 +44,7 @@ test('failed health observation removes the old plan catalog', async () => {
   try { await controller.check(); assert.equal(controller.getSnapshot().uploadPlans, catalog); fail = true; await controller.check(); assert.equal(controller.getSnapshot().uploadPlans, null); }
   finally { controller.dispose(); }
 });
-test('gateway v4/v5 and writeback use strict upload allowlist; no admin mutations', () => {
+test('gateway v4/v5 and writeback use strict upload allowlist; admin mutation keeps admin access', () => {
   const route = classifyGatewayRoute('POST', '/v1/uploads'); assert.ok(route);
   const headers = { 'content-type': 'image/png', 'content-length': '1024', 'idempotency-key': 'fixture' };
   for (const plan of ['p2-semantic-v4', 'p2-semantic-v5']) {
@@ -54,7 +54,7 @@ test('gateway v4/v5 and writeback use strict upload allowlist; no admin mutation
   for (const query of ['plan=p0', 'plan=p2-semantic-v2&external_transfer=approve', 'plan=p1-storage-v2&writeback=false&writeback=true', 'plan=p1-storage-v2&writeback=0', 'plan=p1-storage-v2&admin=true', 'plan=p1-storage-v2&batch=bad%20name']) assert.equal(bodyPolicy(route, headers, query).ok, false);
   assert.equal(classifyGatewayRoute('GET', `/v1/jobs/${jobId}/failures`)?.access, 'client');
   assert.equal(classifyGatewayRoute('POST', `/v1/jobs/${jobId}/failures`), null);
-  assert.equal(classifyGatewayRoute('PATCH', '/v1/writeback/settings'), null);
+  assert.equal(classifyGatewayRoute('PATCH', '/v1/writeback/settings')?.access, 'admin');
   assert.equal(classifyGatewayRoute('DELETE', '/v1/booru/posts/1'), null);
 });
 test('bounded wire errors keep code/request ID but never raw messages', async () => {

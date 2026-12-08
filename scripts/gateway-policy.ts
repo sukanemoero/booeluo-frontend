@@ -4,12 +4,16 @@ export type GatewayRoute = Readonly<{
   access: 'public' | 'client' | 'admin';
   response: 'json' | 'media' | 'events';
   body: 'none' | 'json' | 'upload';
-  operation?: 'metadata' | 'search' | 'refresh';
+  operation?: 'metadata' | 'search' | 'refresh' | 'admin-write' | 'transfer' | 'provider-usage' | 'proposal-list' | 'incident-list' | 'ops-read';
 }>;
 const post = '[1-9][0-9]{0,15}';
 const uuid = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
 const crop = new RegExp('^/v1/regions/' + uuid + '/crop$');
 const metadata = new RegExp('^/v1/booru/posts/' + post + '$');
+const transfer = new RegExp('^/v1/assets/' + uuid + '/transfer-approval$');
+const proposal = new RegExp('^/v1/writeback/proposals/' + uuid + '$');
+const proposalAction = new RegExp('^/v1/writeback/proposals/' + uuid + '/(?:approve|reject)$');
+const incidentAction = new RegExp('^/v1/writeback/incidents/' + uuid + '/resolve$');
 const refresh = new RegExp('^/v1/assets/' + uuid + '/analysis/refresh$');
 const rerank = new RegExp('^/v1/search/sets/' + uuid + '/rerank$');
 const media = new RegExp('^/v1/(?:booru/posts/' + post + '|assets/' + uuid + ')/media/(?:original|sample|preview)$');
@@ -20,12 +24,20 @@ export function classifyGatewayRoute(method: string, pathname: string): GatewayR
   if (method === 'GET' || method === 'HEAD') {
     if (pathname === '/health/live' || pathname === '/health/ready') return { access: 'public', response: 'json', body: 'none' };
     if (['/v1/system/health', '/v1/workers', '/v1/system/messaging', '/v1/frontend/diagnostics'].includes(pathname)) return { access: 'admin', response: 'json', body: 'none' };
+    if (pathname === '/v1/system/providers') return {access:'admin',response:'json',body:'none',operation:'provider-usage'};
+    if (pathname === '/v1/writeback/proposals') return {access:'admin',response:'json',body:'none',operation:'proposal-list'};
+    if (pathname === '/v1/writeback/incidents') return {access:'admin',response:'json',body:'none',operation:'incident-list'};
+    if (['/v1/system/storage','/v1/writeback/status'].includes(pathname) || proposal.test(pathname)) return {access:'admin',response:'json',body:'none',operation:'ops-read'};
     if (media.test(pathname) || crop.test(pathname)) return { access: 'client', response: 'media', body: 'none' };
     if (method === 'GET' && events.test(pathname)) return { access: 'client', response: 'events', body: 'none' };
     if (client.test(pathname)) return { access: 'client', response: 'json', body: 'none' };
   }
+  if (method === 'PATCH' && pathname === '/v1/writeback/settings') return {access:'admin',response:'json',body:'json',operation:'admin-write'};
+  if (method === 'DELETE' && transfer.test(pathname)) return {access:'client',response:'json',body:'none',operation:'transfer'};
   if (method === 'PATCH' && metadata.test(pathname)) return {access:'client',response:'json',body:'json',operation:'metadata'};
   if (method === 'POST') {
+    if (proposalAction.test(pathname) || incidentAction.test(pathname)) return {access:'admin',response:'json',body:'json',operation:'admin-write'};
+    if (transfer.test(pathname)) return {access:'client',response:'json',body:'json',operation:'transfer'};
     if (refresh.test(pathname)) return {access:'client',response:'json',body:'none',operation:'refresh'};
     if (jobAction.test(pathname)) return { access: 'client', response: 'json', body: 'none' };
     if (['/v1/search/text','/v1/search/image','/v1/search/hybrid'].includes(pathname) || rerank.test(pathname)) return { access: 'client', response: 'json', body: 'json', operation:'search' };
@@ -47,7 +59,15 @@ export function bodyPolicy(route: GatewayRoute, headers: IncomingMessage['header
   const reject = (status: number, code: string): BodyDecision => ({ ok: false, status, code });
   if (headers['transfer-encoding']) return reject(411, 'length_required');
   const rawLength = headers['content-length'];
-  if ((route.operation === 'metadata' || route.operation === 'search') && query) return reject(400, 'invalid_parameter');
+  if (route.operation && ['metadata','search','admin-write','transfer','ops-read'].includes(route.operation) && query) return reject(400, 'invalid_parameter');
+  if (route.operation === 'provider-usage' || route.operation === 'proposal-list' || route.operation === 'incident-list') {
+    const params = new URLSearchParams(query);
+    const allowed = route.operation === 'provider-usage' ? ['window'] : route.operation === 'proposal-list' ? ['state','asset_id','after','limit'] : ['open','limit'];
+    if ([...params.keys()].some(k => !allowed.includes(k) || params.getAll(k).length !== 1)) return reject(400,'invalid_parameter');
+    const window = params.get('window'), open = params.get('open'), limit = params.get('limit'), state = params.get('state');
+    const states = ['proposed','approved','sending','ambiguous','applied','rejected','superseded','stale','failed','blocked'];
+    if ((window !== null && !['1h','24h','7d','30d'].includes(window)) || (open !== null && !['true','false'].includes(open)) || (limit !== null && (!/^[1-9][0-9]{0,2}$/.test(limit) || Number(limit)>500)) || (state !== null && state.split(',').some(v => !states.includes(v))) || ['asset_id','after'].some(k=>params.has(k)&&!new RegExp('^'+uuid+'$').test(params.get(k)??''))) return reject(400,'invalid_parameter');
+  }
   if (route.operation === 'refresh') {
     const params = new URLSearchParams(query); const plan=params.get('plan');
     if ([...params.keys()].some(k=>k!=='plan') || params.getAll('plan').length!==1 || !['p2-semantic-v3-refresh','p2-semantic-v4-refresh','p2-semantic-v5-refresh'].includes(plan??'')) return reject(400,'invalid_refresh_plan');
@@ -65,6 +85,7 @@ export function bodyPolicy(route: GatewayRoute, headers: IncomingMessage['header
   if (n > (route.body === 'upload' ? 16777216 : 32768)) return reject(413, 'body_too_large');
   const type = headers['content-type'];
   if (route.body === 'json') {
+    if ((route.operation === 'admin-write' || route.operation === 'transfer') && n > 2048) return reject(413,'body_too_large');
     if (type !== 'application/json') return reject(415, 'unsupported_media_type');
     return { ok: true, headers: { 'Content-Type': type, 'Content-Length': rawLength } };
   }

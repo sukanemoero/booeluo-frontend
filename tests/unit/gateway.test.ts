@@ -6,7 +6,8 @@ test('gateway operations and administrator reads are explicitly scoped', () => {
   assert.equal(classifyGatewayRoute('GET', '/v1/booru/posts/1/media/preview')?.response, 'media');
   assert.equal(classifyGatewayRoute('GET', '/v1/system/health')?.access, 'admin');
   assert.equal(classifyGatewayRoute('GET', '/health/ready')?.access, 'public');
-  for (const path of ['/v1/admin/transfer-approvals', '/v1/session', '/v1/booru/posts/1/../2', '/v1/booru/posts/%31', '/v1/system/providers', '/metrics', '/v1/booru/posts/1/media/foo'])
+  assert.equal(classifyGatewayRoute('GET', '/v1/system/providers')?.access, 'admin');
+  for (const path of ['/v1/admin/transfer-approvals', '/v1/session', '/v1/booru/posts/1/../2', '/v1/booru/posts/%31', '/v1/writeback/run', '/metrics', '/v1/booru/posts/1/media/foo'])
     assert.equal(classifyGatewayRoute('GET', path), null);
   assert.equal(classifyGatewayRoute('POST', '/v1/booru/posts/1'), null);
 });

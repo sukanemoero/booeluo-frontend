@@ -3,3 +3,4 @@ export * from './offline.ts';
 export * from './config.ts';
 export * from './status.ts';
 export * from './live.ts';
+export * from './operations.ts';

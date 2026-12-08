@@ -35,6 +35,9 @@ export function createLocalGateway(port: number, root: string, env: NodeJS.Proce
   const target = parseUpstream(env.BOOELUO_API_URL ?? '', port);
   const client = tokenFile(env.BOOELUO_API_CLIENT_TOKEN_FILE, root, true, 'backend.clientTokenFile / BOOELUO_API_CLIENT_TOKEN_FILE');
   const admin = tokenFile(env.BOOELUO_API_ADMIN_TOKEN_FILE, root, false, 'backend.adminTokenFile / BOOELUO_API_ADMIN_TOKEN_FILE');
+  const adminWriteFlag = env.BOOELUO_WEB_ADMIN_WRITES;
+  if (adminWriteFlag !== undefined && adminWriteFlag !== '0' && adminWriteFlag !== '1') throw new Error('BOOELUO_WEB_ADMIN_WRITES must be 0 or 1.');
+  const adminWrites = adminWriteFlag === '1' && admin !== null;
   return (req: IncomingMessage, res: ServerResponse): boolean => {
     const raw = req.url ?? '';
     if (!/^\/(?:v1|health)(?:\/|\?|$)/.test(raw)) return false;
@@ -43,6 +46,7 @@ export function createLocalGateway(port: number, root: string, env: NodeJS.Proce
     const pathname = raw.split('?')[0] ?? '';
     const route = classifyGatewayRoute(req.method ?? '', pathname);
     if (!route) { fail(res, 404, 'gateway_route_not_allowed'); return true; }
+    if (route.access === 'admin' && req.method !== 'GET' && req.method !== 'HEAD' && (!adminWrites || !['127.0.0.1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? ''))) { fail(res,403,'admin_writes_disabled'); return true; }
     const body = bodyPolicy(route, req.headers, raw.includes('?') ? raw.slice(raw.indexOf('?') + 1) : '');
     if (!body.ok) { fail(res, body.status, body.code); return true; }
     const token = route.access === 'admin' ? admin : route.access === 'client' ? client : null;
@@ -53,7 +57,7 @@ export function createLocalGateway(port: number, root: string, env: NodeJS.Proce
     if (pathname === '/v1/frontend/diagnostics') {
       if (raw !== pathname) { fail(res, 400, 'invalid_path'); return true; }
       res.writeHead(200, jsonHeaders);
-      res.end(req.method === 'HEAD' ? undefined : JSON.stringify({ backend_endpoint: 'http://127.0.0.1:' + (target.port || '80') }));
+      res.end(req.method === 'HEAD' ? undefined : JSON.stringify({ backend_endpoint: 'http://127.0.0.1:' + (target.port || '80'), admin_writes_enabled: adminWrites }));
       return true;
     }
     const headers: Record<string, string> = { ...body.headers, Accept: route.response === 'media' ? 'image/png,image/jpeg,image/gif,image/webp' : route.response === 'events' ? 'text/event-stream' : 'application/json' };

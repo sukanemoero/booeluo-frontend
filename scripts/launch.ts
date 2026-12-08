@@ -70,6 +70,12 @@ export function readLaunchConfig(settings: LaunchSettings, root = ROOT, shell: N
     }
   }
   for (const key of Object.values(fields)) if (shell[key] !== undefined) gatewayEnv[key] = shell[key];
+  // Shell-only opt-in; never a public setting or root .env key.
+  const adminWrites = shell.BOOELUO_WEB_ADMIN_WRITES;
+  if (adminWrites !== undefined) {
+    if (adminWrites !== '0' && adminWrites !== '1') throw new Error('BOOELUO_WEB_ADMIN_WRITES must be 0 or 1.');
+    gatewayEnv.BOOELUO_WEB_ADMIN_WRITES = adminWrites;
+  }
   return { config: parseConfig(publicValue), gatewayEnv };
 }
 export function readConfig(settings: LaunchSettings, root = ROOT): RuntimeConfig { return readLaunchConfig(settings, root).config; }

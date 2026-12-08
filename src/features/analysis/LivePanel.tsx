@@ -4,6 +4,7 @@ import { safeError } from '../../core/errors.ts';
 import { useRequest } from '../../shared/use-request.ts';
 import { Badge, EmptyState, Loading, OfflineState, PageHeader } from '../../shared/ui/common.tsx';
 import { Link } from '../../shared/navigation.tsx';
+import { TransferApprovalControl } from './TransferApprovalControl.tsx';
 import { refreshPlans } from './live.ts';
 import type { Evidence, LiveAnalysisRead, LiveEvidence, RefreshPlan } from './live.ts';
 import type { Facet, RegionSet } from './evidence-model.ts';
@@ -64,6 +65,7 @@ function AnalysisContent({api,data,reload,full=false}:{api:LiveAnalysisRead;data
     <h3>Comparisons</h3>{data.comparisons.value?<><p>未顯示的 pair：{data.comparisons.value.hidden}</p>{data.comparisons.value.items.map(c=><details key={c.id}><summary>{c.state} · {c.other.assetId.slice(0,8)} · r{c.other.revision}</summary><Link href={`/asset/${c.other.assetId}?revision=${c.other.revision}`}>查看另一個 Asset</Link><p>{c.reason??''}</p>{c.realPersonExcluded?<p>真人比較排除，沒有身分判定。</p>:<>{c.judgments.map((j,i)=><p key={i}>{j.dimension}: {j.verdict} · {j.modelVerdict??'—'} · {j.adjustment??'—'} · {j.scoreKind??'—'} {j.confidence??'—'}</p>)}{c.evidence.map((e,i)=><p key={i}>{e.dimension} · {e.image} · {e.relation} · {e.cue}: {e.note}</p>)}</>}</details>)}<p className="muted small">比較為模型證據及政策裁決，不代表已確認身分或作品合併。</p></>:<p>Comparisons 未取得：{data.comparisons.error}</p>}
     <h3>Representation</h3><p>Backend 尚未提供完整的每 Asset、每 Space 的有效向量狀態。不能從成功的 Job 推定目前所有向量仍然有效。</p><Link href={`/search?asset=${a.id}&revision=${rev}`}>使用此 Revision 搜尋相似圖片</Link>
     <h3>Processing History</h3>{a.jobs.filter(j=>j.revision===rev).map(j=><p key={j.id}><Link href={`/jobs/${j.id}`}>{j.plan}</Link> · {j.state} · {j.createdAt??'—'}</p>)}
+    <TransferApprovalControl key={`approval:${a.id}:${rev}`} api={api} data={data} reload={reload}/>
     <RefreshControl key={`${a.id}:${rev}`} api={api} data={data} reload={reload}/>
     <p className="muted small">瀏覽只讀取已保存資料，不觸發模型請求；模型輸出以文字安全呈現。</p>
   </div>;
