@@ -4,7 +4,8 @@ export type AcceptanceState = 'not_accepted' | 'acceptance_unknown' | 'staged';
 export type SecurityState = 'unknown' | 'not_checked' | 'pending' | 'scanning' | 'validating' | 'passed' | 'blocked' | 'rejected';
 export type IngestionState = 'unknown' | 'not_started' | 'queued' | 'running' | 'retry_wait' | 'needs_reconciliation' | 'duplicate' | 'stored' | 'failed' | 'canceled';
 export type AIState = 'unknown' | 'disabled' | 'not_started' | 'queued' | 'running' | 'retry_wait' | 'partial' | 'blocked' | 'succeeded' | 'failed' | 'canceled' | 'superseded';
-export type UploadPlan = 'p1-storage-v2' | 'p2-semantic-v3';
+import type { UploadPlan } from '../../core/upload-plans.ts';
+export type { UploadPlan } from '../../core/upload-plans.ts';
 /** Receipt is proof of durable acceptance only. Security and storage come from the job. */
 export type UploadReceipt = Readonly<{
   idempotencyKey: string;
@@ -15,6 +16,9 @@ export type UploadReceipt = Readonly<{
   state: string;
   storageState: string | null;
   externalTransfer: 'approved' | 'failed' | null;
+  /** Receipts from GET /v1/uploads do not include the admission decision. */
+  writebackOptOut?: boolean | null;
+  writebackReason?: string | null;
 }>;
 export type UploadIntent = Readonly<{
   idempotencyKey: string;
@@ -22,6 +26,8 @@ export type UploadIntent = Readonly<{
   contentType: 'image/png' | 'image/jpeg';
   plan: UploadPlan;
   externalTransferApproved: boolean;
+  /** True only to opt out; omission inherits the global policy. */
+  writebackOptOut?: boolean;
 }>;
 export interface UploadAPI {
   submit(intent: UploadIntent, onProgress: (bytes: { sent: number; total: number | null }) => void, context?: RequestContext): Promise<UploadReceipt>;

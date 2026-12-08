@@ -3,6 +3,7 @@ import type { JobEvents, JobsAPI } from './contract.ts';
 export function createOfflineJobsAPI(): JobsAPI {
   return {
     listJobs: (_query, context) => offline(context?.signal), getJob: (_id, context) => offline(context?.signal),
+    listFailures: (_id, _query, context) => offline(context?.signal),
     requestRetry: (_id, context) => offline(context?.signal), requestCancel: (_id, context) => offline(context?.signal),
   };
 }

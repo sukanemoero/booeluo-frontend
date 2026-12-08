@@ -4,10 +4,16 @@ export type Query = Readonly<Record<string, string | number | undefined>>;
 export interface HttpClient {
   get(path: string, query?: Query, context?: RequestContext): Promise<unknown>;
 }
+export type MutationOptions = Readonly<{ query?: Query; idempotencyKey?: string }>;
 export interface MutationClient {
-  post(path: string, body?: unknown, context?: RequestContext): Promise<unknown>;
+  post(path: string, body?: unknown, context?: RequestContext, options?: MutationOptions): Promise<unknown>;
 }
 export type JsonClient = HttpClient & MutationClient;
+/** These transports grant no gateway route or administrator privileges. */
+export type WritableJsonClient = JsonClient & {
+  patch(path: string, body: unknown, context?: RequestContext, options?: MutationOptions): Promise<unknown>;
+  delete(path: string, context?: RequestContext, options?: MutationOptions): Promise<unknown>;
+};
 export function invalidResponse(): never { throw new AppError('unavailable', '後端回應格式不符。'); }
 export function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return invalidResponse();
@@ -30,41 +36,87 @@ export function apiPath(path: string, query?: Query): string {
   for (const [key, value] of Object.entries(query ?? {})) if (value !== undefined) params.set(key, String(value));
   return path + (params.size ? '?' + params.toString() : '');
 }
-export function responseError(status: number): AppError {
-  const code = status === 401 ? 'unauthenticated' : status === 403 ? 'forbidden' : status === 404 ? 'not_found' : status === 409 ? 'conflict' : status === 429 ? 'rate_limited' : status === 504 ? 'timeout' : status >= 500 ? 'unavailable' : 'validation';
-  return new AppError(code, 'API 請求未完成（HTTP ' + status + '）。', status >= 500 || status === 429);
+const backendMessages: Readonly<Record<string, string>> = Object.freeze({
+  plan_unavailable: '後端未開放此處理方案。請重新查詢可用方案。',
+  invalid_upload_plan: '此處理方案不在前端安全清單內。',
+  transfer_not_approved: '尚未核准圖片或衍生資料外傳。',
+  idempotency_conflict: '此識別碼已用於不同的請求；請先查閱原受理紀錄。',
+  budget_exhausted: 'AI 預算或請求額度已達限制。',
+  budget_unavailable: '暫時無法確認 AI 預算。',
+  incompatible_space: '查詢 Profile 與向量空間不相容。',
+  input_invalidated: '輸入已失效，不能直接重試。',
+  job_not_retryable: '此任務目前不能重試。',
+  job_finished: '任務已結束。',
+  reconcile_required: '請先確認外部儲存狀態，不要直接重送。',
+  gateway_credential_unavailable: '本機 Gateway 尚未配置此操作所需的憑證。',
+});
+/** Only retain bounded machine codes and request UUIDs. Never render the wire message. */
+export function responseError(status: number, payload?: unknown, ambiguous = false): AppError {
+  let backendCode: string | null = null;
+  let requestId: string | null = null;
+  try {
+    const e = record(record(payload).error);
+    if (typeof e.code === 'string' && /^[a-z][a-z0-9_]{0,79}$/.test(e.code)) backendCode = e.code;
+    if (typeof e.request_id === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(e.request_id)) requestId = e.request_id;
+  } catch { /* An absent/malformed error envelope must not mask HTTP status. */ }
+  const code = ambiguous ? 'acceptance_unknown' : status === 401 ? 'unauthenticated' : status === 403 ? 'forbidden' : status === 404 ? 'not_found' : status === 409 ? 'conflict' : status === 429 ? 'rate_limited' : status === 504 ? 'timeout' : status >= 500 ? 'unavailable' : 'validation';
+  const known = backendCode && Object.hasOwn(backendMessages, backendCode) ? backendMessages[backendCode] : undefined;
+  const message = ambiguous ? '操作結果未知，請先確認後端狀態。' : known ?? 'API 請求未完成（HTTP ' + status + '）。';
+  return new AppError(code, message + (backendCode ? ` [${backendCode}]` : '') + (requestId ? ` Request ${requestId}` : ''), !ambiguous && (status >= 500 || status === 429), backendCode, requestId);
 }
-export function createHttpClient(request: typeof fetch = fetch): JsonClient {
-  async function call(method: 'GET' | 'POST', path: string, query: Query | undefined, body: unknown, context?: RequestContext): Promise<unknown> {
+/** The gateway/backend only emits JSON errors; read at most 8 KiB. */
+async function errorPayload(response: Response): Promise<unknown> {
+  if (response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'application/json' || !response.body) return undefined;
+  const reader = response.body.getReader(); const decoder = new TextDecoder();
+  let size = 0, text = '';
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > 8192) return undefined;
+      text += decoder.decode(value, { stream: true });
+    }
+    return JSON.parse(text + decoder.decode()) as unknown;
+  } catch { return undefined; }
+  finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
+}
+export function createHttpClient(request: typeof fetch = fetch): WritableJsonClient {
+  async function call(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, query: Query | undefined, body: unknown, context?: RequestContext, idempotencyKey?: string): Promise<unknown> {
     abortIfNeeded(context?.signal);
     const url = apiPath(path, query);
     const headers: Record<string, string> = { Accept: 'application/json' };
+    if (idempotencyKey !== undefined) {
+      if (!/^[A-Za-z0-9._-]{1,128}$/.test(idempotencyKey)) throw new AppError('validation', '無效的 Idempotency-Key。');
+      headers['Idempotency-Key'] = idempotencyKey;
+    }
     const payload = body === undefined ? undefined : JSON.stringify(body);
     if (payload !== undefined) headers['Content-Type'] = 'application/json';
     let response: Response;
     try {
       response = await request(url, { method, credentials: 'omit', cache: 'no-store', redirect: 'error', signal: context?.signal ?? null, headers, ...(payload === undefined ? {} : { body: payload }) });
     } catch {
-      if (method === 'POST') throw new AppError('acceptance_unknown', '操作結果未知，請先確認後端狀態。');
+      if (method !== 'GET') throw new AppError('acceptance_unknown', '操作結果未知，請先確認後端狀態。');
       if (context?.signal?.aborted) throw new AppError('canceled', '請求已取消。');
       throw new AppError('offline', '無法連線至本機 API。', true);
     }
     if (!response.ok) {
-      if (method === 'POST' && response.status >= 500) throw new AppError('acceptance_unknown', '操作結果未知，請先確認後端狀態。');
-      throw responseError(response.status);
+      throw responseError(response.status, await errorPayload(response), method !== 'GET' && response.status >= 500);
     }
     if (response.headers.get('content-type')?.split(';')[0]?.trim() !== 'application/json') {
-      if (method === 'POST') throw new AppError('acceptance_unknown', '操作結果未知。');
+      if (method !== 'GET') throw new AppError('acceptance_unknown', '操作結果未知。');
       return invalidResponse();
     }
     try { return await response.json() as unknown; }
     catch {
-      if (method === 'POST') throw new AppError('acceptance_unknown', '操作結果未知。');
+      if (method !== 'GET') throw new AppError('acceptance_unknown', '操作結果未知。');
       return invalidResponse();
     }
   }
   return {
     get: (path, query, context) => call('GET', path, query, undefined, context),
-    post: (path, body, context) => call('POST', path, undefined, body, context),
+    post: (path, body, context, options) => call('POST', path, options?.query, body, context, options?.idempotencyKey),
+    patch: (path, body, context, options) => call('PATCH', path, options?.query, body, context, options?.idempotencyKey),
+    delete: (path, context, options) => call('DELETE', path, options?.query, undefined, context, options?.idempotencyKey),
   };
 }

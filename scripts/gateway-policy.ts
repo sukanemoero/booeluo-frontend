@@ -1,4 +1,5 @@
 import type { IncomingMessage } from 'node:http';
+import { isUploadPlan, usesAI } from '../src/core/upload-plans.ts';
 export type GatewayRoute = Readonly<{
   access: 'public' | 'client' | 'admin';
   response: 'json' | 'media' | 'events';
@@ -7,7 +8,7 @@ export type GatewayRoute = Readonly<{
 const post = '[1-9][0-9]{0,15}';
 const uuid = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
 const media = new RegExp('^/v1/(?:booru/posts/' + post + '|assets/' + uuid + ')/media/(?:original|sample|preview)$');
-const client = new RegExp('^/v1/(?:booru(?:/posts(?:/' + post + ')?|/tags|/pools(?:/' + post + ')?)?|assets/' + uuid + '(?:/observations|/snapshot)?|jobs(?:/' + uuid + ')?|uploads|search/spaces|search/sets/' + uuid + '|system/ai)$');
+const client = new RegExp('^/v1/(?:booru(?:/posts(?:/' + post + ')?|/tags|/pools(?:/' + post + ')?)?|assets/' + uuid + '(?:/observations|/snapshot)?|jobs(?:/' + uuid + '(?:/failures)?)?|uploads|search/spaces|search/sets/' + uuid + '|system/ai)$');
 const events = new RegExp('^/v1/jobs/' + uuid + '/events$');
 const jobAction = new RegExp('^/v1/jobs/' + uuid + '/(?:retry|cancel)$');
 export function classifyGatewayRoute(method: string, pathname: string): GatewayRoute | null {
@@ -55,10 +56,14 @@ export function bodyPolicy(route: GatewayRoute, headers: IncomingMessage['header
   const key = headers['idempotency-key'];
   if (typeof key !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(key)) return reject(400, 'invalid_idempotency_key');
   const params = new URLSearchParams(query);
-  if ([...params.keys()].some((k) => k !== 'plan' && k !== 'external_transfer' && k !== 'batch') || [...params.keys()].some((k) => params.getAll(k).length !== 1)) return reject(400, 'invalid_upload_query');
+  if ([...params.keys()].some((k) => k !== 'plan' && k !== 'external_transfer' && k !== 'batch' && k !== 'writeback') || [...params.keys()].some((k) => params.getAll(k).length !== 1)) return reject(400, 'invalid_upload_query');
   const plan = params.get('plan');
-  if (plan !== 'p1-storage-v2' && plan !== 'p2-semantic-v3') return reject(400, 'invalid_upload_plan');
-  if (plan === 'p2-semantic-v3' && params.get('external_transfer') !== 'approve') return reject(403, 'transfer_not_approved');
-  if (plan === 'p1-storage-v2' && params.has('external_transfer')) return reject(400, 'unexpected_transfer_approval');
+  if (!isUploadPlan(plan)) return reject(400, 'invalid_upload_plan');
+  if (usesAI(plan) && params.get('external_transfer') !== 'approve') return reject(403, 'transfer_not_approved');
+  if (!usesAI(plan) && params.has('external_transfer')) return reject(400, 'unexpected_transfer_approval');
+  const writeback = params.get('writeback');
+  if (writeback !== null && writeback !== 'false' && writeback !== 'true') return reject(400, 'invalid_writeback');
+  const batch = params.get('batch');
+  if (batch !== null && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(batch)) return reject(400, 'invalid_batch');
   return { ok: true, headers: { 'Content-Type': type, 'Content-Length': rawLength, 'Idempotency-Key': key } };
 }

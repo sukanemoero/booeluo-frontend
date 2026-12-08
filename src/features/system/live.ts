@@ -3,6 +3,7 @@ import { array, bool, integer, invalidResponse, record, string } from '../../inf
 import { AppError, safeError } from '../../core/errors.ts';
 import type { RequestContext } from '../../core/contracts.ts';
 import type { HealthDetail, ServiceHealth, SystemAPI } from './contract.ts';
+import { mapUploadPlanCatalog } from './ai-catalog.ts';
 
 const requiredRoles = ['api', 'coordinator', 'outbox', 'worker-embedding', 'worker-ingestion', 'worker-metadata'];
 const code = (value: unknown): string => typeof value === 'string' && /^[a-z0-9_:-]{1,80}$/i.test(value) ? value : 'unknown';
@@ -39,17 +40,18 @@ function readAI(value: unknown) {
     const c = record(v);
     return { name: code(c.capability), configured: bool(c.configured), ready: bool(c.ready), profile: label(c.profile_id), model: label(c.model), connection: label(c.connection), blocked: code(c.blocked_code) };
   });
-  const plans = array(r.plans).map((v) => { const p = record(v); return { version: label(p.version), available: bool(p.available) }; });
-  const aiPlanAvailable = enabled && plans.some((p) => p.version === 'p2-semantic-v3' && p.available);
+  const uploadPlans = mapUploadPlanCatalog(r);
+  const aiPlanAvailable = uploadPlans.plans.some((p) => p.ai && p.available);
   const configured = caps.filter((c) => c.configured);
   const state: ServiceHealth['state'] = !enabled ? 'disabled' : configured.length === 0 ? 'degraded' : configured.every((c) => c.ready) && aiPlanAvailable ? 'online' : 'degraded';
   const service: ServiceHealth = { id: 'ai', state, reason: !enabled ? 'ai_disabled' : state === 'online' ? 'ai_ready_reported' : configured.length === 0 ? 'ai_not_configured' : 'ai_capability_blocked', details: details('/v1/system/ai', [
-    { label: 'AI upload plan', value: aiPlanAvailable ? 'p2-semantic-v3: available' : 'p2-semantic-v3: unavailable' },
+    { label: 'Default upload plan', value: uploadPlans.defaultPlan ?? 'not confirmed' },
+    ...uploadPlans.plans.map((p) => ({ label: p.version, value: p.available ? 'available' : p.reason })),
     ...caps.map((c) => ({ label: c.name, value: !c.configured ? 'not configured' : `${c.ready ? 'ready (reported)' : c.blocked} · ${c.profile} · ${c.model} · ${c.connection}` })),
     { label: 'Provider endpoint', value: 'Not exposed by the backend status contract' },
     { label: 'Probe', value: 'Capability/readiness snapshot, not a live inference test' },
   ]) };
-  return { enabled, aiPlanAvailable, service };
+  return { enabled, aiPlanAvailable, uploadPlans, service };
 }
 function readRoles(value: unknown, aiEnabled: boolean) {
   const r = record(value);
@@ -129,6 +131,6 @@ export function createLiveSystemAPI(http: HttpClient, timeoutMs = 3000): SystemA
       aiResult?.service ?? { id: 'ai', state: 'unknown', reason: reason('ai_status', ai), details: details('/v1/system/ai') },
     ];
     const state = services.every((s) => s.state === 'online' || s.state === 'disabled') && roles?.status === 'ok' ? 'online' : 'degraded';
-    return { state, services, observedAt: new Date().toISOString(), aiPlanAvailable: aiResult?.aiPlanAvailable ?? null };
+    return { state, services, observedAt: new Date().toISOString(), aiPlanAvailable: aiResult?.aiPlanAvailable ?? null, uploadPlans: aiResult?.uploadPlans ?? null };
   } };
 }

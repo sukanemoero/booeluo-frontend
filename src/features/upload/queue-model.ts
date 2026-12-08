@@ -1,18 +1,22 @@
 import type { PostRef, Unsubscribe } from '../../core/contracts.ts';
+import { usesAI, type UploadPlan } from '../../core/upload-plans.ts';
+import type { JobProgress, JobOutcome, StepExecution } from '../../core/processing.ts';
 import type { UploadConfig } from './config.ts';
 import type { AcceptanceState, AIState, IngestionState, SecurityState, TransferState } from './contract.ts';
 export type FileDescriptor = Readonly<{ name: string; size: number; type: string; lastModified: number }>;
-export type ProcessingStep = Readonly<{ name: string; state: string }>;
+export type ProcessingStep = Readonly<{ id?: string | null; name: string; state: string; attempts?: number; execution?: StepExecution | null; errorCode?: string | null }>;
 export type QueueItem = Readonly<{
   id: string; idempotencyKey: string; name: string; size: number;
   transfer: TransferState; acceptance: AcceptanceState; security: SecurityState; ingestion: IngestionState; ai: AIState;
-  reason: 'offline' | 'extension' | 'size' | 'empty' | 'metadata' | 'approval_required' | 'file_missing' | 'request_failed' | 'acceptance_unknown' | null;
+  reason: 'offline' | 'extension' | 'size' | 'empty' | 'metadata' | 'approval_required' | 'plan_required' | 'file_missing' | 'request_failed' | 'acceptance_unknown' | null;
   jobId?: string; assetId?: string; jobState?: string; jobCursor?: string; post?: PostRef | null; previewAvailable?: boolean; steps?: readonly ProcessingStep[]; followState?: 'pending' | 'observed' | 'unavailable';
+  plan?: string; writebackOptOut?: boolean; writebackReason?: string | null;
+  outcome?: JobOutcome | null; progress?: JobProgress | null; missingEvidence?: readonly string[];
   bytesSent?: number; bytesTotal?: number | null; externalTransfer?: 'approved' | 'failed' | null; error?: string;
   tags: string; source: string;
 }>;
 export type QueueSnapshot = Readonly<{ items: readonly QueueItem[]; paused: boolean }>;
-export type UploadSelection = Readonly<{ tags: string; source: string; analyze: boolean; externalTransferApproved?: boolean }>;
+export type UploadSelection = Readonly<{ tags: string; source: string; analyze: boolean; plan?: UploadPlan; externalTransferApproved?: boolean; writebackOptOut?: boolean }>;
 export interface UploadQueuePort {
   readonly mode: 'offline' | 'live'; getSnapshot(): QueueSnapshot; subscribe(listener: () => void): Unsubscribe;
   add(files: readonly FileDescriptor[], metadata: UploadSelection): { added: number; omitted: number };
@@ -24,7 +28,7 @@ export function makeQueueItem(file: FileDescriptor, metadata: UploadSelection, c
   const extension = /\.[^.]+$/.exec(file.name)?.[0]?.toLowerCase() ?? '';
   const reason = !Number.isSafeInteger(file.size) || file.size < 0 ? 'metadata' : file.size === 0 ? 'empty' : file.size > config.maxFileBytes ? 'size' : !config.allowedExtensions.includes(extension) ? 'extension' : null;
   return Object.freeze({ id, idempotencyKey: crypto.randomUUID(), name, size: Number.isSafeInteger(file.size) && file.size >= 0 ? file.size : 0,
-    transfer: reason ? 'client_rejected' : paused ? 'paused' : 'local_queued', acceptance: 'not_accepted', security: 'not_checked', ingestion: 'not_started', ai: metadata.analyze ? 'not_started' : 'disabled', reason, tags: metadata.tags.slice(0, 500), source: metadata.source.slice(0, 1000) });
+    transfer: reason ? 'client_rejected' : paused ? 'paused' : 'local_queued', acceptance: 'not_accepted', security: 'not_checked', ingestion: 'not_started', ai: (metadata.plan ? usesAI(metadata.plan) : metadata.analyze) ? 'not_started' : 'disabled', reason, tags: metadata.tags.slice(0, 500), source: metadata.source.slice(0, 1000) });
 }
 export function queueCapacity(config: UploadConfig, current: number): number { return config.enabled ? Math.max(0, Math.min(config.maxFilesPerBatch, config.maxQueueItems - current)) : 0; }
 export class QueueStore {

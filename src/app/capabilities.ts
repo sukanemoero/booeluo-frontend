@@ -38,6 +38,11 @@ export function capabilityContext(mode: RuntimeConfig['dataSource']['mode'], hea
     evidence[service.id] = service.state === 'online' ? { state: 'ready', reason: 'service_observed' }
       : { state: 'unavailable', reason: service.state === 'offline' ? 'dependency_offline' : service.state === 'degraded' ? 'dependency_degraded' : 'dependency_not_observed' };
   }
+  const plans = health.uploadPlans;
+  evidence['upload-ai-plan'] = !plans ? { state: 'unavailable', reason: 'dependency_not_observed' }
+    : !plans.enabled ? { state: 'disabled', reason: 'backend_disabled' }
+      : plans.plans.some((p) => p.ai && p.available) ? { state: 'ready', reason: 'service_observed' }
+        : { state: 'blocked', reason: 'prerequisite_missing' };
   // No admin access is inferred from worker health or an optional administrator token.
   return { mode, evidence };
 }
