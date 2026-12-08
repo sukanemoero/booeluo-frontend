@@ -2,11 +2,15 @@ export type ErrorCode = 'offline' | 'unauthenticated' | 'forbidden' | 'not_found
 export class AppError extends Error {
   readonly code: ErrorCode;
   readonly retryable: boolean;
-  constructor(code: ErrorCode, safeMessage: string, retryable = false) {
+  readonly backendCode: string | null;
+  readonly requestId: string | null;
+  constructor(code: ErrorCode, safeMessage: string, retryable = false, backendCode: string | null = null, requestId: string | null = null) {
     super(safeMessage);
     this.name = 'AppError';
     this.code = code;
     this.retryable = retryable;
+    this.backendCode = backendCode;
+    this.requestId = requestId;
   }
 }
 export function abortIfNeeded(signal?: AbortSignal): void {

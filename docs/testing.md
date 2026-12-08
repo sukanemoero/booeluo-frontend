@@ -1,8 +1,8 @@
 # Testing and acceptance
 
-## Dependency-free checks available now
+## Dependency-free development checks
 
-Node 22.16 or the pinned Node 24 supports these repository tests with the supplied flags:
+Use the pinned Node version where possible. Node 22.16 or the pinned Node 24 supports these repository tests with the supplied flags:
 
 ```bash
 node --experimental-strip-types scripts/config-check.ts
@@ -27,7 +27,13 @@ corepack yarn test:build-privacy
 
 ## Browser acceptance
 
+Use a built Offline Mode preview for the existing browser suite. Select the
+repository's offline configuration explicitly instead of relying on an existing
+local Live Mode `.env` or shell override. In the first terminal:
+
 ```bash
+export BOOELUO_WEB_CONFIG_FILE=./conf/frontend.yaml
+corepack yarn build
 corepack yarn test:browser:install
 corepack yarn preview
 # A second terminal:
@@ -40,11 +46,35 @@ Optional environment variables:
 - `BOOELUO_E2E_BASE_URL`: explicit local HTTP origin, e.g. `http://127.0.0.1:3001`.
 - `BOOELUO_BROWSER_EXECUTABLE`: an explicitly selected installed Chromium executable.
 
-A URL blocked by administrator/browser policy is a blocked test, not a pass. Do not disable organizational controls to obtain a green result. The authoring environment allowed component injection into a blank page but prohibited URL navigation; see verification.md for the narrowly scoped compatibility run.
+A URL blocked by administrator/browser policy is a blocked test, not a pass. Do not disable organizational controls to obtain a green result. Historical component-only compatibility evidence is described in [Verification](verification.md); it is not URL-based browser acceptance. Do not count a skipped, blocked or unexecuted scenario as a pass.
 
 ## Unit coverage
 
 Configuration shape/version/limits/module relationships; literal env parsing/precedence and missing/symlink config; privacy/error redaction; safe paths and routes; aborted and stale status checks; unknown health; 100-item queue isolation, bounds, immutable identity, pause/cancel/removal and no byte retention; API offline contracts; job event revisions; cosmetic storage; injected native browser-history adapter behavior.
+
+Additional integration-oriented unit coverage includes the upload plan catalog,
+immutable intent and writeback opt-out; safe HTTP error mapping and gateway
+body/route policy; receipt reconciliation; snapshot-first monitoring and
+capacity-wait counters; metadata delta, revision-bound multidimensional evidence,
+search requests and candidate projections; exact decimal usage and budget
+values, storage/worker projections, writeback freshness checks and asset transfer
+approval. The focused files include `tests/unit/core-processing.test.ts`,
+`tests/unit/library-ai-search.test.ts` and `tests/unit/system-operations.test.ts`.
+The latter also exercises a local HTTP gateway with a fake upstream and verifies
+admin-write opt-in; it is not a real backend/provider test.
+
+## Live integration acceptance
+
+Run the [Live acceptance checklist](live-stabilization.md) separately from the
+offline browser suite. Use an isolated, version-matched backend with disposable
+storage/database and approved non-private fixtures. Never probe a production
+provider, mutate a real collection or weaken safety guards to pass a test.
+Record exact frontend/backend commits, role/migration configuration, test plan,
+observed outcomes and tool versions. Use sanitized logs only. The checklist
+includes storage-only and semantic v3/v4/v5 uploads, preview denial/recovery,
+capacity waits, SSE, library edits, multidimensional search and analysis,
+transfer consent and restricted admin writes. Unavailable capabilities are
+blocked or not applicable, not silently passed.
 
 ## Release gate
 
@@ -52,6 +82,6 @@ Configuration shape/version/limits/module relationships; literal env parsing/pre
 corepack yarn release:check
 ```
 
-The prerequisite gate deliberately fails without a generated lockfile, production output, successful browser report and successful privacy-build report. It checks local evidence prerequisites, not production security or a cryptographic proof that no file changed afterwards. Run checks on the final reviewed source and record its commit/hash. Do not reuse stale reports after code or dependency changes.
+The prerequisite gate checks for a generated lockfile, production output, a successful browser report and a successful privacy-build report. It does not validate that those artifacts correspond to the current Git commit. It checks local evidence prerequisites, not production security or a cryptographic proof that no file changed afterwards. Run checks on the final reviewed source and record its commit/hash. Do not reuse stale reports after code or dependency changes.
 
 Container acceptance remains separate: validate actual image tags/digests, non-root/read-only startup, file binds and recreation, Docker/Podman provider compatibility, health, deep links, CSP/private-path behavior and loopback publication. Host Nginx testing cannot substitute for that.

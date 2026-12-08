@@ -35,15 +35,15 @@ test('private YAML backend settings never enter public configuration; shell wins
   try {
     const source = readFileSync(new URL('../../conf/frontend.yaml', import.meta.url), 'utf8').replace('mode: offline','mode: live');
     writeFileSync(path.join(dir,'local.yaml'),source+'\nbackend:\n  url: http://127.0.0.1:46273\n  clientTokenFile: /private/sentinel-token-path\n');
-    const {config, gatewayEnv} = readLaunchConfig(resolveLaunch({}, { BOOELUO_WEB_CONFIG_FILE: 'local.yaml' }),dir,{ BOOELUO_API_URL:'http://127.0.0.1:48000' });
-    assert.equal(config.dataSource.mode,'live'); assert.equal(gatewayEnv.BOOELUO_API_URL,'http://127.0.0.1:48000'); assert.equal(gatewayEnv.BOOELUO_API_CLIENT_TOKEN_FILE,'/private/sentinel-token-path'); assert.ok(!JSON.stringify(config).includes('sentinel')); assert.ok(!Object.hasOwn(config,'backend'));
+    const {config, gatewayEnv} = readLaunchConfig(resolveLaunch({}, { BOOELUO_WEB_CONFIG_FILE: 'local.yaml' }),dir,{ BOOELUO_API_URL:'http://127.0.0.1:48000', BOOELUO_WEB_ADMIN_WRITES:'1' });
+    assert.equal(config.dataSource.mode,'live'); assert.equal(gatewayEnv.BOOELUO_API_URL,'http://127.0.0.1:48000'); assert.equal(gatewayEnv.BOOELUO_API_CLIENT_TOKEN_FILE,'/private/sentinel-token-path'); assert.ok(!JSON.stringify(config).includes('sentinel')); assert.ok(!Object.hasOwn(config,'backend')); assert.equal(gatewayEnv.BOOELUO_WEB_ADMIN_WRITES,'1'); assert.ok(!JSON.stringify(config).includes('ADMIN_WRITES')); assert.throws(()=>readLaunchConfig(resolveLaunch({}, { BOOELUO_WEB_CONFIG_FILE: 'local.yaml' }),dir,{ BOOELUO_WEB_ADMIN_WRITES:'yes' }));
   } finally { rmSync(dir,{recursive:true,force:true}); }
 });
 test('only narrow diagnostic routes are added and local config is denied', () => {
   assert.equal(classifyGatewayRoute('GET','/v1/system/ai')?.access,'client');
   assert.equal(classifyGatewayRoute('GET','/v1/system/messaging')?.access,'admin');
   assert.equal(classifyGatewayRoute('GET','/v1/frontend/diagnostics')?.access,'admin');
-  assert.equal(classifyGatewayRoute('GET','/v1/system/providers'),null);
+  assert.equal(classifyGatewayRoute('GET','/v1/system/providers')?.access,'admin');
   assert.equal(classifyGatewayRoute('POST','/v1/frontend/diagnostics'),null);
   assert.equal(isLocalRequest({host:'attacker:5173'},5173),false);
   assert.ok(forbiddenPath('/conf/frontend.local.yaml')); assert.ok(forbiddenPath('/.artifacts/runtime-config-test/runtime-config.json'));

@@ -2,22 +2,52 @@
 
 ## Source precedence
 
-Latest explicit user decisions, mandatory project safety/ownership rules, then the frontend-first plan and historical Knowledge. Repository source and tested API contracts determine what is actually implemented; historical verification is not current release evidence.
+Latest explicit owner decisions and mandatory project safety/ownership rules
+come first, followed by the frontend-first plan and historical project sources.
+Actual implementation and verified contracts determine what is implemented;
+historical verification is not current release evidence. The parent integrated
+P0-P3 roadmap remains separate from the three frontend integration patches.
 
 ## Current decisions
 
-- Maintain independent `booeluo-frontend`, React/TypeScript/Vite and pinned Yarn. Default Offline Mode, explicit local Live Mode; never fabricate successful data or service health.
-- Prefer launcher YAML with a restricted, validated config subset. Preserve legacy public JSON compatibility and existing `.env`/local settings. Only validated public JSON reaches the browser; the optional backend block is launcher-only.
-- Keep one fixed loopback gateway and existing bearer-token model. No interactive login or production exposure in this MVP. Narrow read-only diagnostics may use the optional admin token. Missing monitoring permission is not an offline backend.
-- Use one shared health snapshot; service details are expandable, statuses human-readable, and missing telemetry explicit. AI disabled is a normal configuration; readiness is not proof of inference success.
-- Use contained Gallery previews and image-first upload rows. Separate transfer, acceptance, security, storage and AI tracks; actual job steps supply finer-grained progress. No fake percentages. Verified backend previews only.
-- Add narrow text search and read-only analysis integration without broadening the reserved extension APIs. Explicit text transfer approval is required; do not automatically execute model requests.
-- Keep Moebooru and Go responsibilities, the security gateway, no-private-egress rules, durable jobs and receipt reconciliation. No backend rewrite, new runtime dependency, or workflow orchestration system.
+| Area | Decision |
+|---|---|
+| Repository and toolchain | Independent `booeluo-frontend`, React/TypeScript/Vite, committed lockfile and pinned Yarn through Corepack |
+| Configuration | Default offline; explicit local live; restricted launcher YAML and legacy public JSON, private backend block never serialized to the browser |
+| Access | One fixed loopback gateway, existing client/admin bearer principals; no login or public exposure; admin reads by default, narrow admin writes by explicit shell opt-in only |
+| Health | Shared observed health, independently loaded operational panels; distinguish unavailable, disabled and unknown; readiness is not inference proof |
+| Upload | Bounded raw JPEG/PNG to backend safety gateway; catalog-intersected v2 storage and v3/v4/v5 semantic plans; fixed consent and writeback opt-out, receipt reconciliation, verified preview only |
+| Jobs | Backend snapshots and fenced step/event evidence; preserve dynamic fan-out, partial outcomes, capacity waits, request diagnostics and failure history |
+| Library | Native Booru semantics and capability-gated tag-delta/source/rating edits; no replacement tag writer or invented edit history |
+| Search | Registered spaces and backend ranking; explicit single/multi/adaptive/local/stored-image/hybrid queries and text rerank; no automatic inference, probability inference or cross-space distance comparison |
+| Analysis | Revision-bound observations/snapshots, subjects/regions/comparisons; explicit v3/v4/v5 refresh and asset-wide approval management, not selective Vision reanalysis |
+| Operations | Read provider usage, budgets, workers, messaging, storage and writeback; only reviewed writeback setting/proposal/incident mutations via admin opt-in |
+| Ownership | Moebooru owns canonical library data; Go owns processing, authorization, safety, durable jobs, provider budget and guarded writeback |
+
+Do not broaden a gateway permission merely because an API exists. Do not relax
+upstream guards, privacy or authorization to complete a frontend test. The
+writeback freshness read is not an atomic compare-and-swap on endpoints without
+an expected revision. Backend policy remains authoritative.
 
 ## Deferred
 
-Interactive login, account registration/identity, dynamic RBAC, personal favorites, graph/Atlas, image/region/hybrid/rerank UI, human correction/reprocessing, UI provider config and container control, public deployment, and full real-backend safety/production acceptance. Do not classify planned capabilities as bugs solely because they are not implemented.
+- Interactive login, registration, account identity mapping, dynamic RBAC and personal favorites. Existing authentication, authorization, owner scope and media protections are not deferred.
+- Graph/Atlas, cluster visualization and entity identity merge/split management.
+- Complete per-asset representation status, complete served-role catalog,
+  selective whole-image Vision reprocessing, arbitrary raw-image and region-origin query uploads, and calibration configuration UI.
+- Human evidence correction, full native edit history, personal collection writes, and unsupported tag/pool mutation workflows.
+- Provider configuration/credential editing, arbitrary connection tests, forced maintenance, destructive operations, UI container control and public deployment.
+
+These are explicit scope limits, not proof that the backend has no corresponding
+API. Do not classify a planned feature as a bug solely because it is not yet
+implemented. See the [deferred account scope](reference/13-account-identity-rbac-and-favorites.md).
 
 ## Evidence
 
-Historical offline baseline remains in `docs/verification.md` and `docs/verification/`. The overlay is an unmerged stabilization proposal; see `docs/live-stabilization.md` for its tested and untested scope. Historical source manifests are not release evidence for this overlay. Parent project Knowledge is not overwritten.
+The three implementation patches are committed on
+`feat/frontend-api-completion`; no merge, new release or live deployment is
+assumed. [Verification](verification.md) records the reviewed source and separates
+historical and outstanding tests. [Live acceptance](live-stabilization.md)
+contains the current checklist and historical stabilization evidence. The
+historical `SOURCE-MANIFEST.sha256` is not a checksum manifest of the current
+candidate. Original Project knowledge remains unchanged.

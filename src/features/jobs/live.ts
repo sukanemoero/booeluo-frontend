@@ -1,12 +1,8 @@
 import type { JsonClient } from '../../infrastructure/http/client.ts';
 import { array, integer, invalidResponse, record, string, uuid } from '../../infrastructure/http/client.ts';
 import { AppError } from '../../core/errors.ts';
-import type { Job, JobsAPI, JobState } from './contract.ts';
-const states: readonly JobState[] = ['pending', 'queued', 'running', 'retry_wait', 'succeeded', 'failed', 'cancel_requested', 'canceled', 'superseded'];
-function state(value: unknown): JobState {
-  if (typeof value !== 'string' || !states.includes(value as JobState)) return invalidResponse();
-  return value as JobState;
-}
+import type { Job, JobsAPI } from './contract.ts';
+import { jobState, mapFailurePage, mapRuntime, mapStep } from './runtime.ts';
 function nullableText(value: unknown): string | null { return value == null ? null : string(value); }
 export function mapJob(value: unknown): Job {
   const v = record(value);
@@ -20,13 +16,14 @@ export function mapJob(value: unknown): Job {
   const seq = integer(v.last_event_seq);
   if (seq < 0) return invalidResponse();
   return {
-    id: uuid(v.id), assetId: uuid(asset.id), plan: string(v.plan_version), post, state: state(v.state), revision: integer(asset.revision), cursor: String(seq),
+    id: uuid(v.id), assetId: uuid(asset.id), plan: string(v.plan_version), post, state: jobState(v.state), revision: integer(asset.revision), cursor: String(seq),
     imageStored: storageState === null ? null : storageState === 'stored', storageState,
     securityState: nullableText(security?.state), aiState: nullableText(dimensions?.ai),
     ingestionState: nullableText(dimensions?.ingestion), previewAvailable: security?.preview_available === true,
     partial: typeof v.partial === 'boolean' ? v.partial : null,
     missingEvidence: v.missing_evidence == null ? [] : array(v.missing_evidence).map(string),
-    steps: v.steps == null ? null : array(v.steps).map((raw) => { const step = record(raw); return { name: string(step.name), state: state(step.state), attempts: integer(step.attempt), errorCode: step.error == null ? null : string(record(step.error).code) }; }),
+    steps: v.steps == null ? null : array(v.steps).map((raw) => mapStep(raw, seq)),
+    ...mapRuntime(v, dimensions),
   };
 }
 export function createLiveJobsAPI(http: JsonClient): JobsAPI {
@@ -52,6 +49,10 @@ export function createLiveJobsAPI(http: JsonClient): JobsAPI {
       const value = mapJob(await http.get('/v1/jobs/' + safeId, undefined, context));
       if (value.id !== safeId || value.steps === null) return invalidResponse();
       return value;
+    },
+    async listFailures(id, query, context) {
+      if (!Number.isSafeInteger(query.limit) || query.limit < 1 || query.limit > 200 || (query.after !== undefined && (!Number.isSafeInteger(query.after) || query.after < 0))) throw new AppError('validation', '無效的失敗紀錄分頁參數。');
+      return mapFailurePage(await http.get('/v1/jobs/' + uuid(id) + '/failures', { limit: query.limit, after: query.after }, context));
     },
     requestRetry: (id, context) => action(id, 'retry', context),
     requestCancel: (id, context) => action(id, 'cancel', context),

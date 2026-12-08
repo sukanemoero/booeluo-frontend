@@ -26,8 +26,10 @@ export function createUploadTransport(): UploadTransport {
       xhr.onload = () => {
         cleanup();
         if (xhr.status !== 200 && xhr.status !== 202) {
-          if (xhr.status === 0 || xhr.status >= 500) return unknown();
-          reject(responseError(xhr.status)); return;
+          if (xhr.status === 0) return unknown();
+          let payload: unknown;
+          try { if (xhr.getResponseHeader('Content-Type')?.split(';')[0]?.trim() === 'application/json' && xhr.responseText.length <= 8192) payload = JSON.parse(xhr.responseText); } catch { /* Status still applies. */ }
+          reject(responseError(xhr.status, payload, xhr.status >= 500)); return;
         }
         if (xhr.getResponseHeader('Content-Type')?.split(';')[0]?.trim() !== 'application/json') return unknown();
         try { resolve(JSON.parse(xhr.responseText) as unknown); } catch { unknown(); }

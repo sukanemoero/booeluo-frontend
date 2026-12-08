@@ -8,6 +8,13 @@ export type Route = {
 } | {
   page: 'tags' | 'pools' | 'history' | 'upload' | 'search' | 'jobs' | 'system' | 'settings' | 'not-found' | 'home';
 } | {
+  page: 'pool';
+  id: string;
+} | {
+  page: 'asset';
+  id: string;
+  revision: number | null;
+} | {
   page: 'job';
   jobId: string;
 };
@@ -22,12 +29,18 @@ export function parseRoute(location: string): Route {
     const page = parts[0];
     if (parts.length === 1) {
       if (page === 'posts' || page === 'favorites')
-        return { page, tags: (url.searchParams.get('tags') ?? '').slice(0, 500) };
+        return { page, tags: (url.searchParams.get('tags') ?? '').slice(0, 1024) };
       if (page === 'tags' || page === 'pools' || page === 'history' || page === 'upload' || page === 'search' || page === 'jobs' || page === 'system' || page === 'settings')
         return { page };
     }
     if (page === 'posts' && parts.length === 3 && parts[1] && parts[2])
       return { page: 'post', instanceId: parts[1], postId: parts[2] };
+    if (page === 'pools' && parts.length === 2 && parts[1] && /^[1-9][0-9]{0,15}$/.test(parts[1]) && Number.isSafeInteger(Number(parts[1]))) return {page:'pool',id:parts[1]};
+    if (page === 'asset' && parts.length === 2 && parts[1] && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(parts[1])) {
+      const r=url.searchParams.get('revision');const n=Number(r);
+      if(r!==null&&(!/^[1-9][0-9]*$/.test(r)||!Number.isSafeInteger(n)))return {page:'not-found'};
+      return {page:'asset',id:parts[1],revision:r===null?null:n};
+    }
     if (page === 'jobs' && parts.length === 2 && parts[1])
       return { page: 'job', jobId: parts[1] };
     return { page: 'not-found' };

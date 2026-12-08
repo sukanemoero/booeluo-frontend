@@ -1,12 +1,45 @@
 # booeluo frontend
 
-Standalone React/TypeScript frontend for the booeluo Processing API and Moebooru collection. Default Offline Mode remains independently runnable. Local Live Mode uses a narrowly allowlisted same-origin gateway with server-side bearer credentials; interactive login and public deployment are not part of this MVP.
+A standalone browser interface for [booeluo](https://github.com/sukanemoero/booeluo)
+and its Moebooru image collection. Browse images, organize native metadata,
+follow processing jobs, and explore AI-assisted search through the Go API.
 
-> **Status: Alpha (`v0.1.0-alpha.1` release baseline).** This standalone frontend is an early development preview for private evaluation. Full real-backend, browser and container acceptance is pending. See the [Booeluo backend](https://github.com/sukanemoero/booeluo/tree/main) for the matching backend release baseline.
+> **Status: Alpha (`v0.1.0-alpha.1` release baseline).** `main` remains the
+> reviewed release baseline for private evaluation. The three-part API
+> completion work on `feat/frontend-api-completion` is a development candidate,
+> not a new release. Full live-backend, browser and container acceptance is
+> pending. The feature descriptions below refer to that development candidate;
+> see [Verification](docs/verification.md) for the exact reviewed commits.
 
-## Quick start
+## Features
 
-Requirements: Node.js `>=22.12.0 <27`, Corepack, pinned Yarn `4.19.0` (`package.json`). Use `main` for alpha evaluation; `dev` is for development integration. The package's internal version is separate from the project release version. Do not introduce another package manager or change the lockfile.
+- **Library.** Native Booru tag search, sorting, pagination, tag suggestions,
+  pools, authorized image viewing and capability-gated metadata edits.
+- **Upload and processing.** Bounded JPEG/PNG transfers, storage-only or
+  semantic v3/v4/v5 plans, receipt recovery, job progress and failure diagnostics.
+  The backend remains responsible for the upload security gateway.
+- **Image analysis.** Revision-bound observations, snapshot provenance,
+  multidimensional vision, subjects, regions, comparison evidence and explicit
+  analysis refresh. Asset-wide transfer approval can be granted or revoked.
+- **Search.** Single-space, multi-space, Adaptive, local tag/structured,
+  stored-image and hybrid queries, region document scopes, candidate evidence
+  and explicit text reranking. Registered profiles do not prove that vectors
+  exist or that a provider is currently available.
+- **Operations.** Health, AI capabilities, provider usage and budgets, workers,
+  messaging, storage/integrity and writeback. Administrator writes are disabled
+  by default and limited to specific writeback operations when enabled.
+
+AI is optional. Storage and native library reads do not require a model account.
+External model requests require the applicable explicit approval and backend
+policy. Graph/Atlas, personal accounts and favorites, raw-image query upload,
+selective Vision reprocessing and public deployment remain deferred.
+
+## Getting started
+
+Requirements: Node.js `>=22.12.0 <27`, Corepack and the pinned Yarn `4.19.0`
+([package.json](package.json)). Use `main` for alpha evaluation; see Branches
+below for the development candidate. Do not introduce a second package manager
+or regenerate the lockfile for an ordinary install.
 
 ```bash
 git clone -b main https://github.com/sukanemoero/booeluo-frontend.git
@@ -16,28 +49,27 @@ corepack yarn config:check
 corepack yarn dev
 ```
 
-Open `http://127.0.0.1:5173`. The default `conf/frontend.yaml` selects Offline Mode. Optional `corepack yarn init:env` creates `.env` only if missing. Existing `.env` and local configuration are not overwritten. JSON settings remain supported for migration.
+Open `http://127.0.0.1:5173`. The default `conf/frontend.yaml` selects Offline
+Mode, which makes no backend probes or upload requests. Optional
+`corepack yarn init:env` creates `.env` only if missing. Existing local settings
+are not overwritten; legacy public JSON settings remain supported.
 
-## Local Live Mode
+### Local Live Mode
 
-Start the backend separately, enable its Booru BFF, and mount the service API key as described in [backend integration](docs/backend-integration.md). Do not replace the backend configuration or regenerate existing credentials. Then:
+Install and verify the backend separately. Follow
+[Backend integration](docs/backend-integration.md), including the migration
+requirements when upgrading an older backend. Then copy the configuration if a
+local copy does not already exist:
 
 ```bash
 cp -n conf/frontend.yaml conf/frontend.local.yaml
 ```
 
-Edit `conf/frontend.local.yaml`: keep all UI/module settings, select `dataSource.mode: live`, and add the server-only `backend` block. Example (replace paths and port):
-
-```yaml
-dataSource:
-  mode: live
-backend:
-  url: http://127.0.0.1:46273
-  clientTokenFile: /absolute/path/to/api_client_token
-  adminTokenFile: /absolute/path/to/api_admin_token
-```
-
-The optional administrator token is used only for narrow monitoring reads. Omit that field if not available. This configuration is local-only: no interactive login and no public exposure. Token files must be regular non-symlink files outside the frontend checkout. Do not put token values into YAML. Environment overrides `BOOELUO_API_URL`, `BOOELUO_API_CLIENT_TOKEN_FILE`, and `BOOELUO_API_ADMIN_TOKEN_FILE` are still supported; stale shell exports override YAML, so unset them when switching to YAML-only configuration.
+Use `vi conf/frontend.local.yaml` to retain all existing UI/module settings,
+select `dataSource.mode: live`, and add the private `backend` mapping described
+in [Configuration](docs/configuration.md). Set the actual numeric-loopback API
+address and absolute token-file paths outside the checkout. Never put token
+values into YAML or browser configuration.
 
 ```bash
 export BOOELUO_WEB_CONFIG_FILE=./conf/frontend.local.yaml
@@ -45,44 +77,65 @@ corepack yarn config:check
 corepack yarn dev
 ```
 
-The config check verifies syntax, mode, loopback address and token file constraints, not network connectivity. Use numeric loopback and the actual frontend port. For a built preview, run `corepack yarn build` then `corepack yarn preview` with the same configuration (default port 3000). Restart after configuration or credential changes.
+Use the configured frontend port. Configuration validation is not a connectivity
+or model-inference test. The optional admin token enables allowlisted monitoring
+reads. For the development candidate, a separate shell-only opt-in enables
+limited writeback mutations; see [Configuration](docs/configuration.md#explicit-local-admin-writes-optional).
+This is a trusted, single-operator, loopback-only workspace, not a remotely
+accessible administration console. Restart after configuration or credential
+changes. A built local preview uses `corepack yarn build` and
+`corepack yarn preview` (default port 3000).
 
-## Health and upload behavior
+Use approved synthetic fixtures until live upload-security acceptance completes.
+Only byte transfer has a measured percentage. A preview requires an observed
+passed security verdict and verified storage, plus backend media authorization.
+Reload discards transient file references; recover accepted work through History
+and Jobs. Clearing a queue row does not delete a stored image. See
+[Live acceptance](docs/live-stabilization.md) for the complete workflow checks.
 
-System status is refreshed periodically and shared with the shell and upload options. Click service cards to view available diagnostics. AI disabled, unavailable, and not observed are distinct. A capability snapshot is not proof of a successful model inference. The frontend does not directly access any provider, scanner, database or NATS server.
+## Containers
 
-Upload is experimental: use approved synthetic fixtures until the real backend safety acceptance is complete. Transfer, durable acceptance, scanner verdict, storage and AI are separate status tracks. The second track row reflects actual backend job steps. Only byte transfer has a percentage. No pre-validation browser decoding, preview, hashing or file persistence. An authorized backend preview may replace the placeholder after verified storage; an unavailable preview remains a placeholder. The queue and in-memory file references do not survive reload. Recover accepted jobs through receipts and Jobs. Clearing a UI row never deletes a stored image.
+Static Nginx/Compose is offline-only. Use `corepack yarn compose:config`,
+`corepack yarn up` and `corepack yarn down`. The launcher generates a validated
+public JSON snapshot for a read-only, non-root, loopback-bound container; never
+mount private YAML or credentials into that static web server. Live Mode needs
+the host gateway. Container acceptance remains separate and pending; see
+[Configuration](docs/configuration.md) and [Testing](docs/testing.md).
 
-Text search requires explicit user approval before the submitted text can reach configured model services. Existing analysis evidence is read-only. Image/region/hybrid search, reranking UI, reprocessing, Graph/Atlas, interactive login, accounts and personal favorites remain deferred. The legacy capability extension ports remain reserved; the live text/evidence adapters are narrow separate read/query boundaries.
+## Documentation
 
-## Verification
+| Guide | What you will find |
+|---|---|
+| [Backend integration](docs/backend-integration.md) | Prerequisites, safe upgrades, local diagnostics |
+| [Configuration](docs/configuration.md) | Offline/Live Mode, local settings and credentials |
+| [API contracts](docs/api-contracts.md) | Supported routes, plans, evidence and authorization |
+| [Security](SECURITY.md) | Upload boundary, image privacy, gateway trust model |
+| [Architecture](docs/architecture.md) | Feature ownership and runtime boundaries |
+| [Decisions](docs/decisions.md) | Current decisions and deferred scope |
+| [Testing](docs/testing.md) | Development checks and acceptance procedure |
+| [Verification](docs/verification.md) | Dated evidence and outstanding gates |
+| [Live acceptance](docs/live-stabilization.md) | Integration checklist and historical stabilization evidence |
+| [Repository instructions](AGENTS.md) | Development constraints and documentation policy |
+
+## Development and verification
 
 ```bash
 corepack yarn check
 corepack yarn test:build-privacy
 ```
 
-Run offline browser checks against a built offline preview with `corepack yarn test:browser:install`, `corepack yarn preview`, and in another terminal `corepack yarn test:e2e` / `corepack yarn release:check`. These historical E2E tests are not a substitute for real Live Mode acceptance. See [verification](docs/verification.md) and [patch acceptance](docs/live-stabilization.md).
-
-## Containers
-
-Static Nginx/Compose remains offline-only. The supported launcher validates YAML/JSON and mounts a generated public JSON snapshot, never the private YAML or backend credentials. Use `corepack yarn compose:config`, `corepack yarn up` and `corepack yarn down` rather than direct Compose with a YAML bind mount. The container is non-root, read-only, and bound to loopback. Container acceptance remains pending. See [configuration](docs/configuration.md).
-
-## Architecture and documentation
-
-App scope owns configuration, composition and lifecycle; features own domain contracts and adapters. Core imports no features. Infrastructure owns transport mechanisms. Shared UI has no business-adapter access. No fake successful backend operation or fallback to mock data.
-
-- [Architecture](docs/architecture.md)
-- [Configuration](docs/configuration.md)
-- [API contracts](docs/api-contracts.md)
-- [Backend integration](docs/backend-integration.md)
-- [Testing](docs/testing.md)
-- [Dated verification report](docs/verification.md)
-- [Live stabilization and acceptance](docs/live-stabilization.md)
+Use the complete checkout and pinned toolchain. Run the offline Playwright
+suite against a built offline preview, then perform live and container acceptance
+separately as described in [Testing](docs/testing.md). Passing local checks is
+not proof of successful provider calls or production security. All maintained
+repository documentation is written in English; archived project references
+retain their original wording for traceability.
 
 ## Branches
 
-- `main`: Reviewed release baseline, currently alpha; use this branch for installation and evaluation.
+- `main`: Reviewed alpha release baseline; default for installation/evaluation.
 - `dev`: Active development and integration.
+- `feat/frontend-api-completion`: Three-part API completion candidate under
+  review; not assumed merged, deployed or release-approved.
 
 The package is private and marked `UNLICENSED` in `package.json`.

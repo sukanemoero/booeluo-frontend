@@ -1,4 +1,6 @@
-import { safeError } from '../../core/errors.ts';
+import { AppError, safeError } from '../../core/errors.ts';
+import { isUploadPlan, storagePlan, usesAI } from '../../core/upload-plans.ts';
+import type { JobOutcome, JobProgress } from '../../core/processing.ts';
 import type { PostRef, RequestContext } from '../../core/contracts.ts';
 import type { UploadConfig } from './config.ts';
 import type { UploadAPI, UploadIntent, UploadReceipt, AIState, IngestionState, SecurityState } from './contract.ts';
@@ -6,7 +8,7 @@ import { QueueStore, makeQueueItem, queueCapacity } from './queue-model.ts';
 import type { FileDescriptor, QueueItem, UploadQueuePort, UploadSelection, ProcessingStep } from './queue-model.ts';
 
 /** Narrow projection of the existing authorized Jobs read port. */
-export type AcceptedJob = Readonly<{ id: string; assetId: string; plan: string; state: string; cursor: string; post: PostRef | null; storageState: string | null; securityState: string | null; aiState: string | null; ingestionState?: string | null; previewAvailable?: boolean; steps?: readonly ProcessingStep[] | null }>;
+export type AcceptedJob = Readonly<{ id: string; assetId: string; plan: string; state: string; cursor: string; post: PostRef | null; storageState: string | null; securityState: string | null; aiState: string | null; ingestionState?: string | null; previewAvailable?: boolean; steps?: readonly ProcessingStep[] | null; outcome?: JobOutcome | null; progress?: JobProgress | null; missingEvidence?: readonly string[]; writebackOptOut?: boolean | null; writebackReason?: string | null }>;
 type ReadJob = (id: string, context?: RequestContext) => Promise<AcceptedJob>;
 const finished = new Set(['succeeded', 'failed', 'canceled', 'superseded']);
 const securityStates = ['unknown', 'not_checked', 'pending', 'scanning', 'validating', 'passed', 'blocked', 'rejected'] as const;
@@ -45,11 +47,16 @@ export class LiveUploadQueue implements UploadQueuePort {
     const items = files.slice(0, capacity).map((file): QueueItem => {
       const item = makeQueueItem(file, { ...metadata, tags: '', source: '' }, this.config, 'local-' + ++this.sequence, snapshot.paused);
       if (item.reason) return item;
-      if (metadata.analyze && !metadata.externalTransferApproved) return Object.freeze({ ...item, transfer: 'client_rejected', reason: 'approval_required' });
+      // Old offline callers may omit a plan. Only a storage intent may default;
+      // an AI intent must explicitly name its reviewed plan.
+      const plan = metadata.plan ?? (metadata.analyze ? null : storagePlan);
+      if ((isUploadPlan(plan) ? usesAI(plan) : metadata.analyze) && !metadata.externalTransferApproved) return Object.freeze({ ...item, transfer: 'client_rejected', reason: 'approval_required' });
+      if (!isUploadPlan(plan)) return Object.freeze({ ...item, transfer: 'client_rejected', reason: 'plan_required' });
       if (!(file instanceof Blob)) return Object.freeze({ ...item, transfer: 'client_rejected', reason: 'file_missing' });
       const contentType = /\.png$/i.test(file.name) ? 'image/png' : 'image/jpeg';
-      this.intents.set(item.id, { idempotencyKey: item.idempotencyKey, file, contentType, plan: metadata.analyze ? 'p2-semantic-v3' : 'p1-storage-v2', externalTransferApproved: metadata.analyze && metadata.externalTransferApproved === true });
-      return item;
+      const writebackOptOut = usesAI(plan) && metadata.writebackOptOut === true;
+      this.intents.set(item.id, Object.freeze({ idempotencyKey: item.idempotencyKey, file, contentType, plan, externalTransferApproved: usesAI(plan) && metadata.externalTransferApproved === true, writebackOptOut }));
+      return Object.freeze({ ...item, plan, writebackOptOut });
     });
     this.store.publish([...snapshot.items, ...items]);
     return { added: items.length, omitted: files.length - items.length };
@@ -107,7 +114,7 @@ export class LiveUploadQueue implements UploadQueuePort {
   }
   private accepted(id: string, receipt: UploadReceipt): void {
     this.intents.delete(id); this.reconcile.delete(id);
-    this.store.patch(id, { transfer: 'transferred', acceptance: 'staged', security: 'unknown', ingestion: 'unknown', ai: receipt.plan === 'p1-storage-v2' ? 'disabled' : 'unknown', jobId: receipt.jobId, assetId: receipt.assetId, externalTransfer: receipt.externalTransfer, reason: null, error: '', followState: 'pending' });
+    this.store.patch(id, { transfer: 'transferred', acceptance: 'staged', security: 'unknown', ingestion: 'unknown', ai: receipt.plan === storagePlan ? 'disabled' : 'unknown', plan: receipt.plan, ...(typeof receipt.writebackOptOut === 'boolean' ? { writebackOptOut: receipt.writebackOptOut } : {}), writebackReason: receipt.writebackReason ?? null, jobId: receipt.jobId, assetId: receipt.assetId, externalTransfer: receipt.externalTransfer, reason: null, error: '', followState: 'pending' });
     this.schedulePoll(0);
   }
   /** Read snapshots only, with bounded concurrency; no re-upload or AI retry. */
@@ -137,7 +144,12 @@ export class LiveUploadQueue implements UploadQueuePort {
       if (this.disposed || ctrl.signal.aborted || this.polling.get(item.id) !== ctrl || j.id !== item.jobId || j.assetId !== item.assetId) return;
       const prior = this.getSnapshot().items.find((i) => i.id === item.id);
       if (!prior || (prior.jobCursor !== undefined && Number(j.cursor) < Number(prior.jobCursor))) return;
-      this.store.patch(item.id, { jobState: j.state, jobCursor: j.cursor, security: securityState(j.securityState), ingestion: ingestionState(j.ingestionState ?? j.storageState), ai: j.plan === 'p1-storage-v2' ? 'disabled' : aiState(j.aiState), post: j.post, previewAvailable: j.previewAvailable === true, steps: Object.freeze((j.steps ?? []).map((s) => Object.freeze({ name: s.name, state: s.state }))), followState: 'observed' });
+      this.store.patch(item.id, { jobState: j.state, jobCursor: j.cursor, plan: j.plan,
+        security: securityState(j.securityState), ingestion: ingestionState(j.ingestionState ?? j.storageState), ai: j.plan === storagePlan ? 'disabled' : aiState(j.aiState), post: j.post,
+        previewAvailable: j.previewAvailable === true, steps: Object.freeze((j.steps ?? []).map((s) => Object.freeze({ ...s }))),
+        outcome: j.outcome ?? null, progress: j.progress ?? null, missingEvidence: j.missingEvidence ?? [],
+        ...(typeof j.writebackOptOut === 'boolean' ? { writebackOptOut: j.writebackOptOut } : {}), writebackReason: j.writebackReason ?? null,
+        followState: 'observed' });
     } catch {
       if (!this.disposed && this.polling.get(item.id) === ctrl) this.store.patch(item.id, { followState: 'unavailable' });
     } finally {
@@ -151,7 +163,10 @@ export class LiveUploadQueue implements UploadQueuePort {
     try {
       if (this.reconcile.has(id)) {
         const receipt = await this.api.lookupReceipt(intent.idempotencyKey, { signal: ctrl.signal });
-        if (receipt) { if (!this.disposed) this.accepted(id, receipt); return; }
+        if (receipt) {
+          if (receipt.plan !== intent.plan) throw new AppError('acceptance_unknown', '原受理方案與請求不符，請在收據及任務頁確認；不會重送。');
+          if (!this.disposed) this.accepted(id, receipt); return;
+        }
       }
       if (ctrl.signal.aborted) throw new Error('canceled');
       sent = true;
