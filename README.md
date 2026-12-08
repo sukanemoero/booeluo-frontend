@@ -2,11 +2,15 @@
 
 Standalone React/TypeScript frontend for the booeluo Processing API and Moebooru collection. Default Offline Mode remains independently runnable. Local Live Mode uses a narrowly allowlisted same-origin gateway with server-side bearer credentials; interactive login and public deployment are not part of this MVP.
 
+> **Status: Alpha (`v0.1.0-alpha.1` release baseline).** This standalone frontend is an early development preview for private evaluation. Full real-backend, browser and container acceptance is pending. See the [Booeluo backend](https://github.com/sukanemoero/booeluo/tree/main) for the matching backend release baseline.
+
 ## Quick start
 
-Requirements: Node.js `>=22.12.0 <27`, Corepack, pinned Yarn `4.19.0` (`package.json`). Do not introduce another package manager or change the lockfile.
+Requirements: Node.js `>=22.12.0 <27`, Corepack, pinned Yarn `4.19.0` (`package.json`). Use `main` for alpha evaluation; `dev` is for development integration. The package's internal version is separate from the project release version. Do not introduce another package manager or change the lockfile.
 
 ```bash
+git clone -b main https://github.com/sukanemoero/booeluo-frontend.git
+cd booeluo-frontend
 corepack yarn install --immutable
 corepack yarn config:check
 corepack yarn dev
@@ -75,5 +79,10 @@ App scope owns configuration, composition and lifecycle; features own domain con
 - [Testing](docs/testing.md)
 - [Dated verification report](docs/verification.md)
 - [Live stabilization and acceptance](docs/live-stabilization.md)
+
+## Branches
+
+- `main`: Reviewed release baseline, currently alpha; use this branch for installation and evaluation.
+- `dev`: Active development and integration.
 
 The package is private and marked `UNLICENSED` in `package.json`.

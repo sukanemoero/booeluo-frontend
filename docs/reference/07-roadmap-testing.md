@@ -25,7 +25,7 @@
 
 ### 1.2 One phase, one delivery branch
 
-- 預設每 Phase **只開一個正式 feature branch**，例如 `feat/p2-semantic-booru`、`feat/p3-intelligence-graph`。`dev` 為 integration，`main` 保持穩定。B4/B5 已有的工作及分支不重寫；剩餘 P1 可整合成一個候選交付，保留可追溯 commit。
+- 預設每 Phase **只開一個正式 feature branch**，例如 `feat/p2-semantic-booru`、`feat/p3-intelligence-graph`。`dev` 為 integration，`main` 保留已審查的發布基準（目前為 Alpha，非正式穩定版）。B4/B5 已有的工作及分支不重寫；剩餘 P1 可整合成一個候選交付，保留可追溯 commit。
 - 一份完整 Prompt 授權該 Phase 的已定義工作；Lead Agent 自行規劃依賴、整合順序及測試，無須每個 module 完成後詢問是否開始下一個。遇到真正的需求衝突、不可逆操作、未授權外送或必要安全門檻，先阻擋該操作；其他獨立工作繼續。
 - Agent 可並行完整實作 cohesive module group；Lead 統一共用 contracts、migration 編號與 integration branch。不可讓多個 Agent 同時修改同一工作樹的共用檔案。使用隔離 worktree、detached HEAD/臨時 local ref 或必要時短期 local branch，Lead 整合；不要求一 Agent 一正式 branch，不需要逐個 merge dev。
 - **集中驗收：** 先核對 baseline，隨開發撰寫 tests，對關鍵契約、build/type/format、migration、安全 gate 及外部 API 做必要的 focused checks。整組功能整合後再集中跑全套 unit/race/integration/E2E/acceptance、security review 及實際故障驗收。避免每個小 commit/agent 重複跑完整套件；修正後按影響範圍重測，最終候選必須具有適用的最終 HEAD 證據。不可把未執行的 test 當通過。
