@@ -24,3 +24,37 @@ corepack yarn test:build-privacy
 The post inspector has an explicit read-only reload control; it does not schedule analysis. The UX refactor's gallery sizing, tag grouping and lazy analysis remain intact. Existing snapshot tag views continue to distinguish accepted, candidate and suppressed evidence from canonical tags.
 
 The focused synthetic parser and native post mapper tests are in `tests/unit/content-rating.test.ts`. Verify browser behavior with an isolated authorized fixture backend: old backend/no metadata, not_started General, failed General, successful General/Sensitive/Questionable/Explicit, failed detail, pool response without Processing metadata, and quarantined or hidden posts. Confirm all authorized images still display by default; after opting in, verify concealed cards remain in place and do not mount media elements or provide an overview original-media link. Confirm preference survives library navigation and resets on reload, while native rating edits and list ordering are unaffected. Use synthetic non-sensitive fixtures; never test with a real private collection or send it to a model. The isolated Playwright scenario in `tests/e2e/content-rating.mjs` exercises the gallery and post inspector with synthetic responses. Run against a built Offline Mode preview using `corepack yarn node tests/e2e/content-rating.mjs` (set `BOOELUO_E2E_BASE_URL` for a different loopback port). Full pinned typecheck/build, browser and real-backend acceptance must be reported separately.
+
+## Patch 05: cross-contract acceptance
+
+Frontend base: `23a5b3d81e9039b5a6dcbe4042bfaef847beebd21ae4ed8ee8c914773287aaf0`.
+The new unit case in `tests/unit/content-rating-contract.test.ts` uses the real
+library adapter and checks identical list/detail/pool projection, native rating
+independence, pagination and one request per read. The expanded isolated browser
+fixture covers all four grades, absent/failed/future metadata, restricted media,
+stable card order, and explicit reload of a changed backend snapshot. No real
+model, private image or backend mutation is involved. The fixture also checks
+that opening a concealed post does not request its sample/original, that a
+restricted post never requests media, and that browsing does not read analysis
+until the analysis tab is opened. Existing non-library media scopes remain out
+of scope; this is not a site-wide safety filter.
+
+From the full checkout run `corepack yarn install --immutable`,
+`corepack yarn check` and `corepack yarn test:build-privacy`. In a separate
+terminal start the built Offline Mode preview as described in [Testing](testing.md).
+Then run the existing offline browser suite and the dedicated rating fixture:
+
+```sh
+corepack yarn test:e2e
+corepack yarn test:e2e:content-rating
+```
+
+`test:e2e:content-rating` is an explicit supplemental fixture gate, not a change
+in the existing release gate or a claim that real-backend testing passed.
+Record exact backend/frontend commits and whether each command passed, failed,
+was skipped or was blocked. For the real backend enable the opt-in profile and
+run the single authorized-fixture workflow in its `docs/content-rating-patch.md`.
+Compare the same post's native rating, revision and optional NSFW metadata
+before/after refresh. Use the post inspector's read-only reload; the frontend
+still does not expose the new selective Vision refresh command. Do not merge as
+release-ready based on a successful push alone.

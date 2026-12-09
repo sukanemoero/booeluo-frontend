@@ -18,6 +18,7 @@
     "boundaries": "node scripts/check-boundaries.mjs",
     "check": "yarn config:check && yarn boundaries && yarn typecheck && yarn test && yarn build",
     "test:e2e": "node tests/e2e/browser.mjs",
+    "test:e2e:content-rating": "node tests/e2e/content-rating.mjs",
     "test:browser:install": "playwright install chromium",
     "compose:config": "node --experimental-strip-types scripts/compose.ts config",
     "up": "node --experimental-strip-types scripts/compose.ts up",
