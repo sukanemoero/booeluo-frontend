@@ -194,7 +194,16 @@ acceptance.
 
 Asset detail separates storage, observations, snapshot adoption, technical
 tags, writeback provenance, region sets, subject associations and comparison
-judgments. Reads are bounded (up to 200 observations and 20 region/comparison
+judgments. The image inspector projects the revision-bound `snapshot.content`
+caption, classifications, tag lists and entity mentions from the existing
+snapshot read; it does not select the newest raw observation as the adopted
+caption or combine local subject IDs across classifications. Missing snapshot
+content or facets remain unavailable, not absent. Snapshot adoption is distinct
+from canonical Booru tags and writeback delivery. Raw scores remain in evidence
+views; impressions have no confidence display, and comparison verdicts are not
+identity confirmation. Historical revisions never display current asset media
+as their own archived images. The native post retains its media while switching
+inspector sections; opening AI analysis is an explicit read, not inference. Reads are bounded (up to 200 observations and 20 region/comparison
 sets per request); they are not an exhaustive historical evidence inventory.
 Region coordinate diagrams and subject proposals are not identity verification;
 no unverified bounding-box transform is overlaid on an unrelated image. Current

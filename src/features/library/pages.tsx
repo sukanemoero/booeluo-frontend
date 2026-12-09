@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { Link, useNavigate } from '../../shared/navigation.tsx';
 import { useRequest } from '../../shared/use-request.ts';
@@ -11,12 +11,22 @@ import { postSorts, validateNativeTags } from './live.ts';
 import { MetadataEditor } from './MetadataEditor.tsx';
 import { safeError } from '../../core/errors.ts';
 import { usePost, usePosts } from './hooks.ts';
-export function PostsPage({ api, limit, tags, favorites = false, canUpload }: {
+import { TagInspector } from './TagInspector.tsx';
+import { galleryTagSummary } from './tag-presentation.ts';
+import { PropertyList } from '../../shared/ui/Information.tsx';
+import { ErrorBoundary } from '../../shared/ui/ErrorBoundary.tsx';
+import '../../shared/ui/image-inspector.css';
+type GallerySize = 'small' | 'medium' | 'large';
+function GallerySizeControl({size,onChange}:{size:GallerySize;onChange:(size:GallerySize)=>void}) {
+  return <div className="inspector-gallery-controls" aria-label="縮圖大小">{(['small','medium','large'] as const).map((v,i)=><button key={v} type="button" className="button small-button" aria-label={['小縮圖','中縮圖','大縮圖'][i]} aria-pressed={size===v} onClick={()=>onChange(v)}>{['S','M','L'][i]}</button>)}</div>;
+}
+export function PostsPage({ api, limit, tags, favorites = false, canUpload, initialSize = 'medium' }: {
   api: LibraryAPI;
   limit: number;
   tags: string;
   favorites?: boolean;
   canUpload: boolean;
+  initialSize?: GallerySize;
 }) {
   const navigate = useNavigate();
   const [draft, setDraft] = useState(tags);
@@ -32,6 +42,7 @@ export function PostsPage({ api, limit, tags, favorites = false, canUpload }: {
     return ()=>{clearTimeout(timer);ctrl.abort();};
   },[api,term,favorites]);
   const [view, setView] = useState<'grid' | 'list'>('grid');
+  const [size,setSize]=useState<GallerySize>(initialSize);
   const [page, setPage] = useState(1);
   const result = usePosts(api, tags, sort, limit, favorites, String(page));
   function submit(event: FormEvent) { event.preventDefault(); try { const q=validateNativeTags(draft);setSearchError('');setPage(1);navigate(`${favorites ? '/favorites' : '/posts'}${q ? `?tags=${encodeURIComponent(q)}` : ''}`); } catch(e){setSearchError(safeError(e).message);} }
@@ -58,6 +69,7 @@ export function PostsPage({ api, limit, tags, favorites = false, canUpload }: {
         <button type="button" aria-pressed={view === 'grid'} aria-label={t.grid} onClick={() => setView('grid')}><Icon name="grid" /></button>
         <button type="button" aria-pressed={view === 'list'} aria-label={t.list} onClick={() => setView('list')}><Icon name="jobs" /></button>
       </div>
+      {view==='grid'&&<GallerySizeControl size={size} onChange={setSize}/>}
     </form>
 
     {searchError&&<p role="alert">{searchError}</p>}
@@ -68,12 +80,12 @@ export function PostsPage({ api, limit, tags, favorites = false, canUpload }: {
       <span>{result.phase === 'success' ? `${result.data.total ?? '—'} posts · 第 ${page} 頁` : '— posts'}</span>
     </div>
 
-    <div className="panel gallery-panel">{result.phase === 'loading' ? <Loading /> : result.phase === 'error' ? <OfflineState error={result.error} retry={result.refresh} /> : result.data.items.length === 0 ? <EmptyState /> : <div className={`post-results ${view}`}>{result.data.items.map((post) => <Link className="post-card" key={`${post.ref.instanceId}:${post.ref.postId}`} href={`/posts/${encodeURIComponent(post.ref.instanceId)}/${encodeURIComponent(post.ref.postId)}`}>
+    <div className="panel gallery-panel">{result.phase === 'loading' ? <Loading /> : result.phase === 'error' ? <OfflineState error={result.error} retry={result.refresh} /> : result.data.items.length === 0 ? <EmptyState /> : <div className={`post-results ${view} gallery-${size}`}>{result.data.items.map((post) => <Link className="post-card" key={`${post.ref.instanceId}:${post.ref.postId}`} href={`/posts/${encodeURIComponent(post.ref.instanceId)}/${encodeURIComponent(post.ref.postId)}`}>
       <div className="post-placeholder">{post.media?.preview ? <img className="live-thumbnail" src={post.media.preview} alt={'#' + post.ref.postId} loading="lazy" /> : <Icon name="image" />}</div>
       <strong>#
         {post.ref.postId}
       </strong>
-      <span className="muted">{post.tags.join(' ') || '—'}</span>
+      <span className="muted inspector-gallery-tags">{view==='list'?post.tags.join(' ')||'—':galleryTagSummary(post.tags)}</span>
     </Link>)}</div>}</div>
 
     {result.phase === 'success' && <div className="toolbar"><button className="button" disabled={page === 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>上一頁</button><span>第 {page} 頁</span><button className="button" disabled={!result.data.nextCursor || page >= 1000} onClick={() => setPage((p) => p + 1)}>下一頁</button></div>}
@@ -88,42 +100,28 @@ export function PostDetailPage({ api, refId, analysis }: {
   refId: PostRef;
   analysis?: ReactNode;
 }) {
-  const [tab, setTab] = useState<'overview' | 'analysis'>('overview');
+  const [tab, setTab] = useState<'tags' | 'analysis' | 'details'>('tags');
+  const [analysisStarted,setAnalysisStarted]=useState(false);
   const [original,setOriginal]=useState(false);
   const result = usePost(api, refId);
   return <>
     <Link className="text-link back-link" href="/posts">{t.back}</Link>
     <PageHeader eyebrow="POST DETAIL" title={`#${refId.postId}`} description={refId.instanceId} />
-    <div className="tabs">
-      <button aria-pressed={tab === 'overview'} onClick={() => setTab('overview')}>{t.overview}</button>
-      {analysis && <button aria-pressed={tab === 'analysis'} onClick={() => setTab('analysis')}>{t.analysis}</button>}
-    </div>
-    {tab === 'analysis' ? analysis : result.phase === 'loading' ? <Loading /> : result.phase === 'error' ? <div className="panel"><OfflineState error={result.error} retry={result.refresh} /></div> : <div className="detail-grid">
-      <div className="panel media-placeholder">
-        {result.data.media?.sample || result.data.media?.preview || result.data.media?.original ? <img className="live-original" src={(original?result.data.media.original:null) ?? result.data.media.sample ?? result.data.media.preview ?? result.data.media.original ?? undefined} alt={'#' + refId.postId} /> : <><Icon name="image" /><p>沒有可讀取的授權圖片</p></>}
+    {result.phase === 'loading' ? <Loading /> : result.phase === 'error' ? <div className="panel"><OfflineState error={result.error} retry={result.refresh} /></div> : <div className="image-workspace"><div className="image-detail-layout">
+      <div className="panel image-media">
+        {result.data.media?.sample || result.data.media?.preview || result.data.media?.original ? <img className={`live-original${original?' image-media-original':''}`} src={(original?result.data.media.original:null) ?? result.data.media.sample ?? result.data.media.preview ?? result.data.media.original ?? undefined} alt={'#' + refId.postId} /> : <><Icon name="image" /><p>沒有可讀取的授權圖片</p></>}
         {result.data.media?.original && <button type="button" className="button" onClick={()=>setOriginal(v=>!v)}>{original?'適應視窗 / Sample':'顯示原始解析度'}</button>}
         {result.data.media?.original && <a className="button" href={result.data.media.original} target="_blank" rel="noreferrer">開啟原圖</a>}
       </div>
-      <section className="panel detail-metadata">
-        <h2>{t.details}</h2>
-        <dl>
-          <dt>{t.tags}</dt>
-          <dd>{result.data.tags.length ? result.data.tags.map(tag=><span key={tag}><Link href={`/posts?tags=${encodeURIComponent(tag)}`}>{tag}</Link>{result.data.tagTypes?.[tag]?` (${result.data.tagTypes[tag]})`:''} · </span>) : '—'}</dd>
-          <dt>{t.rating}</dt>
-          <dd>{result.data.rating}</dd>
-          <dt>{t.dimensions}</dt>
-          <dd>
-            {result.data.width ?? '—'} ×
-            {result.data.height ?? '—'}
-          </dd>
-          <dt>{t.source}</dt>
-          <dd>{result.data.source ?? '—'}</dd>
-        </dl>
-        <Badge>{result.data.asset ? 'Asset linked' : 'No processing asset'}</Badge>
-        {result.data.asset && <div className="button-row"><Link href={`/asset/${result.data.asset.assetId}?revision=${result.data.asset.contentRevision}`}>Asset Detail</Link><Link href={`/search?asset=${result.data.asset.assetId}&revision=${result.data.asset.contentRevision}`}>相似圖片</Link></div>}
-        <MetadataEditor key={`${result.data.ref.postId}:${result.data.change ?? 'unknown'}`} api={api} post={result.data} reload={result.refresh}/>
+      <section className="panel image-inspector inspector-stack">
+        <div className="inspector-heading"><Badge>{result.data.asset?'已關聯 Processing Asset':'尚無 Processing Asset'}</Badge><span className="muted small">{result.data.width??'—'} × {result.data.height??'—'}</span></div>
+        {result.data.asset && <div className="button-row"><Link className="button small-button" href={`/asset/${result.data.asset.assetId}?revision=${result.data.asset.contentRevision}`}>Asset 詳細頁</Link><Link className="button small-button" href={`/search?asset=${result.data.asset.assetId}&revision=${result.data.asset.contentRevision}`}>相似圖片</Link></div>}
+        <nav className="inspector-tabs" aria-label="圖片資訊分頁"><button type="button" aria-pressed={tab==='tags'} onClick={()=>setTab('tags')}>標籤</button>{analysis&&<button type="button" aria-pressed={tab==='analysis'} onClick={()=>{setAnalysisStarted(true);setTab('analysis');}}>圖片理解</button>}<button type="button" aria-pressed={tab==='details'} onClick={()=>setTab('details')}>詳細資料</button></nav>
+        <div hidden={tab!=='tags'}><TagInspector tags={result.data.tags} types={result.data.tagTypes}/></div>
+        <div hidden={tab!=='details'} className="inspector-stack"><PropertyList items={[[t.rating,result.data.rating],[t.dimensions,`${result.data.width??'—'} × ${result.data.height??'—'}`],[t.format,result.data.format??'—'],[t.source,result.data.source??'—'],['Post ID',result.data.ref.postId],['Instance',result.data.ref.instanceId],['Change',result.data.change??'—']]}/><MetadataEditor key={`${result.data.ref.postId}:${result.data.change ?? 'unknown'}`} api={api} post={result.data} reload={result.refresh}/></div>
+        {analysisStarted&&analysis&&<div hidden={tab!=='analysis'}><ErrorBoundary><Suspense fallback={<Loading/>}>{analysis}</Suspense></ErrorBoundary></div>}
       </section>
-    </div>}
+    </div></div>}
   </>;
 }
 export function TagsPage({ api, limit }: {
@@ -173,11 +171,12 @@ export function PoolsPage({ api, limit }: {
     {result.phase==='success'&&<div className="button-row"><button className="button" disabled={page===1} onClick={()=>setPage(p=>p-1)}>上一頁</button><span>第 {page} 頁</span><button className="button" disabled={!result.data.nextCursor} onClick={()=>setPage(p=>p+1)}>下一頁</button></div>}
   </>;
 }
-export function PoolDetailPage({api,id}:{api:LibraryAPI;id:string}) {
+export function PoolDetailPage({api,id,initialSize='medium'}:{api:LibraryAPI;id:string;initialSize?:GallerySize}) {
   const [page,setPage]=useState(1);
+  const [size,setSize]=useState<GallerySize>(initialSize);
   const result=useRequest(useCallback((signal:AbortSignal)=>api.getPool(id,{limit:40,cursor:String(page)},{signal}),[api,id,page]));
-  return <><Link href="/pools">返回圖片集</Link><PageHeader eyebrow="LIBRARY / POOL" title={result.data?.name??`Pool ${id}`} description={result.data?.description??'依 Pool 順序'} />
-    {result.phase==='loading'?<Loading/>:result.phase==='error'?<OfflineState error={result.error} retry={result.refresh}/>:<><div className="post-results grid">{result.data.posts.items.map(post=><Link className="post-card" key={`${post.ref.instanceId}:${post.ref.postId}`} href={`/posts/${encodeURIComponent(post.ref.instanceId)}/${post.ref.postId}`}><div className="post-placeholder">{post.media?.preview?<img className="live-thumbnail" src={post.media.preview} loading="lazy" alt={`#${post.ref.postId}`}/>:<Icon name="image"/>}</div><strong>#{post.ref.postId}</strong><span>{post.tags.join(' ')}</span></Link>)}</div>{!result.data.posts.items.length&&<EmptyState/>}<div className="button-row"><button className="button" disabled={page===1} onClick={()=>setPage(p=>p-1)}>上一頁</button><span>第 {page} 頁</span><button className="button" disabled={!result.data.posts.nextCursor} onClick={()=>setPage(p=>p+1)}>下一頁</button></div></>}
+  return <><Link href="/pools">返回圖片集</Link><PageHeader eyebrow="LIBRARY / POOL" title={result.data?.name??`Pool ${id}`} description={result.data?.description??'依 Pool 順序'} action={<GallerySizeControl size={size} onChange={setSize}/>}/>
+    {result.phase==='loading'?<Loading/>:result.phase==='error'?<OfflineState error={result.error} retry={result.refresh}/>:<><div className={`post-results grid gallery-${size}`}>{result.data.posts.items.map(post=><Link className="post-card" key={`${post.ref.instanceId}:${post.ref.postId}`} href={`/posts/${encodeURIComponent(post.ref.instanceId)}/${post.ref.postId}`}><div className="post-placeholder">{post.media?.preview?<img className="live-thumbnail" src={post.media.preview} loading="lazy" alt={`#${post.ref.postId}`}/>:<Icon name="image"/>}</div><strong>#{post.ref.postId}</strong><span className="muted inspector-gallery-tags">{galleryTagSummary(post.tags)}</span></Link>)}</div>{!result.data.posts.items.length&&<EmptyState/>}<div className="button-row"><button className="button" disabled={page===1} onClick={()=>setPage(p=>p-1)}>上一頁</button><span>第 {page} 頁</span><button className="button" disabled={!result.data.posts.nextCursor} onClick={()=>setPage(p=>p+1)}>下一頁</button></div></>}
   </>;
 }
 export function HistoryPage({ api, limit }: {

@@ -53,14 +53,14 @@ export function App({ scope }: { scope: AppScope }) {
     switch (route.page) {
       case 'home': return <Loading />;
       case 'posts':
-      case 'favorites': return <PostsPage key={location} api={scope.library} limit={config.modules.library.pageSize} tags={route.tags} favorites={route.page === 'favorites'} canUpload={config.modules.upload.enabled} />;
+      case 'favorites': return <PostsPage key={location} api={scope.library} limit={config.modules.library.pageSize} tags={route.tags} favorites={route.page === 'favorites'} canUpload={config.modules.upload.enabled} initialSize={config.modules.library.thumbnailSize} />;
       case 'post': {
         const ref = { instanceId: route.instanceId, postId: route.postId };
         return <PostDetailPage key={location} api={scope.library} refId={ref} analysis={scope.liveAnalysis ? <LiveAnalysisPanel api={scope.liveAnalysis} post={ref} /> : scope.analysis ? <AnalysisPanel api={scope.analysis} post={ref} /> : null} />;
       }
       case 'tags': return <TagsPage api={scope.library} limit={config.modules.library.pageSize} />;
       case 'pools': return <PoolsPage api={scope.library} limit={config.modules.library.pageSize} />;
-      case 'pool': return <PoolDetailPage key={route.id} id={route.id} api={scope.library}/>;
+      case 'pool': return <PoolDetailPage key={route.id} id={route.id} api={scope.library} initialSize={config.modules.library.thumbnailSize}/>;
       case 'asset': return scope.liveAnalysis ? <AssetDetailPage key={location} api={scope.liveAnalysis} id={route.id} revision={route.revision}/> : <DisabledPage/>;
       case 'history': return <HistoryPage api={scope.library} limit={config.modules.library.pageSize} />;
       case 'upload': return config.modules.upload.enabled ? <UploadPage queue={scope.queue} api={scope.upload} config={config.modules.upload} analysisEnabled={config.modules.analysis.enabled} planCatalog={health.uploadPlans ?? null} /> : <DisabledPage />;
