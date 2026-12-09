@@ -64,7 +64,7 @@ export function App({ scope }: { scope: AppScope }) {
       case 'asset': return scope.liveAnalysis ? <AssetDetailPage key={location} api={scope.liveAnalysis} id={route.id} revision={route.revision}/> : <DisabledPage/>;
       case 'history': return <HistoryPage api={scope.library} limit={config.modules.library.pageSize} />;
       case 'upload': return config.modules.upload.enabled ? <UploadPage queue={scope.queue} api={scope.upload} config={config.modules.upload} analysisEnabled={config.modules.analysis.enabled} planCatalog={health.uploadPlans ?? null} /> : <DisabledPage />;
-      case 'search': return scope.liveSearch ? <LiveSearchPage key={location} api={scope.liveSearch} limit={config.modules.search.pageSize} location={location} /> : scope.search ? <SearchPage api={scope.search} /> : <DisabledPage />;
+      case 'search': return scope.liveSearch ? <LiveSearchPage key={location} api={scope.liveSearch} library={scope.library} limit={config.modules.search.pageSize} location={location} /> : scope.search ? <SearchPage api={scope.search} /> : <DisabledPage />;
       case 'jobs': return config.modules.jobs.enabled ? <JobsPage api={scope.jobs} limit={config.modules.jobs.pageSize} /> : <DisabledPage />;
       case 'job': return config.modules.jobs.enabled ? <JobDetailPage key={route.jobId} api={scope.jobs} events={scope.events} id={route.jobId} /> : <DisabledPage />;
       case 'system': return <SystemPage status={scope.status} operations={scope.operations} />;

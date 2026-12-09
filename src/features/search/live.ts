@@ -2,6 +2,7 @@ import type { RequestContext } from '../../core/contracts.ts';
 import { AppError } from '../../core/errors.ts';
 import type { JsonClient } from '../../infrastructure/http/client.ts';
 import { array, integer, invalidResponse, record, string, uuid } from '../../infrastructure/http/client.ts';
+import { maxCandidateWindow, validCandidateWindow } from './search-policy.ts';
 
 export const scopes = ['full','region','text','enriched'] as const;
 export type Scope = typeof scopes[number];
@@ -18,7 +19,7 @@ export const relationKinds = ['left_of','right_of','in_front_of','behind','near'
 export type FeatureRequirement = Readonly<{dimension:typeof dimensions[number];tag:string}>;
 export type SubjectPredicate = Readonly<{kind?:typeof subjectKinds[number];features?:readonly FeatureRequirement[]}>;
 export type SubjectRequirement = SubjectPredicate & Readonly<{relation?:Readonly<{kind:typeof relationKinds[number];to:SubjectPredicate}>}>;
-export type Adaptive = Readonly<{intent:typeof intents[number];strategy?:typeof strategies[number];roles?:readonly typeof roles[number][];weights?:Readonly<Record<string,number>>;tag_hints?:readonly string[];required_tags?:readonly string[];subject?:SubjectRequirement}>;
+export type Adaptive = Readonly<{intent:typeof intents[number];strategy?:typeof strategies[number];candidate_window?:number;roles?:readonly typeof roles[number][];weights?:Readonly<Record<string,number>>;tag_hints?:readonly string[];required_tags?:readonly string[];subject?:SubjectRequirement}>;
 export type SearchRequest = Readonly<{limit:number}> & (
   Readonly<{mode:'single';text:string;target:Target}> | Readonly<{mode:'multi';text:string;targets:readonly Target[]}> |
   Readonly<{mode:'adaptive';text:string;adaptive:Adaptive}> | Readonly<{mode:'image';image:StoredImageOrigin}> |
@@ -28,7 +29,7 @@ export type Component = Readonly<{origin:string;spaceId:string;scope:string|null
 export type Signal = Readonly<{role:string;state:string;score:number|null;rank:number|null;transform:string|null}>;
 export type Assessment = Readonly<{snapshotId:string|null;rankingScore:number|null;upperBound:number|null;coverage:number|null;signals:readonly Signal[];constraints:Readonly<{tagState:string|null;subjectState:string|null;tagMatches:number|null;tagTerms:number|null;tagObservationIds:readonly string[];subjectRefs:readonly string[];relations:readonly {from:string;to:string;kind:string}[]}>|null}>;
 export type TextResult = Readonly<{candidateId:string;assetId:string;revision:number;artifactId:string|null;distance:number|null;metric:string|null;fusionScore:number|null;fusionKind:string|null;components:readonly Component[];assessment:Assessment|null}>;
-export type TextResultSet = Readonly<{id:string;items:readonly TextResult[];hidden:number;fusion:string|null;rankingSource:string|null;adaptive:Readonly<{intent:string;strategy:string;version:string;unavailable:readonly string[];channels:readonly {role:string;spaceId:string|null;weight:number|null}[];unionCount:number|null;eligibleCount:number|null}>|null;reranks:readonly {id:string;status:string;profile:string|null;error:string|null;scores:readonly {candidateId:string;rank:number;score:number|null}[]}[]} >;
+export type TextResultSet = Readonly<{id:string;items:readonly TextResult[];hidden:number;fusion:string|null;rankingSource:string|null;adaptive:Readonly<{intent:string;strategy:string;version:string;unavailable:readonly string[];channels:readonly {role:string;spaceId:string|null;weight:number|null}[];unionCount:number|null;eligibleCount:number|null;candidateWindow?:number|null}>|null;reranks:readonly {id:string;status:string;profile:string|null;error:string|null;scores:readonly {candidateId:string;rank:number;score:number|null}[]}[]} >;
 export interface LiveTextSearch {
   listSpaces(context?:RequestContext):Promise<readonly TextSpace[]>;
   listCatalog(context?:RequestContext):Promise<Catalog>;
@@ -80,7 +81,8 @@ export function mapTextSet(raw:unknown):TextResultSet {
   const visible=s.ranking==null?candidates:candidates.filter(c=>rank.has(c.candidateId));
   visible.sort((a,b)=>(rank.get(a.candidateId)??Number.MAX_SAFE_INTEGER)-(rank.get(b.candidateId)??Number.MAX_SAFE_INTEGER)||a.ordinal-b.ordinal);
   const a=s.adaptive==null?null:record(s.adaptive);
-  return {id:uuid(s.id),items:visible.map(({ordinal:_ordinal,...item})=>item),hidden:integer(s.hidden_candidates??0),fusion:optionalText(s.fusion),rankingSource:optionalText(s.ranking_source),adaptive:a?{version:string(a.version),intent:string(a.intent),strategy:string(a.strategy),unavailable:strings(a.unavailable_roles),unionCount:optionalInt(a.union_count),eligibleCount:optionalInt(a.eligible_count),channels:array(a.channels??[]).map(v=>{const c=record(v);return {role:string(c.role),spaceId:optionalText(c.space_id),weight:fraction(c.weight)};})}:null,reranks:array(s.reranks??[]).map(v=>{const r=record(v);return {id:uuid(r.id),status:string(r.status),profile:optionalText(r.profile_id),error:optionalText(r.error_code),scores:array(r.scores??[]).map(v=>{const z=record(v);return {candidateId:uuid(z.candidate_id),rank:integer(z.rank),score:finite(z.score)};})};})};
+  const window=optionalInt(a?.candidate_window);
+  return {id:uuid(s.id),items:visible.map(({ordinal:_ordinal,...item})=>item),hidden:integer(s.hidden_candidates??0),fusion:optionalText(s.fusion),rankingSource:optionalText(s.ranking_source),adaptive:a?{version:string(a.version),intent:string(a.intent),strategy:string(a.strategy),unavailable:strings(a.unavailable_roles),unionCount:optionalInt(a.union_count),eligibleCount:optionalInt(a.eligible_count),candidateWindow:window!==null&&window>=1&&window<=maxCandidateWindow?window:null,channels:array(a.channels??[]).map(v=>{const c=record(v);return {role:string(c.role),spaceId:optionalText(c.space_id),weight:fraction(c.weight)};})}:null,reranks:array(s.reranks??[]).map(v=>{const r=record(v);return {id:uuid(r.id),status:string(r.status),profile:optionalText(r.profile_id),error:optionalText(r.error_code),scores:array(r.scores??[]).map(v=>{const z=record(v);return {candidateId:uuid(z.candidate_id),rank:integer(z.rank),score:finite(z.score)};})};})};
 }
 function bad(message:string):never {throw new AppError('validation',message);}
 function boundedText(text:string,max:number,required=true):string {
@@ -117,6 +119,7 @@ export function buildSearchRequest(query:SearchRequest,catalog:Catalog,approved:
   if(!local&&!approved)bad('請先確認本次查詢文字可送往已核准的 AI 上游。');
   if(query.mode==='adaptive'){
     const a=query.adaptive;
+    if(a.candidate_window!==undefined&&!validCandidateWindow(a.candidate_window,top_k))bad('候選範圍須為整數，介於結果數量與 128 之間。');
     if(!intents.includes(a.intent)||a.strategy!==undefined&&!strategies.includes(a.strategy))bad('不支援的 Adaptive 設定。');
     const tags=(v:readonly string[]|undefined)=>{if((v?.length??0)>8)bad('每類標籤條件最多 8 項。');return distinct((v??[]).map(x=>boundedText(x,128)));};
     const required=tags(a.required_tags),hints=tags(a.tag_hints);
@@ -129,7 +132,7 @@ export function buildSearchRequest(query:SearchRequest,catalog:Catalog,approved:
     const subject=a.subject?{...predicateWire(a.subject),...(a.subject.relation?{relation:{kind:a.subject.relation.kind,to:predicateWire(a.subject.relation.to)}}:{})}:undefined;
     if(a.subject?.relation&&!relationKinds.includes(a.subject.relation.kind))bad('不支援的關係條件。');
     const text=local?'':boundedText(query.text,2048);
-    return {path:'/v1/search/text',body:{...(text?{text}:{}),top_k,adaptive:{intent:a.intent,...(a.strategy?{strategy:a.strategy}:{}),...(a.roles?.length?{roles:a.roles}:{}),...(weights?{weights}:{}),...(required.length?{required_tags:required}:{}),...(hints.length?{tag_hints:hints}:{}),...(subject?{subject}:{})}}};
+    return {path:'/v1/search/text',body:{...(text?{text}:{}),top_k,adaptive:{intent:a.intent,...(a.candidate_window!==undefined?{candidate_window:a.candidate_window}:{}),...(a.strategy?{strategy:a.strategy}:{}),...(a.roles?.length?{roles:a.roles}:{}),...(weights?{weights}:{}),...(required.length?{required_tags:required}:{}),...(hints.length?{tag_hints:hints}:{}),...(subject?{subject}:{})}}};
   }
   const text=boundedText(query.text,2048);
   if(query.mode==='single')return {path:'/v1/search/text',body:{...targetWire(query.target,catalog),text,top_k}};
