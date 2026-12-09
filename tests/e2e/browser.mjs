@@ -69,6 +69,34 @@ try {
   await page.reload(); await page.locator('h1').waitFor(); assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
   await page.goto(new URL('/posts', origin).href); await page.screenshot({ path: path.join(output, 'posts-dark.png'), fullPage: true });
   checks.push('versioned cosmetic preferences survive reload');
+  await page.goto(new URL('/settings', origin).href);
+  const density = page.locator('.information-density-setting select');
+  await density.selectOption('compact');
+  assert.equal(await page.locator('.app-shell').getAttribute('data-information-density'), 'compact');
+  await page.locator('.sidebar a[href="/system"]').click();
+  const group = page.locator('.information-group');
+  await group.waitFor();
+  assert.equal(await page.locator('.app-shell').getAttribute('data-information-density'), 'compact');
+  await group.getByRole('button', { name: '全部展開', exact: true }).click();
+  const disclosures = group.locator('.information-disclosure-button');
+  assert.ok(await disclosures.count() > 0);
+  assert.ok((await disclosures.evaluateAll(rows => rows.map(row => row.getAttribute('aria-expanded')))).every(v => v === 'true'));
+  await group.getByRole('button', { name: '全部收合', exact: true }).click();
+  assert.ok((await disclosures.evaluateAll(rows => rows.map(row => row.getAttribute('aria-expanded')))).every(v => v === 'false'));
+  await disclosures.first().focus();
+  await page.keyboard.press('Enter');
+  assert.equal(await disclosures.first().getAttribute('aria-expanded'), 'true');
+  await page.reload(); await group.waitFor();
+  assert.equal(await page.locator('.app-shell').getAttribute('data-information-density'), 'comfortable');
+  for (const width of [320, 390, 768, 1024]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const route of ['/system', '/search', '/settings']) {
+      await page.goto(new URL(route, origin).href); await page.locator('h1').waitFor();
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${route} overflow at ${width}px`);
+    }
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  checks.push('in-memory density, group disclosure, keyboard interaction and narrow layout');
   const disabled = structuredClone(config); for (const name of ['upload', 'search', 'jobs', 'analysis']) disabled.modules[name].enabled = false;
   await page.route('**/runtime-config.json', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(disabled) }));
   await page.goto(new URL('/upload', origin).href); await page.getByText('\u6b64\u529f\u80fd\u5df2\u5728\u8a2d\u5b9a\u4e2d\u505c\u7528', { exact: true }).waitFor();

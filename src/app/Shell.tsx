@@ -6,9 +6,11 @@ import { ServerStatus } from '../features/system/ui.ts';
 import { t } from '../shared/text.ts';
 import { Link, useNavigate } from '../shared/navigation.tsx';
 import { Icon, type IconName } from '../shared/ui/Icon.tsx';
+import { useInformationDensity } from '../shared/ui/Information.tsx';
 type NavItem = { path: string; label: string; icon: IconName };
 export function Shell({ config, status, location, children, uploadPanel }: { config: RuntimeConfig; status: StatusController; location: string; children: ReactNode; uploadPanel: ReactNode }) {
   const navigate = useNavigate();
+  const { density } = useInformationDensity();
   const snapshot = useSyncExternalStore(status.subscribe, status.getSnapshot);
   const offlineMode = config.dataSource.mode === 'offline';
   const [mobile, setMobile] = useState(false);
@@ -46,7 +48,7 @@ export function Shell({ config, status, location, children, uploadPanel }: { con
     : snapshot.state === 'degraded' ? { text: '後端已回應，但部分功能受限或尚未確認。', label: 'DEGRADED' }
     : snapshot.state === 'unknown' ? { text: snapshot.checking ? '正在檢查後端服務。' : '尚未確認後端狀態，請查看系統診斷。', label: 'CHECKING / UNKNOWN' }
     : null;
-  return <div className="app-shell">
+  return <div className="app-shell" data-information-density={density}>
     <a className="skip-link" href="#main-content">{t.skip}</a>
     <aside className="sidebar">{nav()}</aside>
     <dialog ref={dialog} className="mobile-dialog" aria-label={t.menu} onClose={() => { setMobile(false); menuButton.current?.focus(); }} onClick={(event) => { if (event.target === event.currentTarget) close(); }}><div className="mobile-sidebar"><button className="icon-button mobile-close" aria-label={t.close} onClick={close}><Icon name="close" /></button>{nav()}</div></dialog>

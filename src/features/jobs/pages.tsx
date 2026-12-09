@@ -3,6 +3,7 @@ import { t } from '../../shared/text.ts';
 import { useRequest } from '../../shared/use-request.ts';
 import { Link } from '../../shared/navigation.tsx';
 import { Badge, EmptyState, Loading, Notice, OfflineState, PageHeader } from '../../shared/ui/common.tsx';
+import { PropertyList, TechnicalDetails } from '../../shared/ui/Information.tsx';
 import { safeError } from '../../core/errors.ts';
 import type { JobsAPI, JobEvents, JobState, JobStep } from './contract.ts';
 import { phaseLabel, type ProviderAttempt } from '../../core/processing.ts';
@@ -108,23 +109,22 @@ function StepRow({ step, active }: { step: JobStep; active: boolean }) {
   const e = step.execution;
   return <li>
     <div><strong>{step.name}</strong> <Badge>{step.state}</Badge> {active && <small>Active</small>}</div>
-    <small>Attempt {step.attempts}{step.dispatchGeneration === null ? '' : ` · generation ${step.dispatchGeneration}`}{step.optional ? ' · optional' : ''}{step.errorCode ? ` · ${step.errorCode}` : ''}</small>
-    {step.profileId && <small>Profile: {step.profileId}</small>}
+    <small>Attempt {step.attempts}{step.optional ? ' · optional' : ''}{step.errorCode ? ` · ${step.errorCode}` : ''}</small>
     {step.parentStepId && <small>Fan-out: {step.branchKey ?? step.parentStepId}</small>}
     {step.blockedReason && <small>等待原因：{step.blockedReason === 'waiting_for_provider_capacity' ? '等待 Provider 容量／預算（尚未計入失敗重試）' : step.blockedReason}{step.blockedSince ? ` · ${step.blockedSince}` : ''}</small>}
     {step.capacityDeferrals !== null && <small>容量延後 {step.capacityDeferrals} 次 · 已用重試額度 {step.retryBudgetUsed ?? '—'}</small>}
     {step.errorClass && <small>Failure class: {step.errorClass}</small>}
-    {e ? <details><summary>{active ? '目前觀測階段' : '最後觀測階段'}：{e.phase ? phaseLabel(e.phase) : '未知'}{e.progress ? ` · ${e.progress.completed}/${e.progress.total} items` : ''}</summary>
-      <dl>
-        <dt>Step ID</dt><dd>{step.id ?? '未提供'}</dd>
-        <dt>Worker role</dt><dd>{e.workerRole ?? '未提供'}</dd>
-        <dt>First checkpoint</dt><dd>{e.firstCheckpointAt ?? '未提供'}</dd>
-        <dt>Phase observed at</dt><dd>{e.phaseObservedAt ?? '未提供'}</dd>
-        <dt>Phase event seq</dt><dd>{e.phaseEventSeq ?? '未提供'}</dd>
-        <dt>Recorded provider requests</dt><dd>{e.providerRequestCount}</dd>
-      </dl>
-      {e.provider && <ProviderDetails provider={e.provider} />}
-    </details> : <small className="muted">未取得此 Attempt 的執行診斷。</small>}
+    <TechnicalDetails title="執行診斷" summary={e ? `${active ? '目前觀測階段' : '最後觀測階段'}：${e.phase ? phaseLabel(e.phase) : '未知'}${e.progress ? ` · ${e.progress.completed}/${e.progress.total} items` : ''}` : '未取得此 Attempt 的執行診斷。'}>
+      <PropertyList items={[
+        ['Step ID', step.id ?? '未提供'], ['Dispatch generation', step.dispatchGeneration ?? '未提供'], ['Profile', step.profileId ?? '未提供'],
+        ...(e ? [
+          ['Worker role', e.workerRole ?? '未提供'], ['First checkpoint', e.firstCheckpointAt ?? '未提供'],
+          ['Phase observed at', e.phaseObservedAt ?? '未提供'], ['Phase event seq', e.phaseEventSeq ?? '未提供'],
+          ['Recorded provider requests', e.providerRequestCount],
+        ] as const : []),
+      ]} />
+      {e?.provider && <ProviderDetails provider={e.provider} />}
+    </TechnicalDetails>
   </li>;
 }
 function ProviderDetails({ provider: p }: { provider: ProviderAttempt }) {

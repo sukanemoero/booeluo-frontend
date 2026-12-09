@@ -3,16 +3,17 @@ import type { ReactNode } from 'react';
 import { safeError } from '../../core/errors.ts';
 import { useRequest } from '../../shared/use-request.ts';
 import { Badge, formatBytes, Loading, Notice, OfflineState } from '../../shared/ui/common.tsx';
+import { PropertyList, SummaryStrip, TreeView, type HierarchyNode } from '../../shared/ui/Information.tsx';
 import { Link } from '../../shared/navigation.tsx';
 import type { OperationsAPI } from './operations.ts';
 import { proposalStates, usageWindows } from './operations-model.ts';
-import type { Incident, Proposal, ProposalState, Usage, UsageWindow, WritebackStatus } from './operations-model.ts';
+import type { Incident, Proposal, ProposalState, Usage, UsageWindow, WorkerOverview, WritebackStatus } from './operations-model.ts';
 
 const display = (v: string|number|null|undefined): string => v == null ? '未確認' : String(v);
 const yesNo = (v:boolean|null|undefined):string => v===true?'是':v===false?'否':'未確認';
 const bytes = (v:number|null):string => v===null?'未確認':formatBytes(v);
 function Fields({items}:{items:readonly (readonly [string,ReactNode])[]}) {
-  return <dl className="diagnostic-fields">{items.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
+  return <PropertyList items={items} />;
 }
 function Section({title,reload,children}:{title:string;reload:()=>void;children:ReactNode}) {
   return <section className="panel panel-body"><div className="button-row"><h2>{title}</h2><button type="button" className="button" onClick={reload}>重新讀取</button></div>{children}</section>;
@@ -21,9 +22,12 @@ function Counts({items}:{items:readonly {key:string;count:number}[]}) {
   return items.length?<Fields items={items.map(i=>[i.key,i.count] as const)}/>:<p className="muted small">沒有回報分類數量。</p>;
 }
 function UsageFields({data}:{data:Usage}) {
-  return <Fields items={[
-    ['Requests',display(data.requests)],['Succeeded / Failed',`${display(data.succeeded)} / ${display(data.failed)}`],['Unknown / Not sent',`${display(data.unknown)} / ${display(data.notSent)}`],
-    ['實際回報 USD',display(data.actual)],['估計 USD（未回報實際成本）',display(data.estimated)],['成本未知請求',display(data.unknownCost)],['免費模型請求',display(data.free)],
+  return <SummaryStrip label="使用量與費用" items={[
+    { id:'requests', label:'Requests', value:display(data.requests), detail:`成功 / 失敗 ${display(data.succeeded)} / ${display(data.failed)}；未知 / 未送出 ${display(data.unknown)} / ${display(data.notSent)}` },
+    { id:'actual', label:'實際回報 USD', value:display(data.actual) },
+    { id:'estimated', label:'估計 USD（未回報實際成本）', value:display(data.estimated) },
+    { id:'unknown', label:'成本未知請求', value:display(data.unknownCost), detail:'未知成本不等於免費' },
+    { id:'free', label:'免費模型請求', value:display(data.free) },
   ]}/>;
 }
 export function ProvidersPanel({api}:{api:OperationsAPI}) {
@@ -58,6 +62,32 @@ export function ProvidersPanel({api}:{api:OperationsAPI}) {
     </Section>
   </>;
 }
+function WorkerTree({ workers }: { workers: WorkerOverview['workers'] }) {
+  const groups = new Map<string | null, WorkerOverview['workers']>();
+  for (const worker of workers) {
+    const group = groups.get(worker.role) ?? [];
+    group.push(worker);
+    groups.set(worker.role, group);
+  }
+  const nodes: HierarchyNode[] = [...groups].map(([role, group]) => {
+    const states = new Map<string, number>();
+    for (const worker of group) states.set(display(worker.status), (states.get(display(worker.status)) ?? 0) + 1);
+    return {
+      id: `role:${role ?? ''}`, title: display(role),
+      summary: `${group.length} instances · ${[...states].map(([state,n])=>`${state} ${n}`).join(' · ')} · stale ${group.filter(w=>w.stale===true).length} · 心跳狀態未知 ${group.filter(w=>w.stale===null).length}`,
+      defaultOpen: group.some(w => w.stale === true || w.status !== 'ready'),
+      children: group.map(w => ({
+        id: w.id, title: w.id,
+        summary: `${display(w.status)} · active ${display(w.active)} · stale ${yesNo(w.stale)}`,
+        defaultOpen: w.stale === true || w.status !== 'ready',
+        content: <><Fields items={[
+          ['Role',display(w.role)],['Instance',w.id],['Last heartbeat',display(w.lastSeen)],['Oldest started',display(w.oldestStarted)],['Lease expiry',display(w.leaseExpires)],
+        ]}/>{w.checks.map((c,i)=><p key={i}>{display(c.name)} · {display(c.status)} / {display(c.code)} · {display(c.duration)} ms · required {yesNo(c.required)}</p>)}</>,
+      })),
+    };
+  });
+  return <TreeView label="Worker 角色及實例" nodes={nodes} />;
+}
 export function StoragePanel({api}:{api:OperationsAPI}) {
   const result=useRequest(useCallback((signal:AbortSignal)=>api.readStorage({signal}),[api]));
   const workers=useRequest(useCallback((signal:AbortSignal)=>api.readWorkers({signal}),[api]));
@@ -75,9 +105,7 @@ export function StoragePanel({api}:{api:OperationsAPI}) {
     </>}</Section>
     <Section title="Workers / leases (admin)" reload={workers.refresh}>{workers.phase==='loading'?<Loading/>:workers.phase==='error'?<OfflineState compact error={workers.error} retry={workers.refresh}/>:<>
       <p>未歸屬的 Lease owner 筆數：{display(workers.data.unattributed)}（不是 active step 總數）</p>{!workers.data.workers.length&&<p>沒有 Worker 紀錄。</p>}
-      {workers.data.workers.map(w=><details key={w.id}><summary>{display(w.role)} · {display(w.status)} · active {display(w.active)}{w.stale?' · stale':''}</summary><Fields items={[
-        ['Instance',w.id],['Last heartbeat',display(w.lastSeen)],['Oldest started',display(w.oldestStarted)],['Lease expiry',display(w.leaseExpires)],
-      ]}/>{w.checks.map((c,i)=><p key={i}>{display(c.name)} · {display(c.status)} / {display(c.code)} · {display(c.duration)} ms · required {yesNo(c.required)}</p>)}</details>)}
+      <WorkerTree workers={workers.data.workers} />
       <p className="muted small">Stopped 的 worker 仍可能正在 drain；PostgreSQL、NATS 和 schema 檢查是已回報的心跳資料。</p>
     </>}</Section>
   </>;
