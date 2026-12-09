@@ -1,4 +1,5 @@
 import type { UploadPlanCatalog } from '../../core/upload-plans.ts';
+import type { MessagingObservation } from './messaging-model.ts';
 import type { ConnectionState, Unsubscribe } from '../../core/contracts.ts';
 import { AppError, safeError } from '../../core/errors.ts';
 import type { ServiceHealth, SystemAPI } from './contract.ts';
@@ -11,6 +12,7 @@ export type StatusSnapshot = Readonly<{
   /** Legacy summary for the system status badge only. */
   aiPlanAvailable?: boolean | null;
   uploadPlans?: UploadPlanCatalog | null;
+  messaging?: MessagingObservation | null;
 }>;
 const unknownServices: readonly ServiceHealth[] = ['processing', 'booru', 'scanner', 'workers', 'ai'].map((id) => ({ id: id as ServiceHealth['id'], state: 'unknown' as const, reason: 'not_observed' }));
 export class StatusController {
@@ -48,7 +50,7 @@ export class StatusController {
       });
       const result = await Promise.race([this.api.readHealth({ signal: controller.signal }), timeout, aborted]);
       if (generation !== this.generation || this.disposed) return;
-      this.publish({ state: result.state, checking: false, checkedAt: result.observedAt, reason: 'observed', services: result.services, aiPlanAvailable: result.aiPlanAvailable ?? null, uploadPlans: result.uploadPlans ?? null });
+      this.publish({ state: result.state, checking: false, checkedAt: result.observedAt, reason: 'observed', services: result.services, aiPlanAvailable: result.aiPlanAvailable ?? null, uploadPlans: result.uploadPlans ?? null, messaging: result.messaging ?? null });
     } catch (error) {
       if (generation !== this.generation || this.disposed) return;
       const f = safeError(error);

@@ -220,9 +220,25 @@ either grant or revocation. Revocation is not recall of past/in-flight
 transfers. Neither approval operation starts a refresh or authorizes arbitrary
 providers. Re-read after uncertainty.
 
+## Processing workspace
+
+The job detail separates flow, failures, event notifications and technical
+diagnostics. Step groups use observed state and recorded fan-out parent IDs,
+not inferred DAG dependencies or execution order. Counts include terminal
+failures and cancellations and are not a success percentage or ETA. Failure
+history loads on selection. The event view keeps at most 40 notifications in
+page memory (sequence, kind and browser receive time); SSE still invalidates
+the authoritative job snapshot, rather than providing an execution log.
+Retry and cancel require confirmation against the currently displayed snapshot;
+a changed cursor requires another confirmation. This is not a backend CAS.
+Uncertain storage prevents retry, and cancellation is not image deletion.
+
 ## System, costs and writeback
 
 The shared health overview remains; other System panels load on selection.
+Workers and Messaging have a separate panel; Messaging reuses the existing
+health probe and retains the backend/stream/consumer hierarchy, truncation and
+unknown values. Summary counts describe the returned services or instances.
 Provider usage accepts `window=1h|24h|7d|30d`. Readiness and registered model
 profiles are not live inference tests. Operational adapters project only selected
 fields; raw provider config is not rendered, but the gateway forwards upstream
