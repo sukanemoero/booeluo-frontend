@@ -1,0 +1,72 @@
+import { CollapsibleSection, PropertyList, TechnicalDetails } from '../../shared/ui/Information.tsx';
+import { TagChips } from '../../shared/ui/TagChips.tsx';
+import { Badge } from '../../shared/ui/common.tsx';
+import type { Facet, Understanding } from './evidence-model.ts';
+import type { Classification, Provenance, SnapshotContent, SnapshotTag } from './snapshot-model.ts';
+import { dimensionLabel, facetStateLabel, imageDimensions, missingDimensions, subjectDimensions } from './understanding-presentation.ts';
+const counts: Readonly<Record<string,string>> = { none: '0', one: '1', few: '2–5', many: '6 以上', unknown: '不確定' };
+const impressionNames: Readonly<Record<string,string>> = { atmosphere: '氛圍', emotion: '情緒', theme: '主題', narrative: '敘事', aesthetics: '美感' };
+const contentKinds: Readonly<Record<string,string>> = { scene: '場景', screenshot: '截圖', document: '文件', abstract: '抽象', mixed: '混合', unknown: '不確定' };
+const label = (labels: Readonly<Record<string,string>>, value: string | null) => value === null ? '未提供' : Object.hasOwn(labels,value) ? labels[value] ?? value : value;
+const shown = (v: string | number | boolean | null) => v === null ? '未提供' : String(v);
+export function ProvenanceDetails({ source }: { source: Provenance }) {
+  return <TechnicalDetails title="來源與觀察證據"><PropertyList items={[
+    ['來源', source.sourceKind], ['Source ref', source.sourceRef], ['Observation ID', source.observationId],
+  ]} /></TechnicalDetails>;
+}
+export function FacetRows({ facets, expected }: { facets: readonly Facet[]; expected: readonly string[] }) {
+  const missing = missingDimensions(facets, expected);
+  return <div className="inspector-stack">
+    <ul className="inspector-facets">{facets.map((f,i) => <li key={`${f.dimension}:${i}`}><div className="inspector-heading"><strong>{dimensionLabel(f.dimension)}</strong><Badge>{facetStateLabel[f.state]}</Badge></div>{f.tags.length > 0 && <TagChips tags={f.tags} />}</li>)}</ul>
+    {!!missing.length && <p className="muted small">未提供維度：{missing.map(dimensionLabel).join('、')}。未提供不等於未見。</p>}
+  </div>;
+}
+export function Impressions({ understanding }: { understanding: Understanding }) {
+  return <section className="inspector-stack"><p className="muted small">模型對圖片氛圍、情緒及敘事的主觀解讀；不代表人物心理狀態或機率。</p>
+    {!understanding.impressions.length && <p className="muted">未提供主觀印象。</p>}
+    {understanding.impressions.map((item,i) => <article className="inspector-impression" key={`${item.kind}:${i}`}><h3>{label(impressionNames,item.kind)}</h3><TagChips tags={item.tags} /><p>{item.description ?? '未提供敘述'}</p><CollapsibleSection title="支持線索" summary={`${item.evidenceTags.length} 個`}><TagChips tags={item.evidenceTags} /></CollapsibleSection></article>)}
+  </section>;
+}
+export function Subjects({ understanding: u }: { understanding: Understanding }) {
+  return <section className="inspector-stack"><p>主體涵蓋狀態：{u.coverage ?? '未提供'} · {u.subjects.length} 筆提議</p>
+    {u.subjects.some(s => s.box) && <svg className="inspector-subject-map" role="img" aria-label="主體位置提議，正規化座標，非原圖疊合" viewBox="0 0 1000 1000"><rect width="1000" height="1000" fill="none" stroke="currentColor" strokeWidth="6"/>{u.subjects.map(s => s.box ? <g key={s.id}><rect x={s.box[0]} y={s.box[1]} width={s.box[2]!-s.box[0]!} height={s.box[3]!-s.box[1]!} fill="none" stroke="currentColor" strokeWidth="8"/><text x={s.box[0]} y={Math.min(995,s.box[1]!+40)} fill="currentColor" fontSize="32">{s.id}</text></g> : null)}</svg>}
+    {u.subjects.map(s => <CollapsibleSection key={s.id} title={`${s.id} · ${s.kind}`} summary={s.box ? '有位置提議' : '未定位'} defaultOpen={u.subjects.length === 1}><FacetRows facets={s.facets} expected={subjectDimensions}/><TechnicalDetails title="位置座標"><p>{s.box?.join(', ') ?? '未定位'}</p></TechnicalDetails></CollapsibleSection>)}
+    {!!u.relations.length && <section><h3>可見關係</h3><ul className="inspector-rows">{u.relations.map((r,i) => <li key={i}>{r.from} → {r.kind} → {r.to}</li>)}</ul></section>}
+    <p className="muted small">主體 ID 僅在該分類 Observation 有效。位置圖為正規化座標提議，非 detector 結果、原圖疊合或已確認身分。</p>
+    <TechnicalDetails title="主體分析版本"><PropertyList items={[[ 'Taxonomy', u.subjectTaxonomy ?? '未提供' ],['Input artifact',u.subjectInputArtifactId ?? '未提供']]} /></TechnicalDetails>
+  </section>;
+}
+function ClassificationSummary({ item }: { item: Classification }) {
+  const u = item.understanding;
+  return <div className="inspector-stack"><PropertyList items={[
+    ['內容類型', u ? label(contentKinds,u.contentKind) : '未提供'], ['領域 / 媒材', `${item.domain ?? '未提供'} / ${item.medium ?? '未提供'}`], ['主體概述', item.subjects.join(' · ') || '未提供'], ['構圖', item.composition ?? '未提供'],
+    ...(u ? [['攝影人物數量估計', label(counts,u.realPersonCount)], ['虛構／風格化角色數量估計', label(counts,u.fictionalCharacterCount)]] as const : []),
+  ]} />
+    {u && <><TagChips tags={u.facets.filter(f => f.state === 'present' && ['subjects','place','color_lighting','style'].includes(f.dimension)).flatMap(f => f.tags)} empty="未提供摘要特徵"/><TagChips tags={u.impressions.flatMap(i => i.tags)} empty="未提供意境關鍵詞"/><p className="muted small">以上為該來源的模型觀察及印象摘要。</p></>}
+    <ProvenanceDetails source={item}/>
+  </div>;
+}
+export type UnderstandingView = 'overview' | 'structure' | 'mood';
+export function SnapshotUnderstanding({ content, view }: { content: SnapshotContent | null; view: UnderstandingView }) {
+  if (!content) return <p>尚未取得 Snapshot 內容；可在證據分頁查看已取得的 Observation，不會將其自動視為採用結果。</p>;
+  return <div className="inspector-stack" data-testid="snapshot-understanding">
+    {view === 'overview' && <section className="inspector-stack"><h3>採用的圖片描述</h3>{content.caption ? <><p className="inspector-caption">{content.caption.text}</p><ProvenanceDetails source={content.caption}/></> : <p className="muted">未回報採用的描述。</p>}</section>}
+    {content.classifications === null ? <p className="muted">未回報分類列表。</p> : !content.classifications.length ? <p className="muted">Snapshot 沒有分類紀錄。</p> : content.classifications.map((c,i) => <section className="inspector-classification inspector-stack" key={`${c.observationId}:${i}`}><div className="inspector-heading"><h3>{view === 'overview' ? '圖片摘要' : view === 'structure' ? '結構與主體' : '意境'}{content.classifications!.length > 1 ? ` · 來源 ${i+1}` : ''}</h3><span className="muted small">{c.sourceKind}</span></div>
+      {view === 'overview' ? <ClassificationSummary item={c}/> : c.understanding ? view === 'mood' ? <Impressions understanding={c.understanding}/> : <><h4>全圖特徵</h4><FacetRows facets={c.understanding.facets} expected={imageDimensions}/><CollapsibleSection title="個別主體與關係" summary={`${c.understanding.subjects.length} 筆`} defaultOpen><Subjects understanding={c.understanding}/></CollapsibleSection><TechnicalDetails title="分類版本"><p>{c.understanding.taxonomy ?? '未提供'}</p></TechnicalDetails></> : <p className="muted">此分類來源沒有多維度理解資料。</p>}
+      {view !== 'overview' && <ProvenanceDetails source={c}/>}
+    </section>)}
+  </div>;
+}
+function TagSection({ title, tags, note }: { title: string; tags: readonly SnapshotTag[] | null; note: string }) {
+  return <section className="inspector-stack"><div className="inspector-heading"><h3>{title}</h3><span className="muted small">{tags?.length ?? '未知'}</span></div><p className="muted small">{note}</p>
+    {tags === null ? <p>未回報。</p> : <><TagChips tags={tags.map(t => `${t.namespace ? `${t.namespace}:` : ''}${t.tag}`)} raw empty="沒有紀錄"/>{!!tags.length && <CollapsibleSection title="逐標籤狀態與來源"><ul className="inspector-rows">{tags.map((t,i) => <li key={`${t.namespace}:${t.tag}:${i}`}><CollapsibleSection title={t.tag} summary={`${t.namespace} · ${t.state} · ${t.evidence.length} 筆證據`}>{t.evidence.map((e,j) => <PropertyList key={`${e.observationId}:${j}`} items={[[ 'Observation',e.observationId ],['來源',`${e.sourceKind} / ${e.sourceRef}`],['Score kind / raw',`${shown(e.scoreKind)} / ${shown(e.rawScore)}`],['Independent / Passes',`${shown(e.independent)} / ${shown(e.passes)}`]]}/>)}</CollapsibleSection></li>)}</ul></CollapsibleSection>}</>}
+  </section>;
+}
+export function SnapshotTags({ content }: { content: SnapshotContent | null }) {
+  if (!content) return <p className="muted">尚未取得 Snapshot 標籤內容。</p>;
+  return <div className="inspector-stack"><TagSection title="Snapshot 已採用" tags={content.tags} note="融合結果，不等於 Booru 正式標籤或已寫回。"/><TagSection title="AI／其他候選標籤" tags={content.candidates} note="候選仍需依後端政策處理；不能當成正式 Tag。"/><CollapsibleSection title="已抑制標籤" summary={`${content.suppressed?.length ?? '未知'} 筆`}><TagSection title="抑制紀錄" tags={content.suppressed} note="保留政策及人工拒絕等來源紀錄。"/></CollapsibleSection></div>;
+}
+export function EntityMentions({ content }: { content: SnapshotContent | null }) {
+  const entities = content?.entities;
+  return <section className="inspector-stack"><h3>實體關聯</h3><p className="muted small">以下為 Snapshot 的實體提及與狀態；候選不代表已確認角色身分、作品或合併。</p>{entities == null ? <p>尚未取得實體資料。</p> : entities.length ? entities.map((e,i) => <CollapsibleSection key={`${e.nodeId ?? e.anonymousKey ?? e.name}:${i}`} title={e.name ?? '匿名實體'} summary={`${e.type} · ${e.namespace} · ${e.state}`}><PropertyList items={[[ 'Node ID',e.nodeId ?? '未提供' ],['Anonymous key',e.anonymousKey ?? '未提供'],['Observation IDs',e.observationIds.join(' · ') || '未提供'],['Ambiguous candidates',e.ambiguous.join(' · ') || '—']]}/></CollapsibleSection>) : <p>沒有回報實體關聯。</p>}</section>;
+}

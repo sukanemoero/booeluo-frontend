@@ -153,9 +153,57 @@ constraints and missing signals. Do not compare raw distances across spaces,
 treat coverage or a ranking score as probability, or turn a subject reference
 into a confirmed persistent identity. Calibration configuration is not exposed.
 
+### Search workspace and recall depth
+
+The standalone workspace uses the existing Adaptive `candidate_window` wire
+field. Fast uses `top_k`, Balanced uses `min(128, max(2 * top_k, 40))`
+(the backend default), and Deep uses 128 per recall branch. The configured
+result limit stays unchanged. The backend recalls a bounded candidate union,
+checks explicit constraints and recomputes distances in selected spaces.
+Depth does not change intent, select unserved roles, authorize additional
+providers or trigger a rerank. Comprehensive intent remains an explicit
+choice of available roles. Single-space, multi-space, image and hybrid keep
+their existing request contracts. The native library picker reads at most
+24 posts per page and selects only a reported Asset/revision link; actual
+vector readiness remains a backend check. No raw-image query upload is added.
+
+The default gallery presents the visible backend order and, only for Adaptive
+retrieval with a reported bounded score, its rounded 0–100 conservative
+ranking index. Other result types (including reranked results) show order only;
+raw distance, score kind, fusion, rank, missing evidence, constraints and rerank
+scores remain in the evidence inspector. There is no per-result-set min/max
+rescaling, calibrated probability, frontend re-fusion or score-based filtering.
+Scores may tie. More recall work does not guarantee larger score gaps or higher
+relevance; compare Recall@K, NDCG/MRR, latency and cost on labelled data before
+changing fusion defaults or supplying a fitted space/profile-bound calibration.
+
+Advanced conditions retain explicit state while mounted and remain summarized
+when collapsed. A new explicit query or rerank retains the last successful set
+until another successful response arrives; a stopped wait is not cancellation.
+Candidate Set links prefill an ID for explicit read without model execution.
+Search and rerank consent remain separate, and query text, approval and result
+state are not persisted by the frontend. No new routes or gateway permissions.
+
+Run `corepack yarn check` and `corepack yarn test:build-privacy` with the pinned
+checkout. Against an isolated built Offline Mode preview, run
+`corepack yarn node tests/e2e/search.mjs` for the intercepted live-search fixture
+(no real backend or provider). It covers candidate windows, local query privacy,
+consent, stored-image selection, rank/score display, narrow layouts and failure
+retention. The fixture does not establish live retrieval quality or release
+acceptance.
+
 Asset detail separates storage, observations, snapshot adoption, technical
 tags, writeback provenance, region sets, subject associations and comparison
-judgments. Reads are bounded (up to 200 observations and 20 region/comparison
+judgments. The image inspector projects the revision-bound `snapshot.content`
+caption, classifications, tag lists and entity mentions from the existing
+snapshot read; it does not select the newest raw observation as the adopted
+caption or combine local subject IDs across classifications. Missing snapshot
+content or facets remain unavailable, not absent. Snapshot adoption is distinct
+from canonical Booru tags and writeback delivery. Raw scores remain in evidence
+views; impressions have no confidence display, and comparison verdicts are not
+identity confirmation. Historical revisions never display current asset media
+as their own archived images. The native post retains its media while switching
+inspector sections; opening AI analysis is an explicit read, not inference. Reads are bounded (up to 200 observations and 20 region/comparison
 sets per request); they are not an exhaustive historical evidence inventory.
 Region coordinate diagrams and subject proposals are not identity verification;
 no unverified bounding-box transform is overlaid on an unrelated image. Current
@@ -172,9 +220,25 @@ either grant or revocation. Revocation is not recall of past/in-flight
 transfers. Neither approval operation starts a refresh or authorizes arbitrary
 providers. Re-read after uncertainty.
 
+## Processing workspace
+
+The job detail separates flow, failures, event notifications and technical
+diagnostics. Step groups use observed state and recorded fan-out parent IDs,
+not inferred DAG dependencies or execution order. Counts include terminal
+failures and cancellations and are not a success percentage or ETA. Failure
+history loads on selection. The event view keeps at most 40 notifications in
+page memory (sequence, kind and browser receive time); SSE still invalidates
+the authoritative job snapshot, rather than providing an execution log.
+Retry and cancel require confirmation against the currently displayed snapshot;
+a changed cursor requires another confirmation. This is not a backend CAS.
+Uncertain storage prevents retry, and cancellation is not image deletion.
+
 ## System, costs and writeback
 
 The shared health overview remains; other System panels load on selection.
+Workers and Messaging have a separate panel; Messaging reuses the existing
+health probe and retains the backend/stream/consumer hierarchy, truncation and
+unknown values. Summary counts describe the returned services or instances.
 Provider usage accepts `window=1h|24h|7d|30d`. Readiness and registered model
 profiles are not live inference tests. Operational adapters project only selected
 fields; raw provider config is not rendered, but the gateway forwards upstream

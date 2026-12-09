@@ -4,6 +4,7 @@ import { AppError, safeError } from '../../core/errors.ts';
 import type { RequestContext } from '../../core/contracts.ts';
 import type { HealthDetail, ServiceHealth, SystemAPI } from './contract.ts';
 import { mapUploadPlanCatalog } from './ai-catalog.ts';
+import { mapMessagingOverview } from './messaging-model.ts';
 
 const requiredRoles = ['api', 'coordinator', 'outbox', 'worker-embedding', 'worker-ingestion', 'worker-metadata'];
 const code = (value: unknown): string => typeof value === 'string' && /^[a-z0-9_:-]{1,80}$/i.test(value) ? value : 'unknown';
@@ -87,24 +88,6 @@ function readRoles(value: unknown, aiEnabled: boolean) {
   ]) };
   return { status: r.status, scanner, workers };
 }
-function readMessaging(value: unknown): readonly HealthDetail[] {
-  const r = record(value);
-  return array(r.backends).flatMap((raw) => {
-    const b = record(raw); const o = record(b.outbox); const broker = record(b.broker);
-    const name = label(b.name);
-    return [{ label: `${name} / broker`, value: code(broker.status) },
-      { label: `${name} / outbox`, value: `${integer(o.pending)} pending · ${integer(o.claimed)} claimed · ${integer(o.dead)} dead` },
-      { label: `${name} / published last hour`, value: metric(o.published_last_hour) },
-      ...array(b.routes??[]).map(record).map(route=>({label:`${name} / route revision`,value:metric(route.revision)})),
-      ...array(broker.streams ?? []).flatMap((rawStream) => {
-        const stream = record(rawStream);
-        return array(stream.consumers ?? []).map((rawConsumer) => {
-          const c = record(rawConsumer);
-          return { label: `${label(stream.name)} / ${label(c.name)}`, value: `${integer(c.num_pending)} pending · ${integer(c.num_ack_pending)} unacked · ${integer(c.num_redelivered)} redelivered` };
-        });
-      })];
-  });
-}
 export function createLiveSystemAPI(http: HttpClient, timeoutMs = 3000): SystemAPI {
   return { async readHealth(context) {
     // All probes have one shorter deadline and execute concurrently. The
@@ -118,7 +101,7 @@ export function createLiveSystemAPI(http: HttpClient, timeoutMs = 3000): SystemA
       probe('/v1/system/health'),
       probe('/v1/system/ai').then(readAI),
       probe('/v1/frontend/diagnostics').then((v) => { const r = record(v); const endpoint = string(r.backend_endpoint); return /^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/.test(endpoint) ? endpoint : '—'; }),
-      probe('/v1/system/messaging').then(readMessaging),
+      probe('/v1/system/messaging').then(mapMessagingOverview),
     ]);
     if (live.status === 'rejected' && ready.status === 'rejected' && booru.status === 'rejected' && health.status === 'rejected' && ai.status === 'rejected') throw live.reason;
     const aiResult = ai.status === 'fulfilled' ? ai.value : null;
@@ -131,10 +114,10 @@ export function createLiveSystemAPI(http: HttpClient, timeoutMs = 3000): SystemA
       { id: 'processing', state: isReady ? 'online' : 'degraded', reason: isReady ? 'readiness_observed' : reason('readiness', ready), details: details('/health/live · /health/ready', [{ label: 'Gateway upstream', value: diag.status === 'fulfilled' ? diag.value : '未取得（需要本機管理監控憑證）' }]) },
       { id: 'booru', state: booru.status === 'fulfilled' ? 'online' : 'unknown', reason: booru.status === 'fulfilled' ? 'read_observed' : reason('booru', booru), details: details('/v1/booru/posts', booru.status === 'fulfilled' ? [{ label: 'Instance', value: booru.value }, { label: 'Booru endpoint', value: 'Not exposed by the backend contract' }] : []) },
       roles?.scanner ?? { id: 'scanner', state: 'unknown', reason: reason('health', health), details: details('/v1/system/health') },
-      roles ? { ...roles.workers, details: [...(roles.workers.details ?? []), ...(messaging.status === 'fulfilled' ? messaging.value : [{ label: 'Messaging', value: 'Not confirmed: ' + failure(messaging.reason) }])] } : { id: 'workers', state: 'unknown', reason: reason('health', health), details: details('/v1/system/health', messaging.status === 'fulfilled' ? messaging.value : []) },
+      roles?.workers ?? { id: 'workers', state: 'unknown', reason: reason('health', health), details: details('/v1/system/health') },
       aiResult?.service ?? { id: 'ai', state: 'unknown', reason: reason('ai_status', ai), details: details('/v1/system/ai') },
     ];
     const state = services.every((s) => s.state === 'online' || s.state === 'disabled') && roles?.status === 'ok' ? 'online' : 'degraded';
-    return { state, services, observedAt: new Date().toISOString(), aiPlanAvailable: aiResult?.aiPlanAvailable ?? null, uploadPlans: aiResult?.uploadPlans ?? null };
+    return { state, services, observedAt: new Date().toISOString(), aiPlanAvailable: aiResult?.aiPlanAvailable ?? null, uploadPlans: aiResult?.uploadPlans ?? null, messaging: messaging.status==='fulfilled'?{data:messaging.value,error:null}:{data:null,error:failure(messaging.reason)} };
   } };
 }

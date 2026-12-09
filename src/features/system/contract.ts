@@ -1,4 +1,5 @@
 import type { UploadPlanCatalog } from '../../core/upload-plans.ts';
+import type { MessagingObservation } from './messaging-model.ts';
 import type { ConnectionState, RequestContext } from '../../core/contracts.ts';
 export type HealthDetail = Readonly<{ label: string; value: string }>;
 export type ServiceHealth = Readonly<{
@@ -14,6 +15,7 @@ export type SystemHealth = Readonly<{
   /** Legacy summary for the system status badge only. */
   aiPlanAvailable?: boolean | null;
   uploadPlans?: UploadPlanCatalog | null;
+  messaging?: MessagingObservation | null;
 }>;
 export interface SystemAPI {
   readHealth(context?: RequestContext): Promise<SystemHealth>;

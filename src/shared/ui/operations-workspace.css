@@ -1,0 +1,38 @@
+/* Operations pages use the shared information foundation, not nested cards. */
+.operations-workspace { display: grid; gap: var(--information-gap, 12px); min-width: 0; }
+.operations-workspace > *, .operations-workspace .operations-list > li,
+.operations-workspace .operations-step-tree > li { min-width: 0; max-width: 100%; }
+.operations-workspace [hidden] { display: none !important; }
+.operations-workspace .page-header, .operations-workspace .back-link { margin-bottom: 0; }
+.operations-workspace .operations-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; min-width: 0; }
+.operations-toolbar > *, .operations-workspace label { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.operations-toolbar label:not(.checkbox-label) { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.operations-toolbar h2 { margin: 0; }
+.operations-tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 0; border-bottom: 1px solid var(--border); }
+.operations-tabs button { min-height: 40px; max-width: 100%; color: var(--muted); background: transparent; border: 1px solid transparent; border-radius: 4px; padding: 8px 12px; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.operations-tabs button[aria-pressed="true"] { color: var(--text); background: var(--soft); border-color: var(--border); font-weight: 600; }
+.operations-tabs button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.operations-summary > .information-summary { margin-block: 10px; }
+.operations-list, .operations-step-tree { list-style: none; padding: 0; margin: 0; }
+.operations-list > li { padding: var(--information-gap, 12px) 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.operations-list > li:last-child { border-bottom: 0; }
+.job-list-row { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 12px; align-items: start; }
+.job-list-row > * { min-width: 0; }
+.job-list-row p, .operations-failure-row p, .operations-issue p, .operations-step-details p { margin: 5px 0; }
+.operations-step-tree .information-disclosure-body { padding-inline-start: 10px; padding-inline-end: 0; }
+.operations-step-tree .operations-step-tree { border-inline-start: 1px solid var(--border); margin-inline-start: 2px; }
+.operations-step-details { overflow-wrap: anywhere; }
+.operations-issue, .operations-confirm { border-inline-start: 2px solid var(--border); margin: 10px 0; padding: 10px; }
+.operations-confirm { background: var(--soft); }
+.operations-failure-row { width: 100%; min-width: 0; }
+.operations-workspace .information-properties > div { overflow-wrap: anywhere; }
+.operations-workspace :is(p, a, strong, small, summary, dd) { overflow-wrap: anywhere; }
+@media(max-width: 600px) {
+  .operations-tabs button { flex: 1 1 auto; min-height: 44px; padding: 8px; }
+  .job-list-row { grid-template-columns: minmax(0,1fr); gap: 6px; }
+  .operations-toolbar { align-items: flex-start; }
+  .operations-step-tree .information-disclosure-body { padding-inline-start: 3px; }
+  .operations-step-tree .operations-step-tree { margin-inline-start: 0; }
+}
+/* Keep large fan-out trees bounded on very narrow content columns. */
+.operations-step-tree .operations-step-tree .operations-step-tree .information-disclosure-body { padding-inline-start: 0; }

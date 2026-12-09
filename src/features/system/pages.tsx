@@ -1,7 +1,10 @@
-import { useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { t } from '../../shared/text.ts';
 import { Badge, Notice, PageHeader } from '../../shared/ui/common.tsx';
+import { DisclosureGroup, PropertyList, SummaryStrip } from '../../shared/ui/Information.tsx';
 import { Icon } from '../../shared/ui/Icon.tsx';
+import { needsAttention, serviceCounts } from './presentation.ts';
+import { brokerNeedsAttention } from './messaging-model.ts';
 import type { ServiceHealth } from './contract.ts';
 import type { StatusController, StatusSnapshot } from './status.ts';
 const labels = { offline: '離線', online: '正常', degraded: '部分功能受限', unknown: '尚未確認', disabled: '已停用' };
@@ -29,21 +32,20 @@ export function ServerStatus({ status, compact = false }: { status: StatusContro
   </span>;
 }
 const serviceLabels: Record<ServiceHealth['id'], string> = { processing: 'Processing API', booru: 'Moebooru', scanner: 'Security Scanner', workers: 'Workers / Queue', ai: 'AI Providers' };
-function ServiceCard({ service }: { service: ServiceHealth }) {
-  return <details className="panel service-card service-detail">
-    <summary>
-      <span className="service-title"><Icon name={service.id === 'scanner' ? 'shield' : 'server'} /><span className="service-name">{serviceLabels[service.id]}</span><Icon name="chevron" /></span>
-      <Badge tone={tones[service.state]}>{labels[service.state]}</Badge>
-      <span className="service-summary">{explanation(service.reason)}</span>
-    </summary>
-    <dl className="diagnostic-fields">
-      {(service.details ?? []).map((d, i) => <div key={i}><dt>{d.label}</dt><dd>{d.value}</dd></div>)}
-      <div><dt>診斷代碼</dt><dd><code>{service.reason}</code></dd></div>
-    </dl>
-  </details>;
+function ServiceList({ services }: { services: readonly ServiceHealth[] }) {
+  return <DisclosureGroup label="服務詳細狀態" items={services.map(service => ({
+    id: service.id,
+    title: <><Icon name={service.id === 'scanner' ? 'shield' : 'server'} /><span>{serviceLabels[service.id]}</span><Badge tone={tones[service.state]}>{labels[service.state]}</Badge></>,
+    summary: explanation(service.reason),
+    defaultOpen: needsAttention(service.state),
+    children: <PropertyList items={[...(service.details ?? []).map(d => [d.label, d.value] as const), ['診斷代碼', <code>{service.reason}</code>]]} />,
+  }))} />;
 }
 export function SystemPage({ status }: { status: StatusController }) {
   const snapshot = useSyncExternalStore(status.subscribe, status.getSnapshot);
+  const [onlyIssues,setOnlyIssues]=useState(false);
+  const counts=serviceCounts(snapshot.services);
+  const visible=onlyIssues?snapshot.services.filter(s=>needsAttention(s.state)):snapshot.services;
   const get = (id: ServiceHealth['id']) => snapshot.services.find((s) => s.id === id)?.state ?? 'unknown';
   return <>
     <PageHeader eyebrow="SYSTEM / OVERVIEW" title={t.system} description="查看功能可用性及各服務的詳細診斷。" action={<button className="button" disabled={snapshot.checking} onClick={() => { void status.check(); }}><Icon name="refresh" />{snapshot.checking ? t.checking : t.refresh}</button>} />
@@ -52,15 +54,23 @@ export function SystemPage({ status }: { status: StatusController }) {
       <div><p className="eyebrow">BACKEND CONNECTION</p><h2>{stateLabel(snapshot)}</h2><p>{snapshot.state === 'degraded' ? 'API 已回應，但有服務異常或尚未確認。' : explanation(snapshot.reason)}</p>{snapshot.reason === 'adapter_not_installed' && <code>BACKEND_ADAPTER_NOT_INSTALLED</code>}<small>{t.lastCheck}：{snapshot.checkedAt ? new Date(snapshot.checkedAt).toLocaleString('zh-TW') : t.notYet}</small></div>
       <Badge tone={tones[snapshot.state]}>{snapshot.checking ? t.checking : snapshot.reason === 'adapter_not_installed' ? '離線模式' : snapshot.reason === 'observed' ? '已取得快照' : '尚未確認'}</Badge>
     </section>
-    <section className="panel function-status" aria-label="功能可用性">
-      <div><strong>圖庫讀取</strong><Badge tone={tones[get('booru')]}>{labels[get('booru')]}</Badge></div>
-      <div><strong>安全入庫</strong><Badge tone={get('scanner') === 'degraded' ? 'warning' : 'neutral'}>{get('scanner') === 'degraded' ? '安全閘門受限' : '依後端逐檔驗證'}</Badge></div>
-      <div><strong>AI 分析</strong><Badge tone={snapshot.aiPlanAvailable ? 'good' : 'neutral'}>{snapshot.aiPlanAvailable ? '分析方案可選' : get('ai') === 'disabled' ? '已停用' : '尚未確認可用方案'}</Badge></div>
+    <section className="panel panel-body">
+      <h2>功能可用性</h2>
+      <SummaryStrip label="功能可用性" items={[
+        { id: 'library', label: '圖庫讀取', value: <Badge tone={tones[get('booru')]}>{labels[get('booru')]}</Badge> },
+        { id: 'scanner', label: '安全入庫', value: <Badge tone={get('scanner') === 'degraded' ? 'warning' : 'neutral'}>{get('scanner') === 'degraded' ? '安全閘門受限' : '依後端逐檔驗證'}</Badge> },
+        { id: 'ai', label: 'AI 分析', value: <Badge tone={snapshot.aiPlanAvailable ? 'good' : 'neutral'}>{snapshot.aiPlanAvailable ? '分析方案可選' : get('ai') === 'disabled' ? '已停用' : '尚未確認可用方案'}</Badge> },
+        { id: 'frontend', label: 'Frontend', value: <Badge tone="good">{t.frontendReady}</Badge>, detail: <>{t.operational} · Browser UI / React + TypeScript</> },
+      ]} />
+      <SummaryStrip label="服務摘要" items={[
+        {id:'online',label:'正常',value:counts.online},{id:'degraded',label:'部分受限',value:counts.degraded},{id:'offline',label:'離線',value:counts.offline},{id:'unknown',label:'尚未確認',value:counts.unknown},{id:'disabled',label:'已停用',value:counts.disabled},
+      ]}/>
+      <div className="operations-toolbar"><h2>服務詳細狀態</h2><label className="checkbox-label"><input type="checkbox" checked={onlyIssues} onChange={e=>setOnlyIssues(e.target.checked)}/>只看異常／尚未確認</label></div>
+      {visible.length?<ServiceList services={visible}/>:<p>本次服務摘要中沒有符合篩選條件的項目。</p>}
+      {snapshot.messaging?.error&&<p className="small">Messaging 尚未確認：{snapshot.messaging.error}。請查看 Workers / Messaging。</p>}
+      {snapshot.messaging?.data?.backends.some(brokerNeedsAttention)&&<p className="small">Messaging 有需要注意或尚未確認的項目，請查看 Workers / Messaging。</p>}
+      <p className="muted small">上述數量是服務摘要項目數，不是 Worker 或實體伺服器總數。</p>
     </section>
-    <div className="status-grid">
-      <section className="panel service-card"><div className="service-title"><Icon name="grid" /><h2>Frontend</h2></div><Badge tone="good">{t.frontendReady}</Badge><p>{t.operational}</p><small>Browser UI / React + TypeScript</small></section>
-      {snapshot.services.map((service) => <ServiceCard key={service.id} service={service} />)}
-    </div>
     <Notice>服務狀態取自後端回應與心跳。未提供的端點或指標不會猜測；AI 就緒不等於實際推論已通過。</Notice>
   </>;
 }

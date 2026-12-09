@@ -4,8 +4,10 @@ import type { HttpClient, WritableJsonClient } from '../../infrastructure/http/c
 import { array, integer, invalidResponse, record, string, uuid } from '../../infrastructure/http/client.ts';
 import { mapUnderstanding, mapAsset, mapRegions, mapComparisons, text, words } from './evidence-model.ts';
 import type { Understanding, AssetSummary, RegionSet, Comparison } from './evidence-model.ts';
+import { mapSnapshot } from './snapshot-model.ts';
+import type { Snapshot } from './snapshot-model.ts';
+export type { Snapshot } from './snapshot-model.ts';
 export type Evidence = Readonly<{ id: string; kind: string; source: string; sourceRef: string; text: string; lifecycle: string; score: number | null; scoreKind: string; understanding: Understanding|null; classification:Readonly<{domain:string|null;medium:string|null;subjects:readonly string[];composition:string|null}>|null }>;
-export type Snapshot=Readonly<{id:string;version:number;policy:string;observationIds:readonly string[]}>;
 export type ReadPart<T>=Readonly<{value:T;error:null}>|Readonly<{value:null;error:string}>;
 export type LiveEvidence = Readonly<{ assetId: string | null; revision: number | null; observations: readonly Evidence[]; snapshot: Snapshot|null; asset:AssetSummary|null; errors:readonly string[]; regions:ReadPart<readonly RegionSet[]>; comparisons:ReadPart<{items:readonly Comparison[];hidden:number}>; approval:ReadPart<boolean> }>;
 export const refreshPlans=['p2-semantic-v3-refresh','p2-semantic-v4-refresh','p2-semantic-v5-refresh'] as const;
@@ -41,7 +43,7 @@ export function createLiveAnalysisRead(http: HttpClient & Partial<Pick<WritableJ
     const base=`/v1/assets/${id}`;
     const [observations,snapshot,regions,comparisons,approval]=await Promise.all([
       part(http.get(`${base}/observations`,{revision,limit:200},ctx).then(v=>mapEvidence(v,id,revision))),
-      part((async()=>{try{const s=record(await http.get(`${base}/snapshot`,{revision},ctx));if(uuid(s.asset_id)!==id||integer(s.revision)!==revision)return invalidResponse();return {id:uuid(s.id),version:integer(s.version),policy:string(s.policy_version),observationIds:array(s.observation_ids??[]).map(uuid)};}catch(e){if(e instanceof AppError&&e.code==='not_found')return null;throw e;}})()),
+      part((async()=>{try{return mapSnapshot(await http.get(`${base}/snapshot`,{revision},ctx),id,revision);}catch(e){if(e instanceof AppError&&e.code==='not_found')return null;throw e;}})()),
       part(http.get(`${base}/regions`,{revision,limit:20},ctx).then(v=>mapRegions(v,id,revision))),
       part(http.get(`${base}/comparisons`,{limit:20},ctx).then(v=>mapComparisons(v,id,revision))),
       part(approvalRead(id,ctx)),

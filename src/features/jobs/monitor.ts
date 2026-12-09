@@ -1,18 +1,20 @@
 import { AppError, safeError } from '../../core/errors.ts';
 import type { Job, JobEvents, JobsAPI, JobStreamStatus } from './contract.ts';
 import { terminalJob } from './runtime.ts';
-export type MonitorSnapshot = Readonly<{ job: Job | null; error: AppError | null; checking: boolean; stream: JobStreamStatus }>;
-export const initialMonitor: MonitorSnapshot = Object.freeze({ job: null, error: null, checking: true, stream: 'connecting' });
+import { appendJobEvent, type ObservedJobEvent } from './presentation.ts';
+export type MonitorSnapshot = Readonly<{ job: Job | null; error: AppError | null; checking: boolean; stream: JobStreamStatus; recentEvents: readonly ObservedJobEvent[] }>;
+export const initialMonitor: MonitorSnapshot = Object.freeze({ job: null, error: null, checking: true, stream: 'connecting', recentEvents: [] });
 /** Snapshot-first, bounded, coalesced read-through monitor. SSE is invalidation,
  * not authority for job state or provider progress. No overlapping reads. */
 export function observeJob(api: Pick<JobsAPI, 'getJob'>, events: JobEvents, id: string, notify: (snapshot: MonitorSnapshot) => void) {
   let snapshot = initialMonitor;
+  let recentEvents: readonly ObservedJobEvent[] = [];
   let disposed = false, reading = false, dirty = false, streamStarted = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let controller: AbortController | null = null;
   let unsubscribe: (() => void) | undefined;
   function publish(patch: Partial<MonitorSnapshot>) {
-    if (!disposed) { snapshot = Object.freeze({ ...snapshot, ...patch }); notify(snapshot); }
+    if (!disposed) { snapshot = Object.freeze({ ...snapshot, ...patch, recentEvents }); notify(snapshot); }
   }
   function schedule(delay = 300) {
     if (disposed) return;
@@ -23,7 +25,11 @@ export function observeJob(api: Pick<JobsAPI, 'getJob'>, events: JobEvents, id: 
   function connect(cursor: string) {
     streamStarted = true;
     try {
-      unsubscribe = events.subscribe({ jobId: id, afterCursor: cursor }, () => schedule(), (status) => {
+      unsubscribe = events.subscribe({ jobId: id, afterCursor: cursor }, (event) => {
+        if (disposed || event.jobId !== id) return;
+        recentEvents = appendJobEvent(recentEvents, id, event, new Date().toISOString());
+        schedule();
+      }, (status) => {
         if (disposed) return;
         const previous = snapshot.stream;
         publish({ stream: status });

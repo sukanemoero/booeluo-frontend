@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react
 import { useLocation, useNavigate } from '../shared/navigation.tsx';
 import { DisabledPage, Loading, NotFound } from '../shared/ui/common.tsx';
 import { ErrorBoundary } from '../shared/ui/ErrorBoundary.tsx';
+import { InformationDensityProvider } from '../shared/ui/Information.tsx';
 import { browserStorage, readTheme, resetTheme, writeTheme, type Theme } from '../infrastructure/preferences/theme.ts';
 import { UploadPanel } from '../features/upload/ui.ts';
 import { Shell } from './Shell.tsx';
@@ -52,18 +53,18 @@ export function App({ scope }: { scope: AppScope }) {
     switch (route.page) {
       case 'home': return <Loading />;
       case 'posts':
-      case 'favorites': return <PostsPage key={location} api={scope.library} limit={config.modules.library.pageSize} tags={route.tags} favorites={route.page === 'favorites'} canUpload={config.modules.upload.enabled} />;
+      case 'favorites': return <PostsPage key={location} api={scope.library} limit={config.modules.library.pageSize} tags={route.tags} favorites={route.page === 'favorites'} canUpload={config.modules.upload.enabled} initialSize={config.modules.library.thumbnailSize} />;
       case 'post': {
         const ref = { instanceId: route.instanceId, postId: route.postId };
         return <PostDetailPage key={location} api={scope.library} refId={ref} analysis={scope.liveAnalysis ? <LiveAnalysisPanel api={scope.liveAnalysis} post={ref} /> : scope.analysis ? <AnalysisPanel api={scope.analysis} post={ref} /> : null} />;
       }
       case 'tags': return <TagsPage api={scope.library} limit={config.modules.library.pageSize} />;
       case 'pools': return <PoolsPage api={scope.library} limit={config.modules.library.pageSize} />;
-      case 'pool': return <PoolDetailPage key={route.id} id={route.id} api={scope.library}/>;
+      case 'pool': return <PoolDetailPage key={route.id} id={route.id} api={scope.library} initialSize={config.modules.library.thumbnailSize}/>;
       case 'asset': return scope.liveAnalysis ? <AssetDetailPage key={location} api={scope.liveAnalysis} id={route.id} revision={route.revision}/> : <DisabledPage/>;
       case 'history': return <HistoryPage api={scope.library} limit={config.modules.library.pageSize} />;
       case 'upload': return config.modules.upload.enabled ? <UploadPage queue={scope.queue} api={scope.upload} config={config.modules.upload} analysisEnabled={config.modules.analysis.enabled} planCatalog={health.uploadPlans ?? null} /> : <DisabledPage />;
-      case 'search': return scope.liveSearch ? <LiveSearchPage key={location} api={scope.liveSearch} limit={config.modules.search.pageSize} location={location} /> : scope.search ? <SearchPage api={scope.search} /> : <DisabledPage />;
+      case 'search': return scope.liveSearch ? <LiveSearchPage key={location} api={scope.liveSearch} library={scope.library} limit={config.modules.search.pageSize} location={location} /> : scope.search ? <SearchPage api={scope.search} /> : <DisabledPage />;
       case 'jobs': return config.modules.jobs.enabled ? <JobsPage api={scope.jobs} limit={config.modules.jobs.pageSize} /> : <DisabledPage />;
       case 'job': return config.modules.jobs.enabled ? <JobDetailPage key={route.jobId} api={scope.jobs} events={scope.events} id={route.jobId} /> : <DisabledPage />;
       case 'system': return <SystemPage status={scope.status} operations={scope.operations} />;
@@ -71,5 +72,5 @@ export function App({ scope }: { scope: AppScope }) {
       case 'not-found': return <NotFound />;
     }
   }
-  return <Shell config={config} status={scope.status} location={location} uploadPanel={config.modules.upload.enabled ? <UploadPanel queue={scope.queue} /> : null}><ErrorBoundary key={route.page}><Suspense fallback={<Loading />}>{page()}</Suspense></ErrorBoundary></Shell>;
+  return <InformationDensityProvider><Shell config={config} status={scope.status} location={location} uploadPanel={config.modules.upload.enabled ? <UploadPanel queue={scope.queue} /> : null}><ErrorBoundary key={route.page}><Suspense fallback={<Loading />}>{page()}</Suspense></ErrorBoundary></Shell></InformationDensityProvider>;
 }

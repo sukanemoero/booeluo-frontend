@@ -80,6 +80,28 @@ Navigation is injected; theme is the only persisted browser preference. React
 effects clean up subscriptions/timers. No new UI/state/animation dependency,
 workflow engine or second job runner is introduced by API completion.
 
+## Information presentation
+
+Shared UI in `src/shared/ui/Information.tsx` provides flat disclosure rows,
+grouped expand/collapse controls, nested semantic lists, property lists and
+summary strips. Keep the main task, observed status, safety, cost uncertainty
+and blocking reasons visible; expose already-authorized technical diagnostics
+on demand. An explicit disclosure choice survives changes to live defaults
+while the item remains mounted. Disclosure is not an API or authorization gate.
+
+Information density is app-scoped and in memory only: Comfortable is the
+default, Compact reduces spacing, Technical opens opted-in diagnostic rows
+unless the person has explicitly changed them. Reload restores Comfortable;
+theme remains the only persisted preference. The existing responsive shell and
+language remain unchanged. `src/information.css` constrains intrinsic widths and
+keeps long technical strings and form controls within the content area.
+
+This foundation is used in job step diagnostics, service health, worker roles,
+operational properties and provider usage summaries. It does not change API
+calls, score semantics, search approval, job actions or gateway privileges.
+The remaining search, library/analysis and operations workflow redesigns are
+separate work; do not infer Graph/Atlas or other deferred features are enabled.
+
 ## Scope and limitations
 
 Default Offline Mode and explicit local Live Mode remain supported. The local
