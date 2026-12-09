@@ -5,6 +5,7 @@ import { ErrorBoundary } from '../shared/ui/ErrorBoundary.tsx';
 import { InformationDensityProvider } from '../shared/ui/Information.tsx';
 import { browserStorage, readTheme, resetTheme, writeTheme, type Theme } from '../infrastructure/preferences/theme.ts';
 import { UploadPanel } from '../features/upload/ui.ts';
+import type { ContentRatingDisplay } from '../features/library/index.ts';
 import { Shell } from './Shell.tsx';
 import { SettingsPage } from './SettingsPage.tsx';
 import type { AppScope } from './composition.ts';
@@ -31,6 +32,9 @@ export function App({ scope }: { scope: AppScope }) {
   const { config } = scope;
   const health = useSyncExternalStore(scope.status.subscribe, scope.status.getSnapshot);
   const [theme, setTheme] = useState<Theme>(() => readTheme(config.app.theme, browserStorage()));
+  // In-memory display preference; theme remains the only persisted preference.
+  const [ratingDisplay, setRatingDisplay] = useState<ContentRatingDisplay>('show');
+  const ratingDisplayProps = { ratingDisplay, onRatingDisplayChange: setRatingDisplay };
   useEffect(() => {
     void scope.status.check();
     if (config.dataSource.mode !== 'live') return;
@@ -53,14 +57,14 @@ export function App({ scope }: { scope: AppScope }) {
     switch (route.page) {
       case 'home': return <Loading />;
       case 'posts':
-      case 'favorites': return <PostsPage key={location} api={scope.library} limit={config.modules.library.pageSize} tags={route.tags} favorites={route.page === 'favorites'} canUpload={config.modules.upload.enabled} initialSize={config.modules.library.thumbnailSize} />;
+      case 'favorites': return <PostsPage key={location} api={scope.library} limit={config.modules.library.pageSize} tags={route.tags} favorites={route.page === 'favorites'} canUpload={config.modules.upload.enabled} initialSize={config.modules.library.thumbnailSize} {...ratingDisplayProps} />;
       case 'post': {
         const ref = { instanceId: route.instanceId, postId: route.postId };
-        return <PostDetailPage key={location} api={scope.library} refId={ref} analysis={scope.liveAnalysis ? <LiveAnalysisPanel api={scope.liveAnalysis} post={ref} /> : scope.analysis ? <AnalysisPanel api={scope.analysis} post={ref} /> : null} />;
+        return <PostDetailPage key={location} api={scope.library} refId={ref} {...ratingDisplayProps} analysis={scope.liveAnalysis ? <LiveAnalysisPanel api={scope.liveAnalysis} post={ref} /> : scope.analysis ? <AnalysisPanel api={scope.analysis} post={ref} /> : null} />;
       }
       case 'tags': return <TagsPage api={scope.library} limit={config.modules.library.pageSize} />;
       case 'pools': return <PoolsPage api={scope.library} limit={config.modules.library.pageSize} />;
-      case 'pool': return <PoolDetailPage key={route.id} id={route.id} api={scope.library} initialSize={config.modules.library.thumbnailSize}/>;
+      case 'pool': return <PoolDetailPage key={route.id} id={route.id} api={scope.library} initialSize={config.modules.library.thumbnailSize} {...ratingDisplayProps}/>;
       case 'asset': return scope.liveAnalysis ? <AssetDetailPage key={location} api={scope.liveAnalysis} id={route.id} revision={route.revision}/> : <DisabledPage/>;
       case 'history': return <HistoryPage api={scope.library} limit={config.modules.library.pageSize} />;
       case 'upload': return config.modules.upload.enabled ? <UploadPage queue={scope.queue} api={scope.upload} config={config.modules.upload} analysisEnabled={config.modules.analysis.enabled} planCatalog={health.uploadPlans ?? null} /> : <DisabledPage />;

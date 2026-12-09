@@ -2,7 +2,8 @@ import type { AssetRef, Page, PostRef } from '../../core/contracts.ts';
 import { AppError } from '../../core/errors.ts';
 import { array, bool, integer, invalidResponse, record, string, unsupported, uuid } from '../../infrastructure/http/client.ts';
 import type { HttpClient, WritableJsonClient } from '../../infrastructure/http/client.ts';
-import type { EditOperation, LibraryAPI, MetadataEdit, Post, PostSort, Pool, Tag } from './contract.ts';
+import type { ContentRatingSummary, EditOperation, LibraryAPI, MetadataEdit, Post, PostSort, Pool, Tag } from './contract.ts';
+import { readContentRating } from './content-rating.ts';
 
 function optionalText(value: unknown): string | null { return value == null ? null : string(value); }
 function positive(value: unknown): number { const n = integer(value); if (n < 1) return invalidResponse(); return n; }
@@ -49,16 +50,18 @@ export function mapBooruPost(value: unknown): Post {
   const ref: PostRef = { instanceId: string(p.instance_id), postId: String(positive(p.id)) };
   const rating = p.rating === 's' ? 'safe' : p.rating === 'q' ? 'questionable' : p.rating === 'e' ? 'explicit' : 'unknown';
   let asset: AssetRef | null = null;
+  let nsfw: ContentRatingSummary | null = null;
   if (p.processing != null) {
     const link = record(p.processing);
     asset = { assetId: uuid(link.asset_id), contentRevision: String(positive(link.revision)), generation: null };
+    if (!p.media_restricted && p.status !== 'deleted') nsfw = readContentRating(link.metadata);
   }
   const media = record(p.media ?? {});
   const mediaPath = (variant: 'preview' | 'sample' | 'original'): string | null => {
     const expected = '/v1/booru/posts/' + ref.postId + '/media/' + variant;
     return !p.media_restricted && media[variant] === expected ? expected : null;
   };
-  return { ref, asset, tags: array(p.tags).map(string), rating,
+  return { ref, asset, tags: array(p.tags).map(string), rating, nsfw,
     source: optionalText(p.source), width: integer(p.width), height: integer(p.height),
     format: optionalText(p.file_ext), createdAt: optionalText(p.created_at), thumbnail: null,
     change: p.change == null ? null : integer(p.change), status: optionalText(p.status), score: p.score == null ? null : integer(p.score),

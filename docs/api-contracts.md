@@ -82,6 +82,24 @@ writes check the observed `expected_change`, send tag deltas (`add_tags`,
 by backend capability. The server owns concurrency and authorization. The
 History view is upload receipt history, not complete native edit history.
 
+The optional `processing.metadata.nsfw` on Booru post reads is a derived AI
+summary, independent of native `rating`. The frontend recognizes schema 1
+with four grades (General, Sensitive, Questionable, Explicit) and validates
+analysis/detail states together. General with `not_started` or `failed` is a
+fallback, not a completed classification. Missing, invalid, or unsupported
+metadata stays unavailable and does not fail a native read. The same adapter
+handles list, detail and any pool post projection carrying this metadata.
+
+The in-memory library display preference defaults to showing all authorized
+media. The two explicit concealment choices cover completed Questionable /
+Explicit results, or those results plus absent/incomplete ratings. They keep
+post cards, order, counts and pagination unchanged and do not mount concealed
+preview/original media. The preference applies to the gallery, pool and post
+overview, not search, asset detail, analysis crops or an access-control rule.
+It resets on page reload; theme remains the only persisted preference. No
+additional endpoint, gateway permission, provider call or metadata mutation
+is introduced. See [Content rating integration](content-rating.md).
+
 Upload admission intersects `/v1/system/ai` with the reviewed safe plan allowlist:
 
 | Plan | Purpose |
