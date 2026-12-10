@@ -1,12 +1,6 @@
 import type { AssetRef, MediaRef, MutationOutcome, Page, PageRequest, PostRef, RequestContext } from '../../core/contracts.ts';
-export type ContentRating = 'general' | 'sensitive' | 'questionable' | 'explicit';
-/** AI evidence only; General is a fallback until analysisState is succeeded. */
-export type ContentRatingSummary = Readonly<{
-  rating: ContentRating;
-  analysisState: 'not_started' | 'succeeded' | 'failed';
-  detailState: 'not_started' | 'skipped' | 'succeeded' | 'failed';
-  schemaVersion: 1;
-}>;
+import type { ContentRatingSummary } from '../../core/content-rating.ts';
+export type { ContentRating, ContentRatingSummary } from '../../core/content-rating.ts';
 /** In-memory library preview preference, never an authorization decision. */
 export type ContentRatingDisplay = 'show' | 'conceal_high' | 'conceal_unrated';
 export type ContentRatingDisplayProps = Readonly<{

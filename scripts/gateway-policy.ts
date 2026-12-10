@@ -1,5 +1,6 @@
 import type { IncomingMessage } from 'node:http';
 import { isUploadPlan, usesAI } from '../src/core/upload-plans.ts';
+import { isRefreshPlan } from '../src/core/analysis-refresh.ts';
 export type GatewayRoute = Readonly<{
   access: 'public' | 'client' | 'admin';
   response: 'json' | 'media' | 'events';
@@ -70,7 +71,7 @@ export function bodyPolicy(route: GatewayRoute, headers: IncomingMessage['header
   }
   if (route.operation === 'refresh') {
     const params = new URLSearchParams(query); const plan=params.get('plan');
-    if ([...params.keys()].some(k=>k!=='plan') || params.getAll('plan').length!==1 || !['p2-semantic-v3-refresh','p2-semantic-v4-refresh','p2-semantic-v5-refresh'].includes(plan??'')) return reject(400,'invalid_refresh_plan');
+    if ([...params.keys()].some(k=>k!=='plan') || params.getAll('plan').length!==1 || !isRefreshPlan(plan)) return reject(400,'invalid_refresh_plan');
     const key=headers['idempotency-key'];
     if (typeof key!=='string'||! /^[A-Za-z0-9._-]{1,128}$/.test(key)) return reject(400,'invalid_idempotency_key');
     if (rawLength !== undefined && rawLength !== '0') return reject(400,'unexpected_body');

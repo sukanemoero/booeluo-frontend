@@ -88,6 +88,12 @@ try {
   await page.locator('.image-inspector .inspector-heading').getByText('AI：General',{exact:true}).waitFor();
   await media.locator('img').waitFor();
   assert.equal(await selector.inputValue(),'conceal_high');
+  posts[0]=post(1,{...rating('questionable','succeeded','succeeded'),categories:['sexual_suggestiveness']});
+  await page.locator('.page-header').getByRole('button',{name:'重新讀取',exact:true}).click();
+  await media.getByTestId('concealed-media').waitFor();
+  await page.getByRole('button',{name:'標籤',exact:true}).click();
+  await page.getByTestId('content-rating-details').getByText('sexual_suggestiveness',{exact:true}).waitFor();
+  assert.equal(await page.getByTestId('content-rating-details').getByText('landscape',{exact:true}).count(),0);
   posts[0]=post(1,explicit);
   await page.locator('.page-header').getByRole('button',{name:'重新讀取',exact:true}).click();
   await media.getByTestId('concealed-media').waitFor();

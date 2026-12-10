@@ -14,7 +14,7 @@ const labels: Record<string, string> = { local_queued: '等待上傳', paused: '
 const label = (value: string) => labels[value] ?? value;
 const terminal = (item: QueueItem) => !!item.jobState && ['succeeded','failed','canceled','superseded'].includes(item.jobState);
 const issue = (item: QueueItem) => ['blocked','client_rejected','transfer_failed'].includes(item.transfer) || ['blocked','rejected'].includes(item.security) || ['failed','needs_reconciliation'].includes(item.ingestion) || ['failed','blocked','partial'].includes(item.ai) || item.jobState === 'failed' || item.outcome === 'partial' || item.followState === 'unavailable';
-const planNames: Readonly<Record<UploadPlan, string>> = { 'p1-storage-v2': '僅儲存與 Metadata', 'p2-semantic-v3': '基礎 AI 分析', 'p2-semantic-v4': '語意與氛圍', 'p2-semantic-v5': '細粒度分析' };
+const planNames: Readonly<Record<UploadPlan, string>> = { 'p1-storage-v2': '僅儲存與 Metadata', 'p2-semantic-v3': '基礎 AI 分析', 'p2-semantic-v4': '語意與氛圍', 'p2-semantic-v5': '細粒度分析', 'p2-semantic-v6': '細粒度分析＋獨立 NSFW' };
 const removable = (item: QueueItem) => ['canceled','client_rejected'].includes(item.transfer) || terminal(item);
 export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = null }: { api: UploadAPI; queue: UploadQueuePort; config: UploadConfig; analysisEnabled: boolean; planCatalog?: UploadPlanCatalog | null }) {
   const snapshot = useSyncExternalStore(queue.subscribe, queue.getSnapshot);

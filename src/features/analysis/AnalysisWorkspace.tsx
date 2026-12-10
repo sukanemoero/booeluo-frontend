@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Badge, EmptyState, formatBytes } from '../../shared/ui/common.tsx';
 import { CollapsibleSection, PropertyList, TechnicalDetails } from '../../shared/ui/Information.tsx';
 import { TagChips } from '../../shared/ui/TagChips.tsx';
+import { ContentRatingDetails } from '../../shared/ui/ContentRatingDetails.tsx';
 import { Link } from '../../shared/navigation.tsx';
 import { EntityMentions, SnapshotTags, SnapshotUnderstanding } from './ImageUnderstanding.tsx';
 import { ObservationInspector } from './ObservationInspector.tsx';
@@ -49,6 +50,7 @@ export function AnalysisWorkspace({data,full=false,management}:{data:LiveEvidenc
     {data.errors.map((e,i)=><p role="status" key={i}>{e}</p>)}
     {a.post&&<Link className="text-link" href={`/posts/${encodeURIComponent(a.post.instanceId)}/${a.post.postId}`}>目前關聯的 Booru Post #{a.post.postId}</Link>}
     <div className="button-row"><Link className="button" href={`/search?asset=${a.id}&revision=${rev}`}>搜尋相似圖片</Link></div>
+    <ContentRatingDetails summary={data.snapshot?.content?.nsfw}/>
     <nav className="inspector-tabs" aria-label="圖片理解分頁">{views.map(v=><button type="button" key={v.id} aria-pressed={view===v.id} onClick={()=>setView(v.id)}>{v.label}</button>)}</nav>
     {(view==='overview'||view==='structure'||view==='mood')&&<SnapshotUnderstanding content={data.snapshot?.content??null} view={view}/>}
     {view==='tags'&&<AssetTags data={data}/>}

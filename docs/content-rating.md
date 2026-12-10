@@ -58,3 +58,38 @@ Compare the same post's native rating, revision and optional NSFW metadata
 before/after refresh. Use the post inspector's read-only reload; the frontend
 still does not expose the new selective Vision refresh command. Do not merge as
 release-ready based on a successful push alone.
+
+## Patch 09: independent rating integration
+
+Frontend base: `c0799542907e78489b6c9a9684d61da5957ff1d692c4d019aaae4923c7789fb9`.
+Backend reviewed: `62789a65a31da066073f185afe9b29a560eb7ffe8833f20db7cc2f6c89e11033` (patches 07/08).
+The earlier read-only patches remain historical. Both the native post projection
+and revision-bound Snapshot now share one parser for optional `nsfw.categories`.
+Only the five supported broad labels are accepted; malformed category lists
+are ignored without losing a valid grade. Missing categories may reflect old
+snapshots or suppression and do not imply analysis failure. Ordinary tags
+(including ecchi) remain separate. Categories are read-only evidence, not
+native tags, permissions or verified facts. The analysis inspector preserves
+category provenance when present, including historical observations; only the
+Snapshot/metadata is used to display the current projected classification.
+
+The upload picker and Gateway accept `p2-semantic-v6` only with the existing
+catalog and transfer-consent checks. Use that plan when the backend advertises
+it as available. The Analysis Refresh selector also offers
+`p2-content-rating-refresh-v2` (NSFW independent refresh), using the existing
+current stored revision, approval, explicit confirmation and idempotency
+checks. No new route, automatic submission, or broader access is introduced.
+Older servers may refuse this new plan; backend admission remains authoritative.
+Refresh acceptance is not completion. Follow the Job, then reload the relevant
+Snapshot and post. Neither upgrade retroactively rewrites stored snapshots.
+The library concealment scope and default display preference remain unchanged.
+
+Run the pinned `corepack yarn check`, `corepack yarn test:build-privacy` and
+`corepack yarn test:e2e:content-rating` against the built Offline Mode preview.
+The new unit fixture exercises category validation, snapshot and observation
+provenance, v6 admission and no-body refresh with current revision/approval
+checks and receipt verification. Browser fixture includes the dedicated
+category section and reload. For real-backend acceptance enable the independent
+profile as documented in the backend; use a small authorized non-private test
+asset, confirm the `content_rating` step and compare the resulting metadata.
+Report actual outcomes separately; no test here calls a real model.

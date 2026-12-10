@@ -10,6 +10,7 @@ import type { ContentRatingDisplayProps, LibraryAPI, PostSort, Tag } from './con
 import { postSorts, validateNativeTags } from './live.ts';
 import { MetadataEditor } from './MetadataEditor.tsx';
 import { ContentRatingBadge, ContentRatingControl, ConcealedMedia, PostPreview } from './ContentRating.tsx';
+import { ContentRatingDetails } from '../../shared/ui/ContentRatingDetails.tsx';
 import { concealContentRating } from './content-rating.ts';
 import { safeError } from '../../core/errors.ts';
 import { usePost, usePosts } from './hooks.ts';
@@ -123,7 +124,7 @@ export function PostDetailPage({ api, refId, analysis, ratingDisplay, onRatingDi
         <div className="inspector-heading"><Badge>{result.data.asset?'已關聯 Processing Asset':'尚無 Processing Asset'}</Badge><ContentRatingBadge summary={result.data.nsfw}/><span className="muted small">{result.data.width??'—'} × {result.data.height??'—'}</span></div>
         {result.data.asset && <div className="button-row"><Link className="button small-button" href={`/asset/${result.data.asset.assetId}?revision=${result.data.asset.contentRevision}`}>Asset 詳細頁</Link><Link className="button small-button" href={`/search?asset=${result.data.asset.assetId}&revision=${result.data.asset.contentRevision}`}>相似圖片</Link></div>}
         <nav className="inspector-tabs" aria-label="圖片資訊分頁"><button type="button" aria-pressed={tab==='tags'} onClick={()=>setTab('tags')}>標籤</button>{analysis&&<button type="button" aria-pressed={tab==='analysis'} onClick={()=>{setAnalysisStarted(true);setTab('analysis');}}>圖片理解</button>}<button type="button" aria-pressed={tab==='details'} onClick={()=>setTab('details')}>詳細資料</button></nav>
-        <div hidden={tab!=='tags'}><TagInspector tags={result.data.tags} types={result.data.tagTypes}/></div>
+        <div hidden={tab!=='tags'}><div className="inspector-stack"><TagInspector tags={result.data.tags} types={result.data.tagTypes}/><ContentRatingDetails summary={result.data.nsfw}/></div></div>
         <div hidden={tab!=='details'} className="inspector-stack"><PropertyList items={[[`Booru ${t.rating}`,result.data.rating],['AI Content Rating',<ContentRatingBadge summary={result.data.nsfw}/>],[t.dimensions,`${result.data.width??'—'} × ${result.data.height??'—'}`],[t.format,result.data.format??'—'],[t.source,result.data.source??'—'],['Post ID',result.data.ref.postId],['Instance',result.data.ref.instanceId],['Change',result.data.change??'—']]}/><MetadataEditor key={`${result.data.ref.postId}:${result.data.change ?? 'unknown'}`} api={api} post={result.data} reload={result.refresh}/></div>
         {analysisStarted&&analysis&&<div hidden={tab!=='analysis'}><ErrorBoundary><Suspense fallback={<Loading/>}>{analysis}</Suspense></ErrorBoundary></div>}
       </section>
