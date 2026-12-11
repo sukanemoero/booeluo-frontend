@@ -75,6 +75,12 @@ refresh and writeback operations re-read relevant state as appropriate. Reconcil
 ambiguous outcomes instead of automatically replaying mutations. Analysis
 separates observations, snapshots, regions, comparisons and writeback provenance;
 coordinates and scores are evidence, not verified identity or probability.
+The analysis feature owns the local region-crop geometry and preview lifecycle.
+It shares a decoded authorized original within the mounted gallery and renders
+bounded canvases for visible cards, releasing their backing stores when hidden
+or unmounted. It does not export blobs, add a transport, persist previews,
+generate backend artifacts or initiate processing. Exact coordinate-space and
+current-revision checks keep local display distinct from durable AI evidence.
 
 Navigation is injected; theme is the only persisted browser preference. React
 effects clean up subscriptions/timers. No new UI/state/animation dependency,

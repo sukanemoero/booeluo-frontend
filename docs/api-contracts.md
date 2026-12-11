@@ -225,7 +225,26 @@ inspector sections; opening AI analysis is an explicit read, not inference. Read
 sets per request); they are not an exhaustive historical evidence inventory.
 Region coordinate diagrams and subject proposals are not identity verification;
 no unverified bounding-box transform is overlaid on an unrelated image. Current
-media is not an archive of historical revisions. Refresh is explicit, checks
+media is not an archive of historical revisions.
+
+Region previews use the authorized, backend-advertised current stored original
+and `source_width` / `source_height` / `box` from the revision-scoped regions
+read. Boxes already use EXIF-oriented source pixels. The browser decodes one
+original per mounted gallery and requires exact oriented dimensions and an
+in-bounds box; it does not guess transforms from a sample or preview. Display
+limits are 64 million source pixels, 16,384 pixels per source side and 384 /
+1280 pixels per thumbnail / expanded canvas edge. No crop output or embedding
+is needed for display. The backing canvases are released when no longer visible
+or mounted; the source is released on gallery unmount. No application-level
+persistence, upload or provider call is introduced. Browser/OS caching remains
+outside this guarantee. The current original URL is not an immutable revision
+URL: a concurrent replacement with identical dimensions cannot be detected by
+the frontend contract alone. Historical or unavailable originals do not render
+local crops. The existing authorized `/v1/regions/{id}/crop` link is offered
+only as an explicit backend artifact view, not automatically fetched or treated
+as equivalent to the display preview.
+
+Refresh is explicit, checks
 the current stored revision and active external approval, and sends an
 idempotency key with `p2-semantic-v3-refresh`, `p2-semantic-v4-refresh` or
 `p2-semantic-v5-refresh`. It does not grant approval or implement arbitrary

@@ -7,19 +7,22 @@ import { Link } from '../../shared/navigation.tsx';
 import { EntityMentions, SnapshotTags, SnapshotUnderstanding } from './ImageUnderstanding.tsx';
 import { ObservationInspector } from './ObservationInspector.tsx';
 import type { LiveEvidence } from './live.ts';
-import type { RegionSet, Comparison } from './evidence-model.ts';
+import type { AssetSummary, RegionSet, Comparison } from './evidence-model.ts';
+import { RegionCropCard, useRegionCropSource } from './RegionCrop.tsx';
+import { regionCropSource } from './region-crop.ts';
 import '../../shared/ui/image-inspector.css';
 
 const views = [{id:'overview',label:'概覽'},{id:'structure',label:'結構與主體'},{id:'mood',label:'意境'},{id:'tags',label:'標籤'},{id:'related',label:'關聯'},{id:'evidence',label:'證據與詳細資料'}] as const;
 type View = typeof views[number]['id'];
 const verdicts: Readonly<Record<string,string>> = { likely_same:'可能相同',likely_different:'可能不同',inconclusive:'無法確定' };
 const verdictLabel = (v:string) => Object.hasOwn(verdicts,v) ? verdicts[v] ?? v : v;
-function Regions({sets}:{sets:readonly RegionSet[]}) {
+function Regions({sets,asset,revision}:{sets:readonly RegionSet[];asset:AssetSummary;revision:number|null}) {
+  const source = useRegionCropSource(regionCropSource(asset, revision, sets));
   return <section className="inspector-stack"><h3>局部區域</h3>{!sets.length && <p>此 Revision 沒有回報區域紀錄。</p>}{sets.map(s => <CollapsibleSection key={s.id} title={`${s.detector ?? 'Detector'} · ${s.outcome}`} summary={`${s.synthetic ? '合成測試框' : s.detected ? '偵測提議' : '未偵測'} · ${s.regions.length} 個區域`} defaultOpen={sets.length === 1}>
     {s.reason && <p>{s.reason}</p>}
     {s.width && s.height && s.width > 0 && s.height > 0 && <svg className="inspector-subject-map" viewBox={`0 0 ${s.width} ${s.height}`} role="img" aria-label="區域座標示意，非原圖疊合"><rect width={s.width} height={s.height} fill="none" stroke="currentColor" vectorEffect="non-scaling-stroke"/>{s.regions.filter(r=>r.box.x+r.box.w<=s.width!&&r.box.y+r.box.h<=s.height!).map(r=><g key={r.id}><rect x={r.box.x} y={r.box.y} width={r.box.w} height={r.box.h} fill="none" stroke="currentColor" vectorEffect="non-scaling-stroke" strokeWidth="2"/><title>{r.label}</title></g>)}</svg>}
-    <p className="muted small">使用 oriented source pixel 座標；不將不同 derivative 或 EXIF 座標疊到目前原圖。</p>
-    <div className="post-results grid">{s.regions.map(r=><article className="post-card" key={r.id}>{r.crop && <div className="post-placeholder"><img className="live-thumbnail" src={r.crop} alt={`授權 crop ${r.label}`} loading="lazy" decoding="async"/></div>}<strong>{r.label}{r.synthetic?' · synthetic':''}</strong><span className="small muted">Crop embedding：{r.embeddingStatus??'尚未提交'}</span><TechnicalDetails title="區域證據"><PropertyList items={[[ 'Region ID', r.id ],['座標',`${r.box.x}, ${r.box.y}, ${r.box.w} × ${r.box.h}`],['原始分數',`${r.scoreKind}: ${r.score??'未提供'}`]]}/></TechnicalDetails></article>)}</div>
+    <p className="muted small">瀏覽器依 oriented source pixel 座標即時裁切授權原圖；預覽不等同於後端 AI Crop Artifact，不會儲存或上傳。</p>
+    <div className="post-results grid">{s.regions.map(r=><RegionCropCard key={r.id} set={s} region={r} source={source}><strong>{r.label}{r.synthetic?' · synthetic':''}</strong><span className="small muted">Crop embedding：{r.embeddingStatus??'尚未提交'}</span><TechnicalDetails title="區域證據"><PropertyList items={[[ 'Region ID', r.id ],['座標',`${r.box.x}, ${r.box.y}, ${r.box.w} × ${r.box.h}`],['原始分數',`${r.scoreKind}: ${r.score??'未提供'}`]]}/></TechnicalDetails></RegionCropCard>)}</div>
     <TechnicalDetails title="區域集與主體幾何關聯"><PropertyList items={[[ 'Region set ID',s.id ],['Oriented source',`${s.width??'—'} × ${s.height??'—'}`],['Input artifact',s.inputArtifactId??'—']]}/>{s.bindings.map((b,i)=><p className="small" key={i}>{b.subjectRef} → {b.regionId} · IoU {b.iou??'—'} · snapshot {b.snapshotId} ({b.method})</p>)}</TechnicalDetails><p className="muted small">Subject Binding 為幾何關聯，不是角色辨識；crop embedding 狀態不代表獨立 Region Representation 已建立。</p>
   </CollapsibleSection>)}</section>;
 }
@@ -54,7 +57,7 @@ export function AnalysisWorkspace({data,full=false,management}:{data:LiveEvidenc
     <nav className="inspector-tabs" aria-label="圖片理解分頁">{views.map(v=><button type="button" key={v.id} aria-pressed={view===v.id} onClick={()=>setView(v.id)}>{v.label}</button>)}</nav>
     {(view==='overview'||view==='structure'||view==='mood')&&<SnapshotUnderstanding content={data.snapshot?.content??null} view={view}/>}
     {view==='tags'&&<AssetTags data={data}/>}
-    {view==='related'&&<div className="inspector-stack"><EntityMentions content={data.snapshot?.content??null}/>{data.regions.value?<Regions sets={data.regions.value}/>:<p>Regions 未取得：{data.regions.error}</p>}{data.comparisons.value?<Comparisons items={data.comparisons.value.items} hidden={data.comparisons.value.hidden}/>:<p>Comparisons 未取得：{data.comparisons.error}</p>}<p className="muted small">Backend 尚未提供完整的每 Asset、每 Space 的有效向量狀態；不從成功 Job 推定所有向量有效。</p></div>}
+    {view==='related'&&<div className="inspector-stack"><EntityMentions content={data.snapshot?.content??null}/>{data.regions.value?<Regions key={`${a.id}:${rev}:${a.generation}`} sets={data.regions.value} asset={a} revision={rev}/>:<p>Regions 未取得：{data.regions.error}</p>}{data.comparisons.value?<Comparisons items={data.comparisons.value.items} hidden={data.comparisons.value.hidden}/>:<p>Comparisons 未取得：{data.comparisons.error}</p>}<p className="muted small">Backend 尚未提供完整的每 Asset、每 Space 的有效向量狀態；不從成功 Job 推定所有向量有效。</p></div>}
     {view==='evidence'&&<><StorageDetails data={data}/><ObservationInspector items={data.observations} snapshot={data.snapshot}/></>}
     <CollapsibleSection title="分析管理" summary={`Asset 外傳核准：${data.approval.value===true?'有效':data.approval.value===false?'未取得有效核准':'未確認'}`}>
       <div className="inspector-stack">{management}</div>

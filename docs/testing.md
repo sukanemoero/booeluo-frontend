@@ -38,9 +38,19 @@ corepack yarn test:browser:install
 corepack yarn preview
 # A second terminal:
 corepack yarn test:e2e
+corepack yarn node tests/e2e/inspector.mjs
 ```
 
 Playwright launches Chromium against the loopback preview server. The script covers pages/deep links, offline rendering, unknown counts, 100 mixed local selections, no file reading/preview, cross-route queue retention and reload loss, manual status checks, protected routes, config/health headers, mobile navigation, theme persistence, disabled routes, invalid mode, browser exceptions and outbound requests.
+
+The inspector regression uses intercepted synthetic media, including an
+EXIF-rotated four-quadrant JPEG. It checks the actual crop pixel and dimensions,
+missing crop output, bounds, source failure/retry, expansion without another
+source request, dimension mismatch, historical revisions and no automatic
+backend crop request or provider traffic. Run it on the pinned browser and
+repeat current-revision checks against an isolated live backend with approved
+non-private images. The fixture does not prove immutable media identity during
+a concurrent backend replacement.
 
 Optional environment variables:
 - `BOOELUO_E2E_BASE_URL`: explicit local HTTP origin, e.g. `http://127.0.0.1:3001`.
