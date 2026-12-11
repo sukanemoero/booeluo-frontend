@@ -1,4 +1,6 @@
 import type { PostRef, RequestContext } from '../../core/contracts.ts';
+import { isRefreshPlan, type RefreshPlan } from '../../core/analysis-refresh.ts';
+import { contentRatingLabel, readContentRating, readRatingTagEvidence, type ContentRatingSummary, type RatingTagEvidence } from '../../core/content-rating.ts';
 import { AppError, safeError } from '../../core/errors.ts';
 import type { HttpClient, WritableJsonClient } from '../../infrastructure/http/client.ts';
 import { array, integer, invalidResponse, record, string, uuid } from '../../infrastructure/http/client.ts';
@@ -7,11 +9,11 @@ import type { Understanding, AssetSummary, RegionSet, Comparison } from './evide
 import { mapSnapshot } from './snapshot-model.ts';
 import type { Snapshot } from './snapshot-model.ts';
 export type { Snapshot } from './snapshot-model.ts';
-export type Evidence = Readonly<{ id: string; kind: string; source: string; sourceRef: string; text: string; lifecycle: string; score: number | null; scoreKind: string; understanding: Understanding|null; classification:Readonly<{domain:string|null;medium:string|null;subjects:readonly string[];composition:string|null}>|null }>;
+export type Evidence = Readonly<{ id: string; kind: string; source: string; sourceRef: string; text: string; lifecycle: string; score: number | null; scoreKind: string; understanding: Understanding|null; classification:Readonly<{domain:string|null;medium:string|null;subjects:readonly string[];composition:string|null}>|null; nsfw?: ContentRatingSummary; ratingEvidence?: RatingTagEvidence }>;
 export type ReadPart<T>=Readonly<{value:T;error:null}>|Readonly<{value:null;error:string}>;
 export type LiveEvidence = Readonly<{ assetId: string | null; revision: number | null; observations: readonly Evidence[]; snapshot: Snapshot|null; asset:AssetSummary|null; errors:readonly string[]; regions:ReadPart<readonly RegionSet[]>; comparisons:ReadPart<{items:readonly Comparison[];hidden:number}>; approval:ReadPart<boolean> }>;
-export const refreshPlans=['p2-semantic-v3-refresh','p2-semantic-v4-refresh','p2-semantic-v5-refresh'] as const;
-export type RefreshPlan=typeof refreshPlans[number];
+export { refreshPlans } from '../../core/analysis-refresh.ts';
+export type { RefreshPlan } from '../../core/analysis-refresh.ts';
 export interface LiveAnalysisRead {
   read(ref:PostRef,context?:RequestContext):Promise<LiveEvidence>;
   readAsset(id:string,revision:number|null,context?:RequestContext):Promise<LiveEvidence>;
@@ -23,10 +25,12 @@ export function mapEvidence(raw: unknown, assetId: string, revision: number): re
     const o = record(v); if (uuid(o.asset_id) !== assetId || integer(o.revision) !== revision) return invalidResponse();
     const value = record(o.value); const kind = string(o.kind);
     const candidates = [value.text, value.tag, value.label, value.caption, value.name];
-    const summary = candidates.find((v): v is string => typeof v === 'string') ?? (kind==='classification'?'圖片分類證據':'結構化證據');
+    const nsfw = kind==='content_rating'||kind==='classification' ? readContentRating(value) : null;
+    const ratingEvidence = kind==='tag'&&o.source_kind==='model'&&o.score_kind==='none'&&o.raw_score==null ? readRatingTagEvidence(value,value.tag) : null;
+    const summary = kind==='content_rating' ? contentRatingLabel(nsfw) : candidates.find((v): v is string => typeof v === 'string') ?? (kind==='classification'?'圖片分類證據':'結構化證據');
     // Classification observations are untrusted model output, not identity facts.
     const classification=kind==='classification'?{domain:text(value.domain),medium:text(value.medium),subjects:Array.isArray(value.subjects)?words(value.subjects):[],composition:text(value.composition)}:null;
-    return { id: uuid(o.id), kind, source: string(o.source_kind), sourceRef: string(o.source_ref), text: summary.slice(0,2000), lifecycle: string(o.lifecycle), score: typeof o.raw_score === 'number' && Number.isFinite(o.raw_score) ? o.raw_score : null, scoreKind: typeof o.score_kind === 'string' ? o.score_kind : '',understanding:kind==='classification'?mapUnderstanding(value):null,classification };
+    return { id: uuid(o.id), kind, source: string(o.source_kind), sourceRef: string(o.source_ref), text: summary.slice(0,2000), lifecycle: string(o.lifecycle), score: typeof o.raw_score === 'number' && Number.isFinite(o.raw_score) ? o.raw_score : null, scoreKind: typeof o.score_kind === 'string' ? o.score_kind : '',understanding:kind==='classification'?mapUnderstanding(value):null,classification, ...(nsfw?{nsfw}:{}), ...(ratingEvidence?{ratingEvidence}:{}) };
   });
 }
 async function part<T>(promise:Promise<T>):Promise<ReadPart<T>> {try{return {value:await promise,error:null};}catch(e){return {value:null,error:safeError(e).message};}}
@@ -69,7 +73,7 @@ export function createLiveAnalysisRead(http: HttpClient & Partial<Pick<WritableJ
     try{const a=record(raw);if(uuid(a.asset_id)!==id||a.scope!=='external_model'||a.active!==active)return invalidResponse();return active;}catch{throw new AppError('acceptance_unknown','外傳核准可能已變更，請重新讀取確認。');}
   },async refresh(id,revision,plan,key,approved,ctx){
     if(!http.post)throw new AppError('unsupported','目前沒有分析寫入 Adapter。');
-    if(!approved||!refreshPlans.includes(plan)||!/^[A-Za-z0-9._-]{1,128}$/.test(key))throw new AppError('validation','需確認 Refresh 方案、外傳核准及請求識別碼。');
+    if(!approved||!isRefreshPlan(plan)||!/^[A-Za-z0-9._-]{1,128}$/.test(key))throw new AppError('validation','需確認 Refresh 方案、外傳核准及請求識別碼。');
     const asset=await assetRead(id,ctx);
     if(asset.currentRevision!==revision||asset.revisions.find(r=>r.revision===revision)?.storageState!=='stored')throw new AppError('conflict','資產版本或儲存狀態已變更，請先重新讀取。');
     if(!(await approvalRead(id,ctx)))throw new AppError('forbidden','沒有有效的 Asset 外傳核准。');

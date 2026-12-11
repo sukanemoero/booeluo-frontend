@@ -1,0 +1,117 @@
+// Isolated fixture scenario: no real backend, image collection or provider call.
+// Run against the built Offline Mode preview.
+import { chromium } from 'playwright';
+import assert from 'node:assert/strict';
+const origin = new URL(process.env.BOOELUO_E2E_BASE_URL ?? 'http://127.0.0.1:3000');
+if (!['127.0.0.1','localhost'].includes(origin.hostname) || origin.protocol !== 'http:') throw new Error('Isolated local preview required.');
+const browser = await chromium.launch({headless:true,...(process.env.BOOELUO_BROWSER_EXECUTABLE?{executablePath:process.env.BOOELUO_BROWSER_EXECUTABLE}:{})});
+try {
+  const context = await browser.newContext({viewport:{width:1280,height:900},reducedMotion:'reduce',serviceWorkers:'block'});
+  const config = await (await context.request.get(new URL('/runtime-config.json',origin).href)).json();
+  assert.equal(config.dataSource.mode,'offline');
+  const page = await context.newPage();
+  const writes=[], external=[], errors=[], mediaReads=[], analysisReads=[];
+  page.on('pageerror', e=>errors.push(e.message));
+  const asset=id=>`00000000-0000-4000-8000-${String(id).padStart(12,'0')}`;
+  const post=(id,nsfw,extra={})=>({id,instance_id:'demo',tags:['landscape'],rating:'s',width:1,height:1,status:'active',change:1,
+    processing:{asset_id:asset(id),revision:1,...(nsfw?{metadata:{nsfw}}:{})},
+    media:{preview:`/v1/booru/posts/${id}/media/preview`,sample:`/v1/booru/posts/${id}/media/sample`,original:`/v1/booru/posts/${id}/media/original`},...extra});
+  const rating=(rating,analysis_state,detail_state)=>({rating,analysis_state,detail_state,schema_version:1});
+  const explicit=rating('explicit','succeeded','failed');
+  const general=rating('general','succeeded','skipped');
+  const posts=[post(1,explicit),post(2,rating('general','not_started','not_started')),post(3,rating('sensitive','succeeded','skipped')),
+    post(4,null),post(5,general,{rating:'e'}),post(6,rating('questionable','succeeded','succeeded')),
+    post(7,rating('general','failed','not_started')),post(8,{...general,schema_version:2}),post(9,explicit,{media_restricted:'quarantined'})];
+  const pixel=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3iUAAAAASUVORK5CYII=','base64');
+  await page.route('**/*', route=>{
+    const req=route.request(),url=new URL(req.url()),p=url.pathname;
+    if(url.origin!==origin.origin){external.push(url.origin);return route.abort();}
+    const json=(body,status=200)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(body)});
+    if(p==='/runtime-config.json')return json({...config,dataSource:{mode:'live'}});
+    if(p.startsWith('/v1/')&&req.method()!=='GET'){writes.push(p);return json({error:{code:'forbidden'}},403);}
+    if(p.startsWith('/v1/assets/'))analysisReads.push(p);
+    if(p.includes('/media/')){mediaReads.push(p);return p.startsWith('/v1/booru/posts/9/')?json({error:{code:'forbidden'}},403):route.fulfill({contentType:'image/png',body:pixel});}
+    if(p==='/v1/booru/posts')return json({instance_id:'demo',page:1,has_more:false,posts});
+    const detail=/^\/v1\/booru\/posts\/(\d+)$/.exec(p);
+    if(detail)return json(posts.find(x=>x.id===Number(detail[1]))??{},posts.some(x=>x.id===Number(detail[1]))?200:404);
+    if(p==='/v1/booru/pools/1')return json({id:1,name:'Fixture',page:1,post_count:posts.length,posts});
+    if(p.startsWith('/v1/')||p.startsWith('/health/'))return json({error:{code:'unavailable'}},503);
+    return route.continue();
+  });
+  await page.goto(new URL('/posts',origin).href);
+  const selector=page.getByLabel('圖庫 AI 分級顯示',{exact:true});
+  const cards=page.locator('.post-card');
+  await cards.nth(8).waitFor();
+  assert.equal(await selector.inputValue(),'show');
+  assert.equal(await cards.count(),9);
+  assert.equal(await cards.locator('img').count(),8);
+  const order=await cards.evaluateAll(nodes=>nodes.map(node=>node.getAttribute('href')));
+  const labels=await cards.getByTestId('content-rating').allTextContents();
+  assert.match(labels[0],/Explicit.*細部分類失敗/);
+  assert.match(labels[1],/尚未分析/);
+  assert.match(labels[2],/Sensitive/);
+  assert.match(labels[3],/未提供/);
+  assert.equal(labels[4],'AI：General');
+  assert.match(labels[5],/Questionable/);
+  assert.match(labels[6],/分析失敗/);
+  assert.match(labels[7],/未提供/);
+  assert.match(labels[8],/未提供/);
+  await selector.selectOption('conceal_high');
+  await cards.nth(0).getByTestId('concealed-media').waitFor();
+  await cards.nth(5).getByTestId('concealed-media').waitFor();
+  assert.equal(await cards.locator('img').count(),6);
+  // A native Explicit rating cannot overwrite a successful AI General grade.
+  assert.equal(await cards.nth(4).locator('img').count(),1);
+  await selector.selectOption('conceal_unrated');
+  await cards.nth(7).getByTestId('concealed-media').waitFor();
+  assert.equal(await cards.count(),9);
+  assert.equal(await cards.locator('img').count(),2);
+  assert.deepEqual(await cards.evaluateAll(nodes=>nodes.map(node=>node.getAttribute('href'))),order);
+  await cards.nth(0).click();
+  const media=page.locator('.image-media');
+  await media.getByTestId('concealed-media').waitFor();
+  assert.equal(await selector.inputValue(),'conceal_unrated');
+  assert.equal(await media.locator('img').count(),0);
+  assert.equal(await page.getByRole('link',{name:'開啟原圖'}).count(),0);
+  assert.equal(mediaReads.some(p=>/\/posts\/1\/media\/(sample|original)$/.test(p)),false);
+  await selector.selectOption('show');
+  await media.locator('img').waitFor();
+  assert.equal(await page.getByRole('link',{name:'開啟原圖'}).count(),1);
+  await page.getByRole('button',{name:'詳細資料',exact:true}).click();
+  await page.getByText('AI Content Rating',{exact:true}).waitFor();
+  await selector.selectOption('conceal_high');
+  await media.getByTestId('concealed-media').waitFor();
+  // Simulate the backend publishing a newer snapshot for the same revision.
+  // Explicit read-only reload observes the new grade without a mutation.
+  posts[0]=post(1,general);
+  await page.locator('.page-header').getByRole('button',{name:'重新讀取',exact:true}).click();
+  await page.locator('.image-inspector .inspector-heading').getByText('AI：General',{exact:true}).waitFor();
+  await media.locator('img').waitFor();
+  assert.equal(await selector.inputValue(),'conceal_high');
+  posts[0]=post(1,{...rating('questionable','succeeded','succeeded'),categories:['sexual_suggestiveness']});
+  await page.locator('.page-header').getByRole('button',{name:'重新讀取',exact:true}).click();
+  await media.getByTestId('concealed-media').waitFor();
+  await page.getByRole('button',{name:'標籤',exact:true}).click();
+  await page.getByTestId('content-rating-details').getByText('sexual_suggestiveness',{exact:true}).waitFor();
+  assert.equal(await page.getByTestId('content-rating-details').getByText('landscape',{exact:true}).count(),0);
+  posts[0]=post(1,explicit);
+  await page.locator('.page-header').getByRole('button',{name:'重新讀取',exact:true}).click();
+  await media.getByTestId('concealed-media').waitFor();
+  await page.reload();
+  await media.locator('img').waitFor();
+  assert.equal(await selector.inputValue(),'show');
+  await page.goto(new URL('/pools/1',origin).href);
+  await cards.nth(8).waitFor();
+  await selector.selectOption('conceal_high');
+  await cards.nth(0).getByTestId('concealed-media').waitFor();
+  assert.equal(await cards.count(),9);
+  assert.equal(await cards.locator('img').count(),6);
+  await page.goto(new URL('/posts/demo/9',origin).href);
+  await media.getByText('沒有可讀取的授權圖片',{exact:true}).waitFor();
+  assert.equal(await media.locator('img').count(),0);
+  assert.equal(await page.getByRole('link',{name:'開啟原圖'}).count(),0);
+  assert.equal(mediaReads.some(p=>p.includes('/posts/9/media/')),false);
+  assert.deepEqual(analysisReads,[]);
+  assert.deepEqual(writes,[]);assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
+  console.log('Content rating fixture passed: all grades, missing/failed/future metadata, native rating independence, reload, pool and restricted media.');
+} finally { await browser.close(); }

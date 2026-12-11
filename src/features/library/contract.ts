@@ -1,4 +1,12 @@
 import type { AssetRef, MediaRef, MutationOutcome, Page, PageRequest, PostRef, RequestContext } from '../../core/contracts.ts';
+import type { ContentRatingSummary } from '../../core/content-rating.ts';
+export type { ContentRating, ContentRatingSummary } from '../../core/content-rating.ts';
+/** In-memory library preview preference, never an authorization decision. */
+export type ContentRatingDisplay = 'show' | 'conceal_high' | 'conceal_unrated';
+export type ContentRatingDisplayProps = Readonly<{
+  ratingDisplay: ContentRatingDisplay;
+  onRatingDisplayChange: (mode: ContentRatingDisplay) => void;
+}>;
 export type EditOperation = Readonly<{ supported: boolean; reason: string | null; concurrency: string | null }>;
 export type PostSort = 'newest' | 'oldest' | 'score' | 'score_asc' | 'mpixels' | 'mpixels_asc' | 'landscape' | 'portrait' | 'change' | 'change_desc' | 'random';
 export type MetadataEdit = Readonly<{ expectedChange: number; addTags: readonly string[]; removeTags: readonly string[]; source?: string; rating?: 'safe' | 'questionable' | 'explicit' }>;
@@ -8,6 +16,8 @@ export type Post = Readonly<{
   tags: readonly string[];
   source: string | null;
   rating: 'safe' | 'questionable' | 'explicit' | 'unknown';
+  /** Optional Processing metadata. Missing is not a completed General rating. */
+  nsfw?: ContentRatingSummary | null;
   width: number | null;
   height: number | null;
   format: string | null;

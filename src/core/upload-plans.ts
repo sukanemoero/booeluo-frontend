@@ -1,6 +1,6 @@
 /** Reviewed permanent-storage plans that retain the upload security gate.
  * An unknown backend plan is never accepted just because it is advertised. */
-export const uploadPlanVersions = Object.freeze(['p1-storage-v2', 'p2-semantic-v3', 'p2-semantic-v4', 'p2-semantic-v5'] as const);
+export const uploadPlanVersions = Object.freeze(['p1-storage-v2', 'p2-semantic-v3', 'p2-semantic-v4', 'p2-semantic-v5', 'p2-semantic-v6'] as const);
 export type UploadPlan = typeof uploadPlanVersions[number];
 export const storagePlan: UploadPlan = 'p1-storage-v2';
 export function isUploadPlan(value: unknown): value is UploadPlan {

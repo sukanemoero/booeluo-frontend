@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ContentRatingDetails } from '../../shared/ui/ContentRatingDetails.tsx';
 import { CollapsibleSection, PropertyList, TechnicalDetails } from '../../shared/ui/Information.tsx';
 import { Badge } from '../../shared/ui/common.tsx';
 import { FacetRows, Impressions, Subjects } from './ImageUnderstanding.tsx';
@@ -7,6 +8,8 @@ import type { Evidence, Snapshot } from './live.ts';
 function EvidenceDetail({ item }: { item: Evidence }) {
   const u = item.understanding;
   return <div className="inspector-stack"><PropertyList items={[[ 'Kind', item.kind ],['來源',`${item.source} / ${item.sourceRef}`],['Lifecycle',item.lifecycle],['Observation ID',item.id],['原始分數',`${item.scoreKind || '未提供'} / ${item.score ?? '未提供'}`]]}/>
+    {item.nsfw && <ContentRatingDetails summary={item.nsfw} historical/>}
+    {item.ratingEvidence && <PropertyList items={[[ 'NSFW 分類證據', item.ratingEvidence.category ],['分類來源',item.ratingEvidence.source??'未提供'],['正規化自',item.ratingEvidence.normalizedFrom??'—']]}/>}
     {item.classification && <PropertyList items={[[ '領域 / 媒材', `${item.classification.domain ?? '—'} / ${item.classification.medium ?? '—'}` ],['主體',item.classification.subjects.join(' · ') || '未提供'],['構圖',item.classification.composition ?? '未提供']]}/>}
     {u && <><PropertyList items={[[ 'Taxonomy',u.taxonomy ?? '未提供' ],['內容類型',u.contentKind ?? '未提供'],['攝影人物數量估計',u.realPersonCount ?? '未提供'],['虛構／風格化角色數量估計',u.fictionalCharacterCount ?? '未提供']]}/><CollapsibleSection title="全圖特徵"><FacetRows facets={u.facets} expected={imageDimensions}/></CollapsibleSection><CollapsibleSection title="主觀印象"><Impressions understanding={u}/></CollapsibleSection><CollapsibleSection title="主體與關係"><Subjects understanding={u}/></CollapsibleSection></>}
   </div>;
