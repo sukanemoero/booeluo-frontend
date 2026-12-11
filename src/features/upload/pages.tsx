@@ -15,7 +15,10 @@ const label = (value: string) => labels[value] ?? value;
 const terminal = (item: QueueItem) => !!item.jobState && ['succeeded','failed','canceled','superseded'].includes(item.jobState);
 const issue = (item: QueueItem) => ['blocked','client_rejected','transfer_failed'].includes(item.transfer) || ['blocked','rejected'].includes(item.security) || ['failed','needs_reconciliation'].includes(item.ingestion) || ['failed','blocked','partial'].includes(item.ai) || item.jobState === 'failed' || item.outcome === 'partial' || item.followState === 'unavailable';
 const planNames: Readonly<Record<UploadPlan, string>> = { 'p1-storage-v2': '僅儲存與 Metadata', 'p2-semantic-v3': '基礎 AI 分析', 'p2-semantic-v4': '語意與氛圍', 'p2-semantic-v5': '細粒度分析', 'p2-semantic-v6': '細粒度分析＋獨立 NSFW' };
-const removable = (item: QueueItem) => ['canceled','client_rejected'].includes(item.transfer) || terminal(item);
+const removable = (item: QueueItem) => item.acceptance !== 'acceptance_unknown' && item.ingestion !== 'needs_reconciliation' && (!item.cancellation || ['confirmed','finished','rejected'].includes(item.cancellation)) && (['canceled','client_rejected'].includes(item.transfer) || terminal(item));
+const cancelReason = (queue: UploadQueuePort, item: QueueItem): string | null => queue.cancellationReason ? queue.cancellationReason(item.id) : '取消功能尚未提供。';
+const retryable = (item: QueueItem) => !item.cancellation && ['blocked','transfer_failed'].includes(item.transfer);
+const cancelLabels: Record<string,string> = { receipt_pending:'查證受理中',receipt_unknown:'受理結果仍未知',job_waiting:'等待取消工作',job_sending:'提出取消中',job_pending:'已提出取消，等待後端',job_unknown:'取消結果未知',job_blocked:'工作取消受阻',confirmed:'已確認取消',finished:'工作已結束',rejected:'取消請求被拒絕' };
 export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = null }: { api: UploadAPI; queue: UploadQueuePort; config: UploadConfig; analysisEnabled: boolean; planCatalog?: UploadPlanCatalog | null }) {
   const snapshot = useSyncExternalStore(queue.subscribe, queue.getSnapshot);
   const [tags, setTags] = useState(''); const [source, setSource] = useState('');
@@ -25,6 +28,9 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
   const [writebackOptOut, setWritebackOptOut] = useState(false);
   const live = queue.mode === 'live';
   const [notice, setNotice] = useState(''); const [filter, setFilter] = useState<'all' | 'active' | 'issues'>('all');
+  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
+  const [cancelTargets, setCancelTargets] = useState<readonly string[] | null>(null);
+  const [retryTargets, setRetryTargets] = useState<readonly string[] | null>(null);
   const [dragging, setDragging] = useState(false); const input = useRef<HTMLInputElement>(null);
   const plan = selectedPlan ?? preferredUploadPlan(planCatalog, analysisEnabled);
   const planAllowed = planSelectable(planCatalog, plan, analysisEnabled);
@@ -54,6 +60,15 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
   }
   const visible = snapshot.items.filter((item) => filter === 'all' || (filter === 'issues' ? issue(item) : !terminal(item) && !['canceled','client_rejected'].includes(item.transfer)));
   const canStart = live ? draftIds.length > 0 && !!queue.confirm : !snapshot.paused && snapshot.items.some((item) => ['local_queued','blocked'].includes(item.transfer));
+  const cancelableItems = snapshot.items.filter(item => cancelReason(queue, item) === null);
+  const retryItems = snapshot.items.filter(retryable);
+  function executeCancel() {
+    if (!cancelTargets) return;
+    const ids = cancelTargets;
+    setCancelTargets(null);
+    if (queue.cancelMany) queue.cancelMany(ids); else for (const id of ids) queue.cancel(id);
+    setSelected(new Set());
+  }
   const transferring = snapshot.items.filter((i) => i.transfer === 'transferring').length;
   const accepted = snapshot.items.filter((i) => i.acceptance === 'staged').length;
   const stored = snapshot.items.filter((i) => i.ingestion === 'stored').length;
@@ -92,15 +107,20 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
       <div className="panel-header"><div className="section-title"><h2>{t.queue}</h2><span className="count-chip">{snapshot.items.length}</span></div>
         <div className="button-row">
           <button className="button small-button" disabled={snapshot.items.length === 0} onClick={() => queue.setPaused(!snapshot.paused)}>{snapshot.paused ? t.resume : t.pause}</button>
+          <button className="button small-button" disabled={!cancelableItems.some(item=>selected.has(item.id))} onClick={()=>setCancelTargets(cancelableItems.filter(item=>selected.has(item.id)).map(item=>item.id))}>取消選取</button>
+          <button className="button small-button" disabled={!cancelableItems.length} onClick={()=>setCancelTargets(cancelableItems.map(item=>item.id))}>取消全部</button>
+          <button className="button small-button" disabled={snapshot.paused || !retryItems.length} onClick={()=>setRetryTargets(retryItems.map(item=>item.id))}>重試傳輸失敗</button>
           <button className="button small-button" disabled={!snapshot.items.some(removable)} onClick={() => queue.clearInactive()}>{live ? '清除已結束項目' : t.clearInactive}</button>
           <button className="button primary small-button" disabled={!canStart} onClick={confirm}>{live ? '確認送出' : t.start}</button>
         </div>
       </div>
+      {cancelTargets && <section className="operations-confirm" aria-label="確認取消"><p>取消選定的 {cancelTargets.length} 個項目，不會刪除已儲存圖片。未支援或已結束的工作會略過；受理不明時只查證、不重傳。</p><div className="button-row"><button className="button primary" onClick={executeCancel}>確認取消</button><button className="button" onClick={()=>setCancelTargets(null)}>返回</button></div></section>}
+      {retryTargets && <section className="operations-confirm" aria-label="確認重試"><p>重試 {retryTargets.length} 個本機傳輸；沿用原方案、核准及識別碼，先查受理收據。</p><div className="button-row"><button className="button primary" onClick={()=>{for(const id of retryTargets)queue.retry(id);setRetryTargets(null);}}>確認重試</button><button className="button" onClick={()=>setRetryTargets(null)}>返回</button></div></section>}
       {live && snapshot.items.length > 0 && <div className="upload-batch"><SummaryStrip label="本批上傳摘要" items={[{id:'drafts',label:'待確認',value:draftIds.length},{id:'transferring',label:'傳輸中',value:transferring},{id:'accepted',label:'已受理',value:accepted},{id:'stored',label:'已儲存',value:stored},{id:'issues',label:'需注意',value:snapshot.items.filter(issue).length}]}/><small className="muted">已受理、已儲存與 AI 完成是不同狀態；不合併成虛構的總進度。</small></div>}
       <div className="queue-subheader"><label>{t.filter}<select value={filter} onChange={(e) => setFilter(e.target.value === 'active' ? 'active' : e.target.value === 'issues' ? 'issues' : 'all')}><option value="all">{t.all}</option><option value="active">進行中 / 等待</option><option value="issues">需注意</option></select></label><span className="muted small">{live ? '傳輸與後端處理分別呈現' : t.notStored + ' · ' + t.notChecked}</span></div>
       {live && snapshot.items.length > 0 && <PipelineLegend />}
       <p className="small" aria-live="polite">{notice}</p>
-      {visible.length === 0 ? <EmptyState icon="upload" title={t.queueEmpty} description={t.queueNote} /> : <ul className="upload-items">{visible.map((item) => <UploadRow key={item.id} item={item} queue={queue} />)}</ul>}
+      {visible.length === 0 ? <EmptyState icon="upload" title={t.queueEmpty} description={t.queueNote} /> : <ul className="upload-items">{visible.map((item) => <UploadRow key={item.id} item={item} queue={queue} selected={selected.has(item.id)} onSelect={checked=>setSelected(old=>{const next=new Set(old);if(checked)next.add(item.id);else next.delete(item.id);return next;})} onCancel={()=>setCancelTargets([item.id])} onRetry={()=>setRetryTargets([item.id])} />)}</ul>}
       <div className="panel-footer muted small">{live ? '重新整理會失去未受理的本機檔案；已受理工作可由收據及任務頁找回。清除列表不會刪除圖片。' : t.queueNote}</div>
     </section>
     {live && <section className="panel panel-body"><CollapsibleSection title="已受理的上傳收據" summary="查看後端受理紀錄；不代表掃描或永久儲存成功。" defaultOpen={snapshot.items.some(i=>i.acceptance==='acceptance_unknown')}><ReceiptHistory api={api}/></CollapsibleSection></section>}
@@ -125,7 +145,8 @@ function UploadProgress({ item }: { item: QueueItem }) {
 function PipelineLegend() {
   return <details className="pipeline-legend"><summary>進度圖例</summary><div className="pipeline-legend-items">{Object.entries(trackLabels).map(([state, text]) => <span key={state}><span className={`legend-swatch track-${state}`} />{text}</span>)}</div><p className="muted small">第一列依序為傳輸、受理、安全檢查、儲存、AI 分析。第二列是後端實際工作步驟；指向或聚焦各線段可查看名稱。只有傳輸使用真實百分比。</p></details>;
 }
-function UploadRow({ item, queue }: { item: QueueItem; queue: UploadQueuePort }) {
+function UploadRow({ item, queue, selected, onSelect, onCancel, onRetry }: { item: QueueItem; queue: UploadQueuePort; selected: boolean; onSelect: (checked:boolean)=>void; onCancel: ()=>void; onRetry: ()=>void }) {
+  const unavailable = cancelReason(queue,item);
   const [failedPreview, setFailedPreview] = useState<string | null>(null);
   const preview = safePreview(item);
   const fallback = item.security === 'passed' && item.ingestion === 'stored' && item.followState === 'observed' && item.post && /^[1-9][0-9]{0,15}$/.test(item.post.postId) ? `/v1/booru/posts/${item.post.postId}/media/preview` : null;
@@ -133,6 +154,7 @@ function UploadRow({ item, queue }: { item: QueueItem; queue: UploadQueuePort })
   const visiblePreview = preview && preview !== failedPreview ? preview : fallback && fallback !== failedFallback && fallback !== failedPreview ? fallback : null;
   const tone = item.transfer === 'blocked' && queue.mode === 'offline' ? 'offline' : issue(item) ? 'warning' : item.ingestion === 'stored' ? 'good' : 'neutral';
   return <li className="upload-item">
+    <label className="checkbox-label"><input type="checkbox" aria-label={'選取 '+item.name} checked={selected && !unavailable} disabled={!!unavailable} onChange={e=>onSelect(e.target.checked)}/></label>
     <div className="file-placeholder queue-preview" title={visiblePreview ? '後端授權縮圖' : item.ingestion === 'stored' ? '縮圖尚未取得' : '等待安全檢查及入庫'}>{visiblePreview ? <img key={visiblePreview} className="queue-safe-preview" src={visiblePreview} alt="已儲存圖片" loading="lazy" decoding="async" onError={() => { if (visiblePreview === preview) setFailedPreview(visiblePreview); else setFailedFallback(visiblePreview); }} /> : <Icon name={item.ingestion === 'stored' ? 'check' : 'image'} />}</div>
     <div className="upload-info"><strong title={item.name}>{item.name}</strong><span className="muted small">{formatBytes(item.size)}{item.reason ? ` · ${item.reason === 'offline' ? '離線' : item.reason}` : ''}</span>
       {queue.mode === 'live' ? <UploadProgress item={item} /> : <span className="small muted">{label(item.acceptance)} / {t.notChecked} / {t.notStored}</span>}
@@ -142,15 +164,18 @@ function UploadRow({ item, queue }: { item: QueueItem; queue: UploadQueuePort })
       {item.followState === 'unavailable' && <span className="small muted">後端狀態暫時無法更新</span>}
       {item.externalTransfer === 'failed' && <span className="small">外傳核准未成立，請檢查任務</span>}
       {item.error && <span className="small" role="alert">{item.error}</span>}
+      {item.cancellation && <span className="small" role="status">{cancelLabels[item.cancellation]} · {item.cancellationMessage}</span>}
       {item.acceptance === 'acceptance_unknown' && <span className="small">需先查收據，不能判定未受理。</span>}
     </div>
     <Badge tone={tone}>{item.jobState === 'failed' ? '處理失敗' : item.ingestion === 'stored' ? '已儲存' : label(item.transfer)}</Badge>
     <div className="button-row">
       {item.post && item.ingestion === 'stored' && <Link className="text-link" href={`/posts/${encodeURIComponent(item.post.instanceId)}/${encodeURIComponent(item.post.postId)}`}>查看圖片</Link>}
       {item.jobId && <Link className="text-link" href={'/jobs/' + encodeURIComponent(item.jobId)}>檢視後端工作</Link>}
-      {['blocked','transfer_failed'].includes(item.transfer) && <button className="icon-button" aria-label={`${t.retry} ${item.name}`} onClick={() => queue.retry(item.id)}><Icon name="refresh" /></button>}
-      {!['client_rejected','canceled','transferred'].includes(item.transfer) && item.acceptance !== 'acceptance_unknown' && <button className="button small-button" onClick={() => queue.cancel(item.id)}>{t.cancel}</button>}
-      <button disabled={item.transfer === 'transferring' || item.acceptance === 'acceptance_unknown'} className="icon-button" aria-label={`${t.remove} ${item.name}`} onClick={() => queue.remove(item.id)}><Icon name="close" /></button>
+      {retryable(item) && <button className="icon-button" disabled={queue.getSnapshot().paused} aria-label={t.retry+' '+item.name} onClick={onRetry}><Icon name="refresh" /></button>}
+      <button className="button small-button" disabled={!!unavailable} onClick={onCancel}>{t.cancel}</button>
+      {unavailable && <small className="muted">{unavailable}</small>}
+      {item.cancellation && ['receipt_unknown','job_blocked','job_unknown','job_pending'].includes(item.cancellation) && <button className="button small-button" onClick={()=>queue.recheckCancellation?.(item.id)}>重新查證</button>}
+      <button disabled={!removable(item) && item.transfer!=='awaiting_confirmation'}  className="icon-button" aria-label={`${t.remove} ${item.name}`} onClick={() => queue.remove(item.id)}><Icon name="close" /></button>
     </div>
   </li>;
 }

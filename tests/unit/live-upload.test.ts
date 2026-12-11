@@ -59,3 +59,41 @@ test('ambiguous upload first looks up receipt and does not re-send when accepted
     assert.equal(submits, 1); assert.equal(lookups, 1); assert.equal(queue.getSnapshot().items[0]?.acceptance, 'staged');
   } finally { queue.dispose(); }
 });
+
+test('canceling an active transfer reconciles a late receipt without resubmission', async () => {
+  let submits = 0, cancels = 0, lookupKey = '';
+  let settle: ((receipt: UploadReceipt) => void) | undefined;
+  let jobState = 'running';
+  const api: UploadAPI = {
+    submit: (intent) => { submits++; return new Promise(resolve => { settle = resolve; lookupKey = intent.idempotencyKey; }); },
+    lookupReceipt: async key => ({ ...receipt, idempotencyKey: key }),
+    listReceipts: async () => ({items:[],nextCursor:null,total:null}),
+  };
+  const job = () => ({id: receipt.jobId, assetId: receipt.assetId, plan: receipt.plan, state: jobState, cursor: '2', post: null, storageState: null, securityState: null, aiState: null});
+  const queue = new LiveUploadQueue(config,api,async()=>job(),{available:()=>true,request:async()=>{cancels++;jobState='cancel_requested';return {kind:'confirmed',value:job()};}});
+  try {
+    queue.add([file()],meta); queue.confirm(drafts(queue),meta,null,false);
+    const id = queue.getSnapshot().items[0]!.id;
+    queue.cancel(id);
+    queue.add([file()],meta); queue.start();
+    assert.equal(submits,1);
+    settle?.({...receipt,idempotencyKey:lookupKey}); await tick(); await tick();
+    assert.equal(cancels,1);
+    assert.equal(queue.getSnapshot().items[0]?.acceptance,'staged');
+    assert.equal(queue.getSnapshot().items[1]?.transfer,'awaiting_confirmation');
+    queue.retry(id);queue.cancel(id);await tick();
+    assert.equal(submits,1);assert.equal(cancels,1);
+  } finally {queue.dispose();}
+});
+test('unknown canceled receipt is read-only and cannot be cleared or retried', async () => {
+  let submits=0,lookups=0;
+  const api:UploadAPI={submit:async()=>{submits++;throw new AppError('acceptance_unknown','unknown');},lookupReceipt:async()=>{lookups++;return null;},listReceipts:async()=>({items:[],nextCursor:null,total:null})};
+  const q=new LiveUploadQueue(config,api);
+  try{
+    q.add([file()],meta);q.confirm(drafts(q),meta,null,false);await tick();
+    const id=q.getSnapshot().items[0]!.id;q.cancel(id);await tick();
+    assert.equal(q.getSnapshot().items[0]?.cancellation,'receipt_unknown');
+    q.retry(id);q.clearInactive();q.remove(id);q.recheckCancellation(id);await tick();
+    assert.equal(submits,1);assert.equal(lookups,2);assert.equal(q.getSnapshot().items.length,1);
+  }finally{q.dispose();}
+});

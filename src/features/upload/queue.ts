@@ -28,6 +28,8 @@ export class UploadQueue implements UploadQueuePort {
   retry(id: string): void { if (!this.getSnapshot().paused) this.change((item) => item.id === id && item.transfer === 'blocked' ? { ...item, reason: 'offline' } : item); }
   setPaused(paused: boolean): void { this.change((item) => paused && item.transfer === 'local_queued' ? { ...item, transfer: 'paused' } : !paused && item.transfer === 'paused' ? { ...item, transfer: 'local_queued' } : item, paused); }
   cancel(id: string): void { this.change((item) => item.id === id && !['client_rejected', 'canceled'].includes(item.transfer) ? { ...item, transfer: 'canceled' } : item); }
+  cancellationReason(id: string): string | null { const item = this.getSnapshot().items.find(x=>x.id===id); return !item || ['client_rejected','canceled'].includes(item.transfer) ? '項目已結束或不存在。' : null; }
+  cancelMany(ids: readonly string[]): void { for (const id of new Set(ids)) if (this.cancellationReason(id) === null) this.cancel(id); }
   remove(id: string): void { this.store.publish(this.getSnapshot().items.filter((item) => item.id !== id)); }
   clearInactive(): void { this.store.publish(this.getSnapshot().items.filter((item) => !['client_rejected', 'canceled'].includes(item.transfer))); }
   dispose(): void { this.disposed = true; this.store.dispose(); }

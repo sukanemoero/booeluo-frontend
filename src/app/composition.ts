@@ -1,5 +1,5 @@
 import type { RuntimeConfig } from './config.ts';
-import { createCapabilityCatalog, createDeferredPorts } from './capabilities.ts';
+import { capabilityContext, createCapabilityCatalog, createDeferredPorts } from './capabilities.ts';
 import { createUploadTransport } from '../infrastructure/http/upload.ts';
 import { createEventStreamTransport } from '../infrastructure/http/events.ts';
 import { createHttpClient } from '../infrastructure/http/client.ts';
@@ -16,9 +16,12 @@ export function createScope(config: RuntimeConfig) {
   const status = new StatusController(http ? createLiveSystemAPI(http, config.modules.system.checkTimeoutMs) : createOfflineSystemAPI(), config.modules.system.checkTimeoutMs, config.dataSource.mode);
   const upload = http ? createLiveUploadAPI(http, createUploadTransport()) : createOfflineUploadAPI();
   const jobs = http ? createLiveJobsAPI(http) : createOfflineJobsAPI();
-  const queue = http ? new LiveUploadQueue(config.modules.upload, upload, jobs.getJob) : new UploadQueue(config.modules.upload);
   const deferred = createDeferredPorts();
   const capabilities = createCapabilityCatalog(config, deferred);
+  const queue = http ? new LiveUploadQueue(config.modules.upload, upload, jobs.getJob, {
+    available: () => capabilities.resolve(capabilityContext(config.dataSource.mode, status.getSnapshot()))['jobs.workspace']?.canInvoke === true,
+    request: jobs.requestCancel,
+  }) : new UploadQueue(config.modules.upload);
   return {
     config, status, queue, deferred, capabilities,
     operations: http ? createLiveOperationsAPI(http) : null,
