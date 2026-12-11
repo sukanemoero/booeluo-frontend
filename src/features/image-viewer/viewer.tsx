@@ -103,6 +103,7 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, actions, v
       if(modal.open)modal.close();
       document.body.style.overflow=overflow;
       if(session.origin.isConnected)session.origin.focus({preventScroll:true});
+      else document.querySelector<HTMLElement>('[data-viewer-key]')?.focus({preventScroll:true});
     };
   },[session]);
   useEffect(()=>()=>{request.current?.abort();request.current=null;},[]);
@@ -167,13 +168,14 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, actions, v
       <div className="button-row"><button type="button" className="button small-button" disabled={paging||!canMove(-1)} onClick={()=>void move(-1)}>上一張</button><span aria-live="polite">{index+1} / {page.items.length}（已載入）</span><button type="button" className="button small-button" disabled={paging||!canMove(1)} onClick={()=>void move(1)}>下一張</button></div>
       <div className="button-row"><span className="muted small">{session.source.label}</span><button className="button small-button" type="button" aria-expanded={panel} onClick={()=>setPanel(v=>!v)}>{panel?'收合資訊':'展開資訊'}</button><button className="button small-button" type="button" onClick={onClose}>關閉</button></div>
     </header>
-    {pageError&&<p role="alert">{pageError}</p>}{paging&&<p role="status">正在讀取相鄰頁面…</p>}
+    {loadedPages.current>=12&&<p className="small muted">已達本次瀏覽的跨頁載入上限，請返回集合繼續瀏覽。</p>}{pageError&&<p role="alert">{pageError}</p>}{paging&&<p role="status">正在讀取相鄰頁面…</p>}
     <div className={'floating-image-layout'+(panel?'':' panel-collapsed')}>
       {image?<ImageStage key={current+':'+attempt} image={image} concealed={concealed} origin={current===session.key?session.bounds:null} move={d=>void move(d)}/>:<div className="floating-image-viewport"><p role="status">{readState?.error??'正在確認圖片與版本…'}</p>{readState?.error&&<button className="button" onClick={()=>setAttempt(v=>v+1)}>重新讀取</button>}</div>}
       <aside className="floating-image-details" hidden={!panel} aria-label="圖片資訊">
         <h2>{image?.title??entry?.title??'圖片'}</h2>
         {entry&&<Link className="button" href={entry.href}>完整圖片資訊</Link>}
         {image&&<><p>{contentRatingLabel(image.rating)}</p><dl>{image.details.map(([name,value])=><div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl><h3>正式標籤</h3><p>{image.tags.join(' · ')||'未取得'}</p><h3>AI 描述</h3><p>{image.caption??'未取得或尚未分析'}</p>{actions?.(image,remove)}</>}
+        {!image&&<div className="button-row"><button type="button" disabled>Soft Delete / 軟刪除</button><button type="button" disabled>Hard Delete / 永久刪除</button><p className="small muted">尚未確認圖片或刪除能力。</p></div>}
       </aside>
     </div>
   </dialog>;

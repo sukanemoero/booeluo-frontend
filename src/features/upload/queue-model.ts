@@ -13,6 +13,7 @@ export type QueueItem = Readonly<{
   cancellationMessage?: string;
   jobId?: string; assetId?: string; jobState?: string; jobCursor?: string; post?: PostRef | null; previewAvailable?: boolean; steps?: readonly ProcessingStep[]; followState?: 'pending' | 'observed' | 'unavailable';
   plan?: string; writebackOptOut?: boolean; writebackReason?: string | null;
+  storageUncertain?: boolean;
   outcome?: JobOutcome | null; progress?: JobProgress | null; missingEvidence?: readonly string[];
   bytesSent?: number; bytesTotal?: number | null; externalTransfer?: 'approved' | 'failed' | null; error?: string;
   tags: string; source: string;

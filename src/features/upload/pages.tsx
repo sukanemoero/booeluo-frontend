@@ -15,7 +15,7 @@ const label = (value: string) => labels[value] ?? value;
 const terminal = (item: QueueItem) => !!item.jobState && ['succeeded','failed','canceled','superseded'].includes(item.jobState);
 const issue = (item: QueueItem) => ['blocked','client_rejected','transfer_failed'].includes(item.transfer) || ['blocked','rejected'].includes(item.security) || ['failed','needs_reconciliation'].includes(item.ingestion) || ['failed','blocked','partial'].includes(item.ai) || item.jobState === 'failed' || item.outcome === 'partial' || item.followState === 'unavailable';
 const planNames: Readonly<Record<UploadPlan, string>> = { 'p1-storage-v2': '僅儲存與 Metadata', 'p2-semantic-v3': '基礎 AI 分析', 'p2-semantic-v4': '語意與氛圍', 'p2-semantic-v5': '細粒度分析', 'p2-semantic-v6': '細粒度分析＋獨立 NSFW' };
-const removable = (item: QueueItem) => item.acceptance !== 'acceptance_unknown' && item.ingestion !== 'needs_reconciliation' && (!item.cancellation || ['confirmed','finished','rejected'].includes(item.cancellation)) && (['canceled','client_rejected'].includes(item.transfer) || terminal(item));
+const removable = (item: QueueItem) => item.acceptance !== 'acceptance_unknown' && item.ingestion !== 'needs_reconciliation' && !item.storageUncertain && (!item.cancellation || ['confirmed','finished','rejected'].includes(item.cancellation)) && (['canceled','client_rejected'].includes(item.transfer) || terminal(item));
 const cancelReason = (queue: UploadQueuePort, item: QueueItem): string | null => queue.cancellationReason ? queue.cancellationReason(item.id) : '取消功能尚未提供。';
 const retryable = (item: QueueItem) => !item.cancellation && ['blocked','transfer_failed'].includes(item.transfer);
 const cancelLabels: Record<string,string> = { receipt_pending:'查證受理中',receipt_unknown:'受理結果仍未知',job_waiting:'等待取消工作',job_sending:'提出取消中',job_pending:'已提出取消，等待後端',job_unknown:'取消結果未知',job_blocked:'工作取消受阻',confirmed:'已確認取消',finished:'工作已結束',rejected:'取消請求被拒絕' };
@@ -110,6 +110,7 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
           <button className="button small-button" disabled={!cancelableItems.some(item=>selected.has(item.id))} onClick={()=>setCancelTargets(cancelableItems.filter(item=>selected.has(item.id)).map(item=>item.id))}>取消選取</button>
           <button className="button small-button" disabled={!cancelableItems.length} onClick={()=>setCancelTargets(cancelableItems.map(item=>item.id))}>取消全部</button>
           <button className="button small-button" disabled={snapshot.paused || !retryItems.length} onClick={()=>setRetryTargets(retryItems.map(item=>item.id))}>重試傳輸失敗</button>
+          <span className="small muted">已受理的失敗工作請至 Jobs 依工作重試政策操作；不會重新上傳。</span>
           <button className="button small-button" disabled={!snapshot.items.some(removable)} onClick={() => queue.clearInactive()}>{live ? '清除已結束項目' : t.clearInactive}</button>
           <button className="button primary small-button" disabled={!canStart} onClick={confirm}>{live ? '確認送出' : t.start}</button>
         </div>

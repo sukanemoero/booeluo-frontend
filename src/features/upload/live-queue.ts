@@ -201,12 +201,14 @@ export class LiveUploadQueue implements UploadQueuePort {
       this.store.patch(id, { cancellation: 'job_sending' });
       const result = await this.jobCancellation.request(job.id, { signal: ctrl.signal });
       if (!valid()) return;
+      if (['confirmed','finished'].includes(this.getSnapshot().items.find(x=>x.id===id)?.cancellation??'')) return;
       this.store.patch(id, { cancellation: result.kind === 'ambiguous' ? 'job_unknown' : 'job_pending',
         cancellationMessage: result.kind === 'ambiguous' ? '取消結果未知；只會重新讀取工作。' : '後端已收到取消請求，等待終態。' });
       this.schedulePoll(0);
     } catch (error) {
       if (!valid()) return;
       const latest = this.getSnapshot().items.find(x => x.id === id);
+      if (latest?.cancellation==='confirmed'||latest?.cancellation==='finished')return;
       const failure = safeError(error);
       const uncertain = ['acceptance_unknown', 'timeout', 'unavailable', 'offline', 'unknown', 'canceled'].includes(failure.code);
       this.store.patch(id, { cancellation: latest?.acceptance !== 'staged' ? 'receipt_unknown' : sending ? (uncertain ? 'job_unknown' : 'rejected') : 'job_blocked', cancellationMessage: failure.message });
@@ -215,7 +217,7 @@ export class LiveUploadQueue implements UploadQueuePort {
   }
   remove(id: string): void {
     const item = this.getSnapshot().items.find((x) => x.id === id);
-    if (!item || this.active.has(id) || this.cancellationWork.has(id) || item.acceptance === 'acceptance_unknown' || (item.acceptance === 'staged' && (!item.jobState || !finished.has(item.jobState))) || (item.cancellation && !['confirmed','finished','rejected'].includes(item.cancellation)) || item.ingestion === 'needs_reconciliation') return;
+    if (!item || this.active.has(id) || this.cancellationWork.has(id) || item.acceptance === 'acceptance_unknown' || (item.acceptance === 'staged' && (!item.jobState || !finished.has(item.jobState))) || (item.cancellation && !['confirmed','finished','rejected'].includes(item.cancellation)) || (item.ingestion === 'needs_reconciliation' || item.storageUncertain)) return;
     this.drafts.delete(id); this.intents.delete(id); this.reconcile.delete(id);
     this.polling.get(id)?.abort(); this.polling.delete(id);
     this.store.publish(this.getSnapshot().items.filter((x) => x.id !== id));
@@ -237,7 +239,8 @@ export class LiveUploadQueue implements UploadQueuePort {
     if (this.disposed || !this.started || this.getSnapshot().paused) return;
     for (const item of this.getSnapshot().items) {
       if (this.active.size >= this.config.maxConcurrent) break;
-      if (item.transfer !== 'local_queued' || this.active.has(item.id) || item.cancellation) continue;
+      const latest = this.getSnapshot().items.find(x=>x.id===item.id);
+      if (this.getSnapshot().paused || latest?.transfer !== 'local_queued' || this.active.has(item.id) || latest.cancellation) continue;
       const intent = this.intents.get(item.id);
       if (!intent) continue;
       const ctrl = new AbortController(); this.active.set(item.id, ctrl);
@@ -279,7 +282,7 @@ export class LiveUploadQueue implements UploadQueuePort {
       if (!prior || (prior.jobCursor !== undefined && Number(j.cursor) < Number(prior.jobCursor))) return;
       const cancellation = prior.cancellation && j.state === 'canceled' ? 'confirmed' as const : prior.cancellation && finished.has(j.state) ? 'finished' as const : prior.cancellation && j.state === 'cancel_requested' ? 'job_pending' as const : prior.cancellation;
       this.store.patch(item.id, { ...(cancellation ? { cancellation } : {}), jobState: j.state, jobCursor: j.cursor, plan: j.plan,
-        security: securityState(j.securityState), ingestion: ingestionState(j.ingestionState ?? j.storageState), ai: j.plan === storagePlan ? 'disabled' : aiState(j.aiState), post: j.post,
+        storageUncertain: j.storageState==='uncertain'||j.storageState==='unresolved', security: securityState(j.securityState), ingestion: ingestionState(j.ingestionState ?? j.storageState), ai: j.plan === storagePlan ? 'disabled' : aiState(j.aiState), post: j.post,
         previewAvailable: j.previewAvailable === true, steps: Object.freeze((j.steps ?? []).map((s) => Object.freeze({ ...s }))),
         outcome: j.outcome ?? null, progress: j.progress ?? null, missingEvidence: j.missingEvidence ?? [],
         ...(typeof j.writebackOptOut === 'boolean' ? { writebackOptOut: j.writebackOptOut } : {}), writebackReason: j.writebackReason ?? null,
