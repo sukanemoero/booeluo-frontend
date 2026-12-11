@@ -95,3 +95,7 @@ corepack yarn release:check
 Run container acceptance separately before using the deployment templates. Record actual tool versions and final source/commit hash. Do not claim release acceptance until the remaining gates complete successfully.
 
 Historical scope-aware evidence: [report](verification/report.json), [component compatibility](verification/component-compatibility.json), [HTTP checks](verification/http-checks.json). Verification did not modify the backend.
+
+## UX and queue management candidate
+
+The feature branch adds fixture/unit coverage for deferred batch confirmation, receipt-aware cancellation, ordered viewer navigation, rating concealment, guarded deletion, disabled mutations and ambiguous readback. The content-rating browser fixture now exercises the floating dialog before the existing detail route. These additions are not evidence of an executed full suite. Full dependency-pinned typecheck, boundary checks, build and browser verification are required before merge; do not infer deployment support from source contracts. The earlier reports above are historical.

@@ -22,6 +22,7 @@ access control on a network deployment.
 | Client | Allowlisted library, media, uploads, jobs, search, analysis and asset transfer approval |
 | Admin read | Allowlisted health, worker, messaging, provider, storage and writeback diagnostics |
 | Admin write | Only writeback settings, proposal decisions and incident resolution; disabled by default |
+| Guarded soft delete | Client identity, explicit admin-write opt-in and current Post delete capability; only Booru soft delete and bound Asset deletion-intent |
 
 Admin mutations require `BOOELUO_WEB_ADMIN_WRITES=1`, an admin token and a direct
 loopback peer, in addition to the same-origin mutation checks. The flag is
@@ -88,3 +89,9 @@ No claim of freedom from vulnerabilities is made.
 
 Report security issues privately to the repository owner. Do not publish private
 images, credentials or exploitable configuration details in issues or reports.
+
+## Frontend deletion and cancellation
+
+The guarded soft-delete flow requires a current Post read, the backend's own delete capability, a fixed target and an explicit UTF-8 reason of at most 200 bytes. An Asset-linked Post requires recording its deletion intent before the Booru mutation. The gateway retains the same client identity used for reads: the admin-write flag never elevates that identity. No hard-delete or operator lifecycle-confirmation endpoint is exposed. A missing/ambiguous response locks the target in memory; readback only, no replay. This local lock is not persistent or a replacement for backend lifecycle reconciliation.
+
+Upload drafts do not dispatch until explicitly confirmed as a batch. Abort is not evidence of non-acceptance: cancellation of an uncertain transfer looks up the original receipt key and never automatically retransmits. A backend cancellation request is not a terminal cancellation or deletion of stored data. No production data or external provider tests are authorized by this feature.
