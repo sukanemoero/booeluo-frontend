@@ -6,9 +6,11 @@ import { ServerStatus } from '../features/system/ui.ts';
 import { t } from '../shared/text.ts';
 import { Link, useNavigate } from '../shared/navigation.tsx';
 import { Icon, type IconName } from '../shared/ui/Icon.tsx';
+import { useInformationDensity } from '../shared/ui/Information.tsx';
 type NavItem = { path: string; label: string; icon: IconName };
 export function Shell({ config, status, location, children, uploadPanel }: { config: RuntimeConfig; status: StatusController; location: string; children: ReactNode; uploadPanel: ReactNode }) {
   const navigate = useNavigate();
+  const { density } = useInformationDensity();
   const snapshot = useSyncExternalStore(status.subscribe, status.getSnapshot);
   const offlineMode = config.dataSource.mode === 'offline';
   const [mobile, setMobile] = useState(false);
@@ -16,7 +18,7 @@ export function Shell({ config, status, location, children, uploadPanel }: { con
   const dialog = useRef<HTMLDialogElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
   const groups: { label: string; items: NavItem[] }[] = [
-    { label: 'LIBRARY', items: [{ path: '/posts', label: t.posts, icon: 'grid' }, ...(config.modules.upload.enabled ? [{ path: '/upload', label: t.upload, icon: 'upload' as const }] : []), { path: '/tags', label: t.tags, icon: 'tag' }, { path: '/pools', label: t.pools, icon: 'folder' }, { path: '/favorites', label: t.favorites, icon: 'heart' }, { path: '/history', label: t.history, icon: 'clock' }] },
+    { label: 'LIBRARY', items: [{ path: '/posts', label: t.posts, icon: 'grid' }, ...(config.modules.upload.enabled ? [{ path: '/upload', label: t.upload, icon: 'upload' as const }] : []), { path: '/tags', label: t.tags, icon: 'tag' }, { path: '/pools', label: t.pools, icon: 'folder' }, { path: '/history', label: '上傳歷史', icon: 'clock' }] },
     ...(config.modules.search.enabled ? [{ label: 'EXPLORE', items: [{ path: '/search', label: t.search, icon: 'search' as const }] }] : []),
     { label: 'WORKSPACE', items: [...(config.modules.jobs.enabled ? [{ path: '/jobs', label: t.jobs, icon: 'jobs' as const }] : []), { path: '/system', label: t.system, icon: 'server' }, { path: '/settings', label: t.settings, icon: 'settings' }] },
   ];
@@ -28,13 +30,13 @@ export function Shell({ config, status, location, children, uploadPanel }: { con
   }, [mobile]);
   useEffect(() => { setMobile(false); }, [location]);
   useEffect(() => { const main = document.getElementById('main-content'); main?.focus({ preventScroll: true }); window.scrollTo({ top: 0 }); }, [location]);
-  function search(event: FormEvent) { event.preventDefault(); navigate(`/posts${query ? `?tags=${encodeURIComponent(query.slice(0, 500))}` : ''}`); }
+  function search(event: FormEvent) { event.preventDefault(); navigate(`/posts${query ? `?tags=${encodeURIComponent(query.slice(0, 1024))}` : ''}`); }
   function nav() {
     return <>
       <Link className="brand" href="/posts" onClick={close}><span className="brand-mark">b</span><span>{config.app.name}<small>PRIVATE COLLECTION</small></span></Link>
       <nav aria-label="Main navigation">{groups.map((group) => <section className="nav-group" key={group.label}>
         <h2>{group.label}</h2>
-        {group.items.map((item) => <Link key={item.path} href={item.path} onClick={close} className={`nav-item ${location.split('?')[0] === item.path || (item.path === '/posts' && location.startsWith('/posts/')) || (item.path === '/jobs' && location.startsWith('/jobs/')) ? 'active' : ''}`} aria-current={location.split('?')[0] === item.path ? 'page' : undefined}>
+        {group.items.map((item) => <Link key={item.path} href={item.path} onClick={close} className={`nav-item ${location.split('?')[0] === item.path || (item.path === '/posts' && (location.startsWith('/posts/') || location.startsWith('/asset/'))) || (item.path === '/jobs' && location.startsWith('/jobs/')) || (item.path === '/pools' && location.startsWith('/pools/')) ? 'active' : ''}`} aria-current={location.split('?')[0] === item.path ? 'page' : undefined}>
           <Icon name={item.icon} /><span>{item.label}</span>{item.path === '/upload' && <span className="nav-plus">+</span>}
         </Link>)}
       </section>)}</nav>
@@ -46,14 +48,14 @@ export function Shell({ config, status, location, children, uploadPanel }: { con
     : snapshot.state === 'degraded' ? { text: '後端已回應，但部分功能受限或尚未確認。', label: 'DEGRADED' }
     : snapshot.state === 'unknown' ? { text: snapshot.checking ? '正在檢查後端服務。' : '尚未確認後端狀態，請查看系統診斷。', label: 'CHECKING / UNKNOWN' }
     : null;
-  return <div className="app-shell">
+  return <div className="app-shell" data-information-density={density}>
     <a className="skip-link" href="#main-content">{t.skip}</a>
     <aside className="sidebar">{nav()}</aside>
     <dialog ref={dialog} className="mobile-dialog" aria-label={t.menu} onClose={() => { setMobile(false); menuButton.current?.focus(); }} onClick={(event) => { if (event.target === event.currentTarget) close(); }}><div className="mobile-sidebar"><button className="icon-button mobile-close" aria-label={t.close} onClick={close}><Icon name="close" /></button>{nav()}</div></dialog>
     <div className="main-shell">
       <header className="topbar">
         <button ref={menuButton} className="icon-button menu-button" aria-label={t.menu} aria-expanded={mobile} onClick={() => setMobile(true)}><Icon name="menu" /></button>
-        <form className="header-search" onSubmit={search}><Icon name="search" /><label className="sr-only" htmlFor="header-search">{t.nativeSearch}</label><input id="header-search" type="search" maxLength={500} value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t.searchPlaceholder} /><button className="icon-button" aria-label={t.submitSearch}><Icon name="arrow" /></button></form>
+        <form className="header-search" onSubmit={search}><Icon name="search" /><label className="sr-only" htmlFor="header-search">{t.nativeSearch}</label><input id="header-search" type="search" maxLength={1024} value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t.searchPlaceholder} /><button className="icon-button" aria-label={t.submitSearch}><Icon name="arrow" /></button></form>
         <Link className="header-status-link" href="/system"><ServerStatus status={status} compact /></Link>
       </header>
       {banner && <div className={`offline-banner connection-banner banner-${offlineMode ? 'offline' : snapshot.state}`} role="status"><Icon name={offlineMode || snapshot.state === 'offline' ? 'offline' : 'server'} /><span>{banner.text}</span><span className="banner-label">{banner.label}</span></div>}

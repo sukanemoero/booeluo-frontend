@@ -5,7 +5,7 @@ export function libraryCapabilities(): readonly CapabilityDefinition[] {
     { id: 'library.tags', label: '標籤', configured: true, implemented: true, dependency: 'booru', workspace: true },
     { id: 'library.pools', label: '圖片集', configured: true, implemented: true, dependency: 'booru', workspace: true },
     { id: 'library.favorites', label: '收藏', configured: true, implemented: false },
-    { id: 'library.history', label: '歷史紀錄', configured: true, implemented: false },
-    { id: 'library.metadata-edit', label: '編輯 Metadata', configured: true, implemented: false },
+    { id: 'library.history', label: '上傳歷史', configured: true, implemented: true, dependency: 'processing', workspace: true },
+    { id: 'library.metadata-edit', label: '編輯 Metadata（逐 Post 授權）', configured: true, implemented: true, dependency: 'booru-edit' },
   ];
 }

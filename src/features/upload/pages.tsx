@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { t } from '../../shared/text.ts';
 import { Badge, EmptyState, formatBytes, Notice, PageHeader, Loading, OfflineState } from '../../shared/ui/common.tsx';
 import { Icon } from '../../shared/ui/Icon.tsx';
@@ -6,31 +6,41 @@ import { Link } from '../../shared/navigation.tsx';
 import type { UploadConfig } from './config.ts';
 import type { FileDescriptor, QueueItem, UploadQueuePort } from './queue.ts';
 import type { UploadAPI } from './contract.ts';
+import { isUploadPlan, planSelectable, preferredUploadPlan, usesAI, uploadPlanVersions, type UploadPlan, type UploadPlanCatalog } from '../../core/upload-plans.ts';
 import { useRequest } from '../../shared/use-request.ts';
 import { uploadTracks, processingTracks, safePreview, type Track } from './progress.ts';
+import { CollapsibleSection, SummaryStrip, TechnicalDetails } from '../../shared/ui/Information.tsx';
 const labels: Record<string, string> = { local_queued: '等待上傳', paused: '已暫停', blocked: '受阻', client_rejected: '本機規則拒絕', canceled: '已取消', transferring: '傳輸中', transferred: '已受理', transfer_failed: '傳輸未確認', unknown: '尚未確認', not_accepted: '未受理', acceptance_unknown: '受理結果未知', staged: '已受理', not_checked: '尚未檢查', pending: '等待處理', scanning: '掃描中', validating: '驗證中', passed: '已通過', rejected: '已拒絕', not_started: '尚未開始', queued: '排隊中', running: '處理中', retry_wait: '等待重試', needs_reconciliation: '待對帳', duplicate: '圖片已存在', stored: '已儲存', failed: '失敗', disabled: '已停用', partial: '部分完成', succeeded: '已完成', superseded: '已取代', cancel_requested: '取消確認中' };
 const label = (value: string) => labels[value] ?? value;
 const terminal = (item: QueueItem) => !!item.jobState && ['succeeded','failed','canceled','superseded'].includes(item.jobState);
-const issue = (item: QueueItem) => ['blocked','client_rejected','transfer_failed'].includes(item.transfer) || ['blocked','rejected'].includes(item.security) || ['failed','needs_reconciliation'].includes(item.ingestion) || ['failed','blocked','partial'].includes(item.ai) || item.jobState === 'failed' || item.followState === 'unavailable';
+const issue = (item: QueueItem) => ['blocked','client_rejected','transfer_failed'].includes(item.transfer) || ['blocked','rejected'].includes(item.security) || ['failed','needs_reconciliation'].includes(item.ingestion) || ['failed','blocked','partial'].includes(item.ai) || item.jobState === 'failed' || item.outcome === 'partial' || item.followState === 'unavailable';
+const planNames: Readonly<Record<UploadPlan, string>> = { 'p1-storage-v2': '僅儲存與 Metadata', 'p2-semantic-v3': '基礎 AI 分析', 'p2-semantic-v4': '語意與氛圍', 'p2-semantic-v5': '細粒度分析', 'p2-semantic-v6': '細粒度分析＋獨立 NSFW' };
 const removable = (item: QueueItem) => ['canceled','client_rejected'].includes(item.transfer) || terminal(item);
-export function UploadPage({ queue, api, config, analysisEnabled, aiPlanAvailable = null }: { api: UploadAPI; queue: UploadQueuePort; config: UploadConfig; analysisEnabled: boolean; aiPlanAvailable?: boolean | null }) {
+export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = null }: { api: UploadAPI; queue: UploadQueuePort; config: UploadConfig; analysisEnabled: boolean; planCatalog?: UploadPlanCatalog | null }) {
   const snapshot = useSyncExternalStore(queue.subscribe, queue.getSnapshot);
   const [tags, setTags] = useState(''); const [source, setSource] = useState('');
-  const [analyze, setAnalyze] = useState(false); const [approved, setApproved] = useState(false);
+  const [analyze, setAnalyze] = useState(false); // Offline metadata only.
+  const [selectedPlan, setSelectedPlan] = useState<UploadPlan | null>(null);
+  const [approvedPlan, setApprovedPlan] = useState<UploadPlan | null>(null);
+  const [writebackOptOut, setWritebackOptOut] = useState(false);
   const live = queue.mode === 'live';
   const [notice, setNotice] = useState(''); const [filter, setFilter] = useState<'all' | 'active' | 'issues'>('all');
   const [dragging, setDragging] = useState(false); const input = useRef<HTMLInputElement>(null);
-  const aiAllowed = !live || aiPlanAvailable === true;
+  const plan = selectedPlan ?? preferredUploadPlan(planCatalog, analysisEnabled);
+  const planAllowed = planSelectable(planCatalog, plan, analysisEnabled);
+  const needsApproval = usesAI(plan);
+  const approved = approvedPlan === plan && planAllowed;
+  useEffect(() => { if (!planAllowed) setApprovedPlan(null); }, [planAllowed]);
   function add(files: FileList | null) {
     if (!files) return;
     const descriptors: FileDescriptor[] = [];
-    if (live && analyze && !aiAllowed) { setNotice('AI 方案目前不可選；請取消 AI 分析後再加入檔案。'); return; }
-    if (live && analyze && !approved) { setNotice('請先確認這批圖片及衍生資料已獲外傳核准。'); return; }
+    if (live && !planAllowed) { setNotice('所選方案目前不可用；請選擇其他方案或重新查詢系統狀態。'); return; }
+    if (live && needsApproval && !approved) { setNotice('請先確認這批圖片及衍生資料已獲外傳核准。'); return; }
     const count = Math.min(files.length, config.maxFilesPerBatch);
     for (let index = 0; index < count; index++) { const file = files.item(index); if (file) descriptors.push(live ? file : { name: file.name, size: file.size, type: file.type, lastModified: file.lastModified }); }
-    const result = queue.add(descriptors, { tags, source, analyze: analysisEnabled && analyze, externalTransferApproved: approved });
+    const result = queue.add(descriptors, live ? { tags: '', source: '', analyze: needsApproval, plan, externalTransferApproved: approved, writebackOptOut } : { tags, source, analyze: analysisEnabled && analyze });
     setNotice(`${t.selected} ${result.added}; ${t.omitted} ${files.length - result.added}`);
-    if (live) setApproved(false);
+    if (live) setApprovedPlan(null);
   }
   const visible = snapshot.items.filter((item) => filter === 'all' || (filter === 'issues' ? issue(item) : !terminal(item) && !['canceled','client_rejected'].includes(item.transfer)));
   const canStart = !snapshot.paused && snapshot.items.some((item) => ['local_queued','blocked'].includes(item.transfer));
@@ -48,13 +58,23 @@ export function UploadPage({ queue, api, config, analysisEnabled, aiPlanAvailabl
         <input ref={input} className="sr-only" tabIndex={-1} type="file" aria-label={t.selectFiles} accept={config.allowedExtensions.join(',')} multiple onChange={(event) => { add(event.target.files); event.target.value = ''; }} />
       </div>
       <section className="panel upload-options">
-        <p className="eyebrow">METADATA</p>
-        <label>{t.tagsOptional}<input disabled={live} value={tags} maxLength={500} onChange={(e) => setTags(e.target.value)} placeholder="landscape, illustration" /></label>
-        <label>{t.sourceOptional}<input disabled={live} value={source} maxLength={1000} onChange={(e) => setSource(e.target.value)} placeholder="https://..." /></label>
-        {analysisEnabled && <label className="checkbox-label"><input type="checkbox" checked={analyze} disabled={live && !aiAllowed && !analyze} onChange={(e) => { setAnalyze(e.target.checked); setApproved(false); }} />{live ? '儲存後進行 AI 分析（p2-semantic-v3）' : t.aiOption}</label>}
-        {live && analysisEnabled && !aiAllowed && <p className="muted small">{aiPlanAvailable === false ? '後端未開放此 AI 方案。' : '尚未確認 AI 方案。'} <Link href="/system">查看系統狀態</Link>；仍可選擇不分析的儲存流程。</p>}
-        {live && analyze && <label className="checkbox-label"><input type="checkbox" checked={approved} disabled={!aiAllowed} onChange={(e) => setApproved(e.target.checked)} />我已逐張確認本批圖片與其衍生資料可送往已核准的 AI 上游。每批需重新確認。</label>}
-        {live && <p className="muted small">不分析時使用 p1-storage-v2。上傳時暫不支援標籤與來源修改。</p>}
+        <p className="eyebrow">{live?'UPLOAD PLAN':'METADATA'}</p>
+        {!live&&<><label>{t.tagsOptional}<input value={tags} maxLength={500} onChange={(e) => setTags(e.target.value)} placeholder="landscape, illustration" /></label>
+        <label>{t.sourceOptional}<input value={source} maxLength={1000} onChange={(e) => setSource(e.target.value)} placeholder="https://..." /></label></>}
+        {live ? <>
+          <label>處理方案<select value={plan} onChange={(e) => { if (isUploadPlan(e.target.value)) { setSelectedPlan(e.target.value); setApprovedPlan(null); } }}>
+            {uploadPlanVersions.filter((v) => !usesAI(v) || analysisEnabled || v === plan).map((v) => <option key={v} value={v} disabled={!planSelectable(planCatalog, v, analysisEnabled)}>{planNames[v]}{planSelectable(planCatalog, v, analysisEnabled) ? '' : ' · 不可用'}</option>)}
+          </select></label>
+          {!planCatalog && <p className="muted small">尚未取得方案目錄；只允許嘗試安全儲存方案。<Link href="/system">查看系統狀態</Link></p>}
+          {!planAllowed && <p className="muted small" role="status">{planCatalog?.plans.find((p) => p.version === plan)?.reason || '未確認可用或已停用。'} <Link href="/system">查看系統狀態</Link></p>}
+          {needsApproval && <>
+            <label className="checkbox-label"><input type="checkbox" checked={approved} disabled={!planAllowed} onChange={(e) => { if (e.target.checked) setSelectedPlan(plan); setApprovedPlan(e.target.checked ? plan : null); }} />我已逐張確認本批圖片與其衍生資料可送往已核准的 AI 上游。每批及每次變更方案均需確認。</label>
+            <label className="checkbox-label"><input type="checkbox" checked={writebackOptOut} onChange={(e) => setWritebackOptOut(e.target.checked)} />本批不允許自動寫回 AI 標籤</label>
+            <p className="muted small">未勾選代表沿用全域政策，不保證會寫回；選擇不寫回不影響 AI 分析。</p>
+          </>}
+          <p className="muted small">上傳時暫不支援標籤與來源修改。方案及授權在加入佇列時固定。</p>
+          <TechnicalDetails title="方案識別與限制" summary={plan}><p className="small">{uploadPlanVersions.map(v=>`${planNames[v]}: ${v}`).join(' · ')}</p><p className="small muted">方案可用性由後端目錄、安全與預算政策決定。</p></TechnicalDetails>
+        </> : analysisEnabled && <label className="checkbox-label"><input type="checkbox" checked={analyze} onChange={(e) => setAnalyze(e.target.checked)} />{t.aiOption}</label>}
         <p className="muted small">{t.safetyNote}</p>
       </section>
     </div>
@@ -66,14 +86,14 @@ export function UploadPage({ queue, api, config, analysisEnabled, aiPlanAvailabl
           <button className="button primary small-button" disabled={!canStart} onClick={() => queue.start()}>{live ? '開始上傳' : t.start}</button>
         </div>
       </div>
-      {live && snapshot.items.length > 0 && <div className="upload-batch"><strong>{transferring} 傳輸中 · {accepted} 已受理 · {stored} 已儲存 · {snapshot.items.filter(issue).length} 需注意</strong><small className="muted">已受理、已儲存與 AI 完成是不同狀態；不合併成虛構的總進度。</small></div>}
+      {live && snapshot.items.length > 0 && <div className="upload-batch"><SummaryStrip label="本批上傳摘要" items={[{id:'transferring',label:'傳輸中',value:transferring},{id:'accepted',label:'已受理',value:accepted},{id:'stored',label:'已儲存',value:stored},{id:'issues',label:'需注意',value:snapshot.items.filter(issue).length}]}/><small className="muted">已受理、已儲存與 AI 完成是不同狀態；不合併成虛構的總進度。</small></div>}
       <div className="queue-subheader"><label>{t.filter}<select value={filter} onChange={(e) => setFilter(e.target.value === 'active' ? 'active' : e.target.value === 'issues' ? 'issues' : 'all')}><option value="all">{t.all}</option><option value="active">進行中 / 等待</option><option value="issues">需注意</option></select></label><span className="muted small">{live ? '傳輸與後端處理分別呈現' : t.notStored + ' · ' + t.notChecked}</span></div>
       {live && snapshot.items.length > 0 && <PipelineLegend />}
       <p className="small" aria-live="polite">{notice}</p>
       {visible.length === 0 ? <EmptyState icon="upload" title={t.queueEmpty} description={t.queueNote} /> : <ul className="upload-items">{visible.map((item) => <UploadRow key={item.id} item={item} queue={queue} />)}</ul>}
       <div className="panel-footer muted small">{live ? '重新整理會失去未受理的本機檔案；已受理工作可由收據及任務頁找回。清除列表不會刪除圖片。' : t.queueNote}</div>
     </section>
-    {live && <ReceiptHistory api={api} />}
+    {live && <section className="panel panel-body"><CollapsibleSection title="已受理的上傳收據" summary="查看後端受理紀錄；不代表掃描或永久儲存成功。" defaultOpen={snapshot.items.some(i=>i.acceptance==='acceptance_unknown')}><ReceiptHistory api={api}/></CollapsibleSection></section>}
     <Notice>{t.safetyNote}</Notice>
   </>;
 }
@@ -106,6 +126,9 @@ function UploadRow({ item, queue }: { item: QueueItem; queue: UploadQueuePort })
     <div className="file-placeholder queue-preview" title={visiblePreview ? '後端授權縮圖' : item.ingestion === 'stored' ? '縮圖尚未取得' : '等待安全檢查及入庫'}>{visiblePreview ? <img key={visiblePreview} className="queue-safe-preview" src={visiblePreview} alt="已儲存圖片" loading="lazy" decoding="async" onError={() => { if (visiblePreview === preview) setFailedPreview(visiblePreview); else setFailedFallback(visiblePreview); }} /> : <Icon name={item.ingestion === 'stored' ? 'check' : 'image'} />}</div>
     <div className="upload-info"><strong title={item.name}>{item.name}</strong><span className="muted small">{formatBytes(item.size)}{item.reason ? ` · ${item.reason === 'offline' ? '離線' : item.reason}` : ''}</span>
       {queue.mode === 'live' ? <UploadProgress item={item} /> : <span className="small muted">{label(item.acceptance)} / {t.notChecked} / {t.notStored}</span>}
+      {item.plan && <span className="muted small">{item.plan}{item.writebackOptOut ? ' · 要求不自動寫回' : ''}{item.writebackReason ? ` · 受理：${item.writebackReason}` : ''}</span>}
+      {item.progress && <span className="small muted">已終止步驟 {item.progress.completed} / {item.progress.known}{item.progress.expansionFinal ? '' : '（仍可能展開）'}</span>}
+      {item.outcome === 'partial' && <span className="small">部分成功：{item.missingEvidence?.join(', ') || '部分證據缺失'}</span>}
       {item.followState === 'unavailable' && <span className="small muted">後端狀態暫時無法更新</span>}
       {item.externalTransfer === 'failed' && <span className="small">外傳核准未成立，請檢查任務</span>}
       {item.error && <span className="small" role="alert">{item.error}</span>}
@@ -129,7 +152,7 @@ export function UploadPanel({ queue }: { queue: UploadQueuePort }) {
 function ReceiptHistory({ api }: { api: UploadAPI }) {
   const [cursor, setCursor] = useState<string | null>(null);
   const result = useRequest(useCallback((signal: AbortSignal) => api.listReceipts({ limit: 50, ...(cursor ? { cursor } : {}) }, { signal }), [api, cursor]));
-  return <section className="panel panel-body"><div className="button-row"><h2>已受理的上傳收據</h2><button className="button" onClick={result.refresh}>重新查詢</button></div>
+  return <section><div className="button-row"><button className="button" onClick={result.refresh}>重新查詢</button></div>
     <p className="muted small">收據只代表後端受理，不代表掃描或永久儲存成功。檔案名稱不會被存入瀏覽器。</p>
     {result.phase === 'loading' ? <Loading /> : result.phase === 'error' ? <OfflineState error={result.error} retry={result.refresh} /> : <>
       {result.data.items.length === 0 ? <p>尚無收據。</p> : <ul className="data-list">{result.data.items.map((r) => <li key={r.idempotencyKey}><Link href={'/jobs/' + encodeURIComponent(r.jobId)}>{r.jobId}</Link><Badge>{label(r.state)}</Badge><span>{r.plan} · {r.storageState ? label(r.storageState) : '未取得儲存狀態'}</span></li>)}</ul>}

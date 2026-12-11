@@ -8,6 +8,7 @@ import { createOfflineUploadAPI, createLiveUploadAPI, LiveUploadQueue, UploadQue
 import { createOfflineSearchAPI, createLiveTextSearch } from '../features/search/index.ts';
 import { createOfflineAnalysisAPI, createLiveAnalysisRead } from '../features/analysis/index.ts';
 import { createOfflineJobsAPI, createOfflineJobEvents, createLiveJobsAPI, createLiveJobEvents } from '../features/jobs/index.ts';
+import { createLiveOperationsAPI } from '../features/system/index.ts';
 import { createOfflineSystemAPI, createLiveSystemAPI, StatusController } from '../features/system/index.ts';
 /** Static composition, one scope per bootstrap. UI receives narrow feature dependencies. */
 export function createScope(config: RuntimeConfig) {
@@ -20,6 +21,7 @@ export function createScope(config: RuntimeConfig) {
   const capabilities = createCapabilityCatalog(config, deferred);
   return {
     config, status, queue, deferred, capabilities,
+    operations: http ? createLiveOperationsAPI(http) : null,
     library: http ? createLiveLibraryAPI(http) : createOfflineLibraryAPI(),
     upload,
     search: config.modules.search.enabled ? createOfflineSearchAPI() : null,

@@ -1,38 +1,135 @@
-# Live stabilization patch
+# Live integration and acceptance
 
-## Baseline and applying
+Use this checklist after [Backend integration](backend-integration.md) and the
+local checks in [Testing](testing.md). It describes acceptance to perform, not
+results already obtained. See [Verification](verification.md) for the reviewed
+commits and current evidence. Use a disposable, version-compatible backend,
+approved non-private synthetic fixtures and a bounded provider budget. Keep
+ordinary metadata and writeback mutations disabled until a specific isolated
+write test requires them. Never use a real image collection for acceptance.
 
-Frontend: `sukanemoero/booeluo-frontend`, `dev`, `2bdd262baf1aa9585d40985a8079b0db996147992b9433e59bbe55583b94f37c`. Backend contracts reviewed: `sukanemoero/booeluo`, `dev`, `1e3284a5e5b2725b607b69b81343f753fefac82978a7ee8d55f99f796c21e86e`. This archive contains complete replacement files at repository-relative paths, not a complete checkout. Back up local changes and extract from the **frontend repository root**. No file deletion, backend change, credentials, local config, build artifact or dependency lockfile change is required.
+## 1. Start and verify the workspace
 
-If your checkout differs, inspect the overlay changes before overwriting. The old `conf/frontend.json` stays supported; migrate explicitly by copying `conf/frontend.yaml` to `conf/frontend.local.yaml`, selecting `live`, adding the private backend block, and selecting that file as documented in README. Never replace your current `.env` or local configuration with the baseline.
-
-## Visual pipeline
-
-Each live queue item has a thumbnail slot and a compact two-row progress visualization. First row: transfer, receipt/acceptance, security, permanent storage, AI. Second row: actual backend job steps, using their reported names and states (when present). No inline stage labels; hover/focus reveals a tooltip; an expandable legend is available. Blue animated marks mean active, green means completed, amber means attention/retry, red means failure, hatched gray means disabled/canceled, dashed outlines mean unknown. Only transfer uses a measured byte percentage. No elapsed-time guess, synthetic scanner progress, or 100% completion based only on transfer. Reduced-motion preference is respected.
-
-The preview is not a browser decoding of the selected file. A placeholder remains until the job reports a passed security verdict and verified permanent storage. Then the authorized asset preview route may be used, with a stored-post preview fallback when the backend provides its post identity. This allows a stored image to appear while downstream AI steps continue, where the backend reports those states. The backend may deny media at any time; failed preview loads retain a placeholder. No safe staging-preview route exists in the reviewed backend contract.
-
-## Validation performed in this environment
-
-- 28 focused Node tests completed successfully on Node 22.16.0 in a local reconstructed harness containing overlay files and the relevant unchanged baseline contracts/validators. The harness is not a full repository checkout. Tests include YAML handling, gateway allowlisting, health, transfer versus acceptance, preview gating, accepted job polling, text search approval and revision-bound evidence.
-- Strict TypeScript check of the focused non-UI harness and launcher scripts completed using the available TypeScript 5.8.3, not the pinned 5.9.3. TypeScript/TSX syntax transpilation and CSS parse checks also completed on the overlay.
-- Not run: immutable pinned Yarn install, full repository typecheck/build/boundary/privacy tests, React rendering, browser E2E, container runs, actual Backend, actual provider calls, real upload security acceptance. The environment cannot clone GitHub or access the dependency registry. No release-ready claim; `SOURCE-MANIFEST.sha256` and historical reports describe the original baseline, not this patch.
-
-## Required local verification
+Select the local Live Mode configuration explicitly, preserving the existing
+private backend/token settings. Verify the backend with the documented read
+probes, then start the frontend:
 
 ```bash
-corepack yarn install --immutable
-corepack yarn check
-corepack yarn test:build-privacy
+export BOOELUO_WEB_CONFIG_FILE=./conf/frontend.local.yaml
+corepack yarn config:check
+corepack yarn dev
 ```
 
-Then run the existing offline browser acceptance against the offline preview. Separately select your local live configuration, restart, and use the existing authorized backend plus approved synthetic images to verify:
+Confirm the effective API address, service health, required role heartbeats,
+scanner readiness and reported AI plans. Missing administrator credentials
+must not be displayed as a stopped backend. Stop/restart only the isolated
+test API for reconnect testing. Check recovery, deep links, desktop/mobile
+navigation, dark/light theme and contained gallery thumbnails. Verify offline
+mode separately; it must not initiate live API requests.
 
-1. Gallery portrait/landscape/oversized thumbnails remain inside their cells in both list and grid mode; mobile, desktop and dark/light themes work.
-2. With successful API and dependency reads, the offline banner disappears. Stop/restart the test API and confirm recovery; missing admin token is not reported as a stopped service.
-3. Click the System cards and confirm actual configured loopback API address, AI capabilities/plans, scanner check, worker/queue status. Disable AI and confirm storage-only upload remains selectable. A readiness report is not a model inference test.
-4. Use synthetic PNG/JPEG images; watch transfer and acceptance separately, then actual step updates. Confirm the verified image appears after storage even if AI remains active. A failed scan or rejected image never displays an unverified preview. Cancel/retry and receipt reconciliation follow existing safety rules.
-5. Verify text search requires a fresh explicit approval for each query, compatible registered query profile, no automatic model invocation, and raw-distance results. Verify analysis only reads authorized evidence for the correct revision.
-6. Verify no private YAML/token paths in `/runtime-config.json`, logs, or built assets. Run real backend/security and provider acceptance separately; stop if a regression is found.
+## 2. Upload and durable processing
 
-Interactive login, account system, UI editing of provider configuration, arbitrary connection tests, graph/Atlas and advanced semantic UI remain out of scope. Provider/DB/scanner internal endpoints that the backend does not expose remain unknown.
+- With AI disabled, exercise `p1-storage-v2`. Verify actual acceptance,
+  scan/validation, permanent storage and receipt/job recovery after reload.
+- For each available semantic v3/v4/v5 plan, explicitly approve non-private
+  fixtures and their derivatives. Use per-upload writeback opt-out unless
+  testing writeback. Verify that unavailable plans are not silently substituted.
+- Separate measured transfer bytes, receipt acceptance, security, storage and AI.
+  Job progress reports terminal/known steps, branch expansion and observed
+  execution phases, never fabricated model-internal percentage or ETA.
+- The queue preview is not a browser decode of a selected file. Only after an
+  observed passed security verdict and verified permanent storage may an
+  authorized backend preview replace the placeholder. Verify failed scans,
+  denied media and unavailable previews do not expose unverified images.
+- Exercise interruption, ambiguous upload acceptance and receipt reconciliation
+  using the same key/intent. Verify retry/cancel, fan-out, optional partial
+  outcomes, duplicate step names with distinct identities and failure-history
+  pagination. Disconnect/reconnect SSE and verify snapshot/cursor recovery
+  without duplicating or regressing steps. Do not create another job on timeout.
+- Test paid-capacity contention only with the backend's documented isolated
+  capacity configuration. Check `retry_wait`, `waiting_for_provider_capacity`,
+  `capacity_deferrals` and `retry_budget_used`. Safe capacity deferrals must not
+  consume ordinary failure retry budget. Real failures still do. `due_at` is an
+  eligibility check, not a dispatch promise. Check cancellation and restart.
+
+## 3. Library, analysis and search
+
+| Scenario | Expected observation |
+|---|---|
+| Native library | Native tag syntax, sorting, pagination, tags and pool detail retain upstream semantics; authorized media only |
+| Metadata edits | With a compatible guarded test backend, capability gating, delta writes, stale `expected_change` rejection and re-read after uncertainty; disabled edits stay unavailable |
+| History | Actual upload receipts link to accepted jobs, not a fabricated upstream edit log |
+| Analysis | Correct asset/revision, separate observation and snapshot provenance, subject/region/comparison evidence, authorized crops and honest missing/partial evidence |
+| Transfer approval | Read current grant, explicitly grant/revoke `external_model` for an authorized asset; owner scope enforced; no automatic refresh or recall claim |
+| Refresh | Available v3/v4/v5 refresh, current stored revision, active grant and stable key; inspect asset jobs after an uncertain result |
+| Local search | Tags/structured intents omit provider query text; missing strict evidence does not count as a match |
+| Text search | Explicit confirmation for each query; compatible single/multi-space and Adaptive roles/scopes; unavailable or invalid selection rejected |
+| Stored-image/hybrid | Existing authorized vectors only; no raw file upload; region document scopes are not arbitrary region origins |
+| Candidate evidence | Backend order, components, fusion, coverage, missing signals and subject constraints retained; no probability/identity inference |
+| Rerank | Separate text-only confirmation, configured profile and returned ranking/fallback state; no implicit image transfer |
+
+Check authorization with a denied or missing resource in the isolated installation.
+Do not turn unavailable or skipped provider capabilities into passing test cases.
+
+## 4. System operations and writeback
+
+Verify Overview, AI/Providers, Storage/Integrity and Writeback separately.
+Optional operations requests load only when selected; disabled/unavailable
+operations must not fabricate successful data. Check provider usage windows,
+actual/estimated/unknown cost distinction, exact budget/reservation values,
+vector registration versus live availability, worker leases, messaging,
+storage and integrity counts. Missing fields must not be presented as measured
+zero. Do not interpret readiness as a successful inference or billing result.
+
+First verify that the admin token without the opt-in permits only allowlisted
+reads and rejects admin mutations. With an isolated trusted loopback gateway,
+restart explicitly with:
+
+```bash
+BOOELUO_WEB_ADMIN_WRITES=1 corepack yarn dev
+```
+
+Verify same-origin enforcement, explicit confirmation, record freshness checks
+and backend authorization. Test the global writeback switch, proposal decisions
+and incident resolution only on disposable records. Disabling invalidates older
+unsent work; enabling does not replay it. Guard and policy still decide actual
+delivery. Rejecting an add records suppression, and resolution never restores
+lost tags automatically. A freshness read is not atomic CAS for endpoints with
+no expected revision. Stop and re-read after uncertain operations; never retry
+a mutation blindly. After testing, stop the server, unset the opt-in and restart
+read-only. Do not enable forced send/reconcile, bulk approval, destructive
+maintenance or public access.
+
+## 5. Privacy and evidence
+
+Run the build privacy check on the final checkout. Verify that public runtime
+configuration, browser storage, built assets and sanitized diagnostics do not
+contain credentials, private YAML, secret paths or forbidden provider payloads.
+Confirm no provider calls on navigation, no browser access to infrastructure and
+no unapproved external transfer. The frontend projections are not a JSON
+redaction proxy; inspect the backend response contract as well. Complete the
+backend's upload security, provider and migration acceptance independently.
+
+Record the exact frontend/backend commits, configuration (without credentials),
+tool versions, scenarios and results in the verification record. Mark failures,
+blocked, skipped and not-applicable scenarios explicitly. Do not combine an
+offline UI pass with an unrun live workflow into a release-ready claim.
+
+## Historical stabilization evidence
+
+The original overlay used frontend `dev` commit
+`2bdd262baf1aa9585d40985a8079b0db996147992b9433e59bbe55583b94f37c` and
+reviewed backend `dev` commit
+`1e3284a5e5b2725b607b69b81343f753fefac82978a7ee8d55f99f796c21e86e`.
+It was delivered as replacement files, not a complete checkout. That extraction
+procedure is historical and does not apply to the committed three-part
+integration. Preserve existing `.env` and local configuration.
+
+The historical run reported 28 focused Node tests on Node 22.16.0 in a
+reconstructed harness, a focused non-UI strict check using TypeScript 5.8.3
+(rather than pinned 5.9.3), syntax transpilation and CSS parsing. It did not run
+the pinned immutable install, full repository typecheck/build/boundary/privacy
+suite, React rendering, URL-based E2E, containers, a real backend, actual provider
+calls or live upload-security acceptance. These results apply only to that
+historical overlay. The original source manifest and reports are not current
+release evidence.

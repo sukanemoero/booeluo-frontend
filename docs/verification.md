@@ -1,12 +1,46 @@
-# Verification report - 2026-12-07
+# Verification
 
-## Scope of evidence
+## API completion candidate - 2026-12-09
 
-The results below describe the historical offline baseline (`452a0eb1`), not the subsequent Live Mode and capability commits on dev. Current dev build, security, backend and browser acceptance have not been rerun. No new test result is claimed by this documentation update.
+| Repository | Reviewed branch | Commit |
+|---|---|---|
+| Frontend | `feat/frontend-api-completion` | `1db229d124b6e220dadbfa4ffc570d5d1cbb859d176a06be8877201f8254f532` |
+| Backend | `feature/multidimensional-vision` | `49aee7a297be113cace8e7d24a4c9b44be23771715a3293ec591ffeab9668b28` |
+
+The three implementation commits are present on the frontend branch. The owner
+reported pushing each part, including a correction to the phase-two
+`MetadataEditor.tsx` type-narrowing error. A successful push is not test evidence.
+The patch-authoring runs used reconstructed partial worktrees and targeted tests;
+they were not complete pinned-toolchain or live acceptance runs. The following
+status is limited to evidence available at the documentation review:
+
+| Check | Status |
+|---|---|
+| Three-part implementation | Commits confirmed on the remote feature branch |
+| Documentation source/contract review | Reviewed against the two commits above |
+| Complete pinned `corepack yarn check` | Final command logs not supplied; owner reported pushing the completed changes |
+| Current build-privacy report | Not supplied |
+| Offline URL-based browser and release gate | Not supplied |
+| Live backend, real provider and upload-security acceptance | Pending evidence |
+| Container acceptance | Pending evidence |
+
+The documentation update itself does not rerun the application tests, mutate
+the backend or certify a release. Run [Testing](testing.md) and
+[Live acceptance](live-stabilization.md) against the final reviewed checkout.
+Record actual results, including failures, blocked/skipped tests and the tested
+source commit. The historical `SOURCE-MANIFEST.sha256` and JSON verification
+reports refer to the earlier baseline; do not regenerate them as current test
+evidence without a new, scoped verification run.
+
+## Historical offline baseline - 2026-12-07
+
+The results below describe the earlier offline baseline (`452a0eb1`), not
+subsequent Live Mode or API completion commits. They are retained as dated
+historical evidence, not as results of the documentation review.
 
 ## Historical offline verdict
 
-The offline frontend passes immutable dependency installation and the current source, type, unit, production-build and build-privacy checks. **Release acceptance is not complete:** URL-based Playwright E2E, `release:check`, and Docker/Podman container acceptance have not been run.
+The historical offline baseline passed immutable dependency installation, source, type, unit, production-build and build-privacy checks. **Release acceptance is not complete:** URL-based Playwright E2E, `release:check`, and Docker/Podman container acceptance have not been run.
 
 The committed `yarn.lock` installed successfully with Yarn 4.19.0. The pinned React19.2.8, TypeScript5.9.3 and Vite7.3.8 dependencies were used for the historical full typecheck and production build.
 
@@ -26,7 +60,7 @@ The committed `yarn.lock` installed successfully with Yarn 4.19.0. The pinned Re
 
 ## Historical evidence
 
-The following narrower checks predate the current pinned-toolchain run and remain useful as supplemental evidence. They do not replace URL-based E2E or container acceptance.
+The following narrower checks predate the historical pinned-toolchain run and remain useful as supplemental evidence. They do not replace URL-based E2E or container acceptance.
 
 | Check | Historical result | Scope / version |
 |---|---|---|
@@ -39,16 +73,16 @@ Native browser-history behavior was separately unit-tested through the same inje
 
 Host HTTP checks covered all application/deep routes, exact config JSON/no-store, frontend-only health, HEAD responses, and rejection of env/config/source/git/backend/media/missing-asset paths. This is not proof of container user/volume/SELinux behavior.
 
-## Gates not yet run
+## Historical gates not run
 
 - URL-based Playwright E2E against the production preview.
 - `corepack yarn release:check` and its combined evidence gate.
 - Docker/Podman build/run, exact Node/Nginx image availability, rootless bind/read-only behavior and SELinux.
 - Other browsers/platforms, actual backend/auth/media, malware scanning, storage durability/recovery, AI quality, throughput/performance and production security.
 
-The earlier component compatibility run used an actual installed upstream React18 runtime, not a handcrafted replacement. It remains supplemental UI evidence; the current React19 typecheck and Vite build do not turn that memory-navigation run into URL-based E2E.
+The earlier component compatibility run used an actual installed upstream React18 runtime, not a handcrafted replacement. It remains supplemental UI evidence; the historical React19 typecheck and Vite build do not turn that memory-navigation run into URL-based E2E.
 
-## Remaining acceptance commands
+## Historical acceptance commands
 
 ```bash
 corepack yarn test:browser:install

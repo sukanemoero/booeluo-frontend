@@ -1,0 +1,109 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { Region, RegionSet } from './evidence-model.ts';
+import { planRegionCrop, validRegionGeometry, REGION_CROP_THUMB_EDGE, REGION_CROP_EXPANDED_EDGE, type RegionCropPlan } from './region-crop.ts';
+
+type SourceState = { kind: 'unavailable' | 'loading' | 'error' } | { kind: 'ready'; image: HTMLImageElement };
+type SourceResult = { state: SourceState; retry: () => void };
+
+/** One active decoded original per mounted gallery, shared by every region. */
+export function useRegionCropSource(url: string | null): SourceResult {
+  const [attempt, setAttempt] = useState(0);
+  const [loaded, setLoaded] = useState<{ url: string; attempt: number; state: SourceState } | null>(null);
+  useEffect(() => {
+    setLoaded(null);
+    if (!url) return;
+    let active = true;
+    const image = new Image();
+    image.decoding = 'async';
+    image.referrerPolicy = 'no-referrer';
+    image.src = url;
+    void image.decode().then(() => {
+      if (active) setLoaded({ url, attempt, state: { kind: 'ready', image } });
+    }).catch(() => {
+      if (active) setLoaded({ url, attempt, state: { kind: 'error' } });
+    });
+    return () => {
+      active = false;
+      image.removeAttribute('src');
+    };
+  }, [url, attempt]);
+  const state: SourceState = !url ? { kind: 'unavailable' }
+    : loaded?.url === url && loaded.attempt === attempt ? loaded.state : { kind: 'loading' };
+  return { state, retry: () => setAttempt(n => n + 1) };
+}
+
+function useVisibleCrop() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    if (typeof IntersectionObserver === 'undefined') { setVisible(true); return; }
+    const observer = new IntersectionObserver(entries => {
+      setVisible(entries.some(entry => entry.isIntersecting));
+    }, { rootMargin: '120px' });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  return { ref, visible };
+}
+
+function CropCanvas({ image, plan, label }: { image: HTMLImageElement; plan: RegionCropPlan; label: string }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const [drawn, setDrawn] = useState(false);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    setDrawn(false);
+    setFailed(false);
+    try {
+      canvas.width = plan.width;
+      canvas.height = plan.height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Canvas unavailable');
+      ctx.drawImage(image, plan.x, plan.y, plan.w, plan.h, 0, 0, plan.width, plan.height);
+      setDrawn(true);
+    } catch {
+      canvas.width = 0;
+      canvas.height = 0;
+      setFailed(true);
+    }
+    // Release the backing store when the card leaves the viewport, the tab
+    // changes, the revision changes, or the user closes the preview.
+    return () => { canvas.width = 0; canvas.height = 0; };
+  }, [image, plan]);
+  return <>
+    <canvas ref={ref} role="img" aria-label={label} data-testid="region-crop-canvas" data-ready={drawn ? 'true' : 'false'} hidden={!drawn}/>
+    {!drawn && <span className="small muted" role="status">{failed ? '無法繪製裁切預覽。' : '裁切預覽載入中…'}</span>}
+  </>;
+}
+
+/** This canvas is a transient display projection, not an AI crop artifact. */
+export function RegionCropCard({ set, region, source, children }: {
+  set: RegionSet; region: Region; source: SourceResult; children: ReactNode;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const { ref, visible } = useVisibleCrop();
+  const image = source.state.kind === 'ready' ? source.state.image : null;
+  const valid = validRegionGeometry(set, region.box);
+  const plan = useMemo(() => image ? planRegionCrop(set, region.box, image.naturalWidth, image.naturalHeight,
+    expanded ? REGION_CROP_EXPANDED_EDGE : REGION_CROP_THUMB_EDGE) : null, [image, set, region.box, expanded]);
+  let message: string | null = null;
+  if (!valid) message = '區域座標或原圖尺寸無效，或超過預覽限制。';
+  else if (source.state.kind === 'unavailable') message = '無可用的相同 Revision 授權原圖。';
+  else if (source.state.kind === 'error') message = '授權原圖載入失敗。';
+  else if (source.state.kind === 'loading') message = '原圖載入中…';
+  else if (!plan) message = '原圖尺寸與 oriented source 不一致，不進行裁切。';
+  else if (!visible) message = '等待顯示預覽…';
+  return <article className="post-card region-crop-card" data-expanded={expanded}>
+    <div ref={ref} className="region-crop-preview" data-testid="region-crop-preview">
+      {visible && image && plan ? <CropCanvas key={String(expanded)} image={image} plan={plan} label={`瀏覽器裁切 ${region.label}`}/>
+        : <span className="small muted" role="status">{message}</span>}
+    </div>
+    {plan && <button type="button" className="button" aria-pressed={expanded} onClick={() => setExpanded(value => !value)}>{expanded ? '縮小預覽' : '放大預覽'}</button>}
+    {valid && source.state.kind === 'error' && <button type="button" className="button" onClick={source.retry}>重試原圖</button>}
+    {children}
+    {region.crop && <a className="text-link small" href={region.crop} target="_blank" rel="noreferrer">查看後端 Crop Artifact</a>}
+  </article>;
+}

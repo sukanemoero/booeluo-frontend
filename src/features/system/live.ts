@@ -3,10 +3,13 @@ import { array, bool, integer, invalidResponse, record, string } from '../../inf
 import { AppError, safeError } from '../../core/errors.ts';
 import type { RequestContext } from '../../core/contracts.ts';
 import type { HealthDetail, ServiceHealth, SystemAPI } from './contract.ts';
+import { mapUploadPlanCatalog } from './ai-catalog.ts';
+import { mapMessagingOverview } from './messaging-model.ts';
 
 const requiredRoles = ['api', 'coordinator', 'outbox', 'worker-embedding', 'worker-ingestion', 'worker-metadata'];
 const code = (value: unknown): string => typeof value === 'string' && /^[a-z0-9_:-]{1,80}$/i.test(value) ? value : 'unknown';
-const label = (value: unknown): string => typeof value === 'string' && /^[a-z0-9._:/@+ -]{1,160}$/i.test(value) ? value : '—';
+const label = (value: unknown): string => typeof value === 'string' && /^[a-z0-9._:/@+ -]{1,160}$/i.test(value) && !value.includes('://') ? value : '—';
+const metric = (value:unknown):string => typeof value==='number' && Number.isSafeInteger(value) && value>=0 ? String(value) : '—';
 const failure = (error: unknown) => safeError(error).code;
 const reason = (prefix: string, result: PromiseSettledResult<unknown>) => result.status === 'rejected' ? prefix + '_' + failure(result.reason) : prefix + '_unconfirmed';
 function details(path: string, more: readonly HealthDetail[] = []): HealthDetail[] {
@@ -39,17 +42,18 @@ function readAI(value: unknown) {
     const c = record(v);
     return { name: code(c.capability), configured: bool(c.configured), ready: bool(c.ready), profile: label(c.profile_id), model: label(c.model), connection: label(c.connection), blocked: code(c.blocked_code) };
   });
-  const plans = array(r.plans).map((v) => { const p = record(v); return { version: label(p.version), available: bool(p.available) }; });
-  const aiPlanAvailable = enabled && plans.some((p) => p.version === 'p2-semantic-v3' && p.available);
+  const uploadPlans = mapUploadPlanCatalog(r);
+  const aiPlanAvailable = uploadPlans.plans.some((p) => p.ai && p.available);
   const configured = caps.filter((c) => c.configured);
   const state: ServiceHealth['state'] = !enabled ? 'disabled' : configured.length === 0 ? 'degraded' : configured.every((c) => c.ready) && aiPlanAvailable ? 'online' : 'degraded';
   const service: ServiceHealth = { id: 'ai', state, reason: !enabled ? 'ai_disabled' : state === 'online' ? 'ai_ready_reported' : configured.length === 0 ? 'ai_not_configured' : 'ai_capability_blocked', details: details('/v1/system/ai', [
-    { label: 'AI upload plan', value: aiPlanAvailable ? 'p2-semantic-v3: available' : 'p2-semantic-v3: unavailable' },
+    { label: 'Default upload plan', value: uploadPlans.defaultPlan ?? 'not confirmed' },
+    ...uploadPlans.plans.map((p) => ({ label: p.version, value: p.available ? 'available' : p.reason })),
     ...caps.map((c) => ({ label: c.name, value: !c.configured ? 'not configured' : `${c.ready ? 'ready (reported)' : c.blocked} · ${c.profile} · ${c.model} · ${c.connection}` })),
     { label: 'Provider endpoint', value: 'Not exposed by the backend status contract' },
     { label: 'Probe', value: 'Capability/readiness snapshot, not a live inference test' },
   ]) };
-  return { enabled, aiPlanAvailable, service };
+  return { enabled, aiPlanAvailable, uploadPlans, service };
 }
 function readRoles(value: unknown, aiEnabled: boolean) {
   const r = record(value);
@@ -59,7 +63,7 @@ function readRoles(value: unknown, aiEnabled: boolean) {
     return { name: string(role.role), status: code(role.status), ready: integer(role.ready_instances), instances: array(role.instances).map(record) };
   });
   const expected = aiEnabled ? [...requiredRoles, 'worker-attributes', 'worker-vision'] : requiredRoles;
-  const roleDetails = expected.map((name) => {
+  const roleDetails = [...new Set([...expected,...roles.map(r=>r.name)])].map((name) => {
     const role = roles.find((x) => x.name === name);
     return { label: name, value: role ? `${role.ready} ready · ${role.status}` : 'missing from health snapshot' };
   });
@@ -79,25 +83,10 @@ function readRoles(value: unknown, aiEnabled: boolean) {
   ]) };
   const workers: ServiceHealth = { id: 'workers', state: allReady ? 'online' : 'degraded', reason: missing.length ? 'required_roles_missing' : allReady ? 'workers_ready' : 'workers_degraded', details: details('/v1/system/health', [
     ...roleDetails,
+    ...roles.flatMap(role=>role.instances.filter(i=>i.stale===false&&i.status!=='stopped').flatMap((i,index)=>array(i.checks??[]).map(record).map(c=>({label:`${label(role.name)} / ${index+1} / ${code(c.name)}`,value:`${code(c.status)} / ${code(c.code)} · ${metric(c.duration_ms)} ms` })))),
     { label: 'Observed at', value: label(r.generated_at) },
   ]) };
   return { status: r.status, scanner, workers };
-}
-function readMessaging(value: unknown): readonly HealthDetail[] {
-  const r = record(value);
-  return array(r.backends).flatMap((raw) => {
-    const b = record(raw); const o = record(b.outbox); const broker = record(b.broker);
-    const name = label(b.name);
-    return [{ label: `${name} / broker`, value: code(broker.status) },
-      { label: `${name} / outbox`, value: `${integer(o.pending)} pending · ${integer(o.claimed)} claimed · ${integer(o.dead)} dead` },
-      ...array(broker.streams ?? []).flatMap((rawStream) => {
-        const stream = record(rawStream);
-        return array(stream.consumers ?? []).map((rawConsumer) => {
-          const c = record(rawConsumer);
-          return { label: `${label(stream.name)} / ${label(c.name)}`, value: `${integer(c.num_pending)} pending · ${integer(c.num_ack_pending)} unacked · ${integer(c.num_redelivered)} redelivered` };
-        });
-      })];
-  });
 }
 export function createLiveSystemAPI(http: HttpClient, timeoutMs = 3000): SystemAPI {
   return { async readHealth(context) {
@@ -112,7 +101,7 @@ export function createLiveSystemAPI(http: HttpClient, timeoutMs = 3000): SystemA
       probe('/v1/system/health'),
       probe('/v1/system/ai').then(readAI),
       probe('/v1/frontend/diagnostics').then((v) => { const r = record(v); const endpoint = string(r.backend_endpoint); return /^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/.test(endpoint) ? endpoint : '—'; }),
-      probe('/v1/system/messaging').then(readMessaging),
+      probe('/v1/system/messaging').then(mapMessagingOverview),
     ]);
     if (live.status === 'rejected' && ready.status === 'rejected' && booru.status === 'rejected' && health.status === 'rejected' && ai.status === 'rejected') throw live.reason;
     const aiResult = ai.status === 'fulfilled' ? ai.value : null;
@@ -125,10 +114,10 @@ export function createLiveSystemAPI(http: HttpClient, timeoutMs = 3000): SystemA
       { id: 'processing', state: isReady ? 'online' : 'degraded', reason: isReady ? 'readiness_observed' : reason('readiness', ready), details: details('/health/live · /health/ready', [{ label: 'Gateway upstream', value: diag.status === 'fulfilled' ? diag.value : '未取得（需要本機管理監控憑證）' }]) },
       { id: 'booru', state: booru.status === 'fulfilled' ? 'online' : 'unknown', reason: booru.status === 'fulfilled' ? 'read_observed' : reason('booru', booru), details: details('/v1/booru/posts', booru.status === 'fulfilled' ? [{ label: 'Instance', value: booru.value }, { label: 'Booru endpoint', value: 'Not exposed by the backend contract' }] : []) },
       roles?.scanner ?? { id: 'scanner', state: 'unknown', reason: reason('health', health), details: details('/v1/system/health') },
-      roles ? { ...roles.workers, details: [...(roles.workers.details ?? []), ...(messaging.status === 'fulfilled' ? messaging.value : [{ label: 'Messaging', value: 'Not confirmed: ' + failure(messaging.reason) }])] } : { id: 'workers', state: 'unknown', reason: reason('health', health), details: details('/v1/system/health', messaging.status === 'fulfilled' ? messaging.value : []) },
+      roles?.workers ?? { id: 'workers', state: 'unknown', reason: reason('health', health), details: details('/v1/system/health') },
       aiResult?.service ?? { id: 'ai', state: 'unknown', reason: reason('ai_status', ai), details: details('/v1/system/ai') },
     ];
     const state = services.every((s) => s.state === 'online' || s.state === 'disabled') && roles?.status === 'ok' ? 'online' : 'degraded';
-    return { state, services, observedAt: new Date().toISOString(), aiPlanAvailable: aiResult?.aiPlanAvailable ?? null };
+    return { state, services, observedAt: new Date().toISOString(), aiPlanAvailable: aiResult?.aiPlanAvailable ?? null, uploadPlans: aiResult?.uploadPlans ?? null, messaging: messaging.status==='fulfilled'?{data:messaging.value,error:null}:{data:null,error:failure(messaging.reason)} };
   } };
 }

@@ -1,7 +1,8 @@
+import { phaseLabel } from '../../core/processing.ts';
 import type { QueueItem } from './queue-model.ts';
 export type TrackState = 'waiting' | 'active' | 'done' | 'warning' | 'failed' | 'disabled' | 'unknown';
 export type Track = Readonly<{ id: string; label: string; state: TrackState; raw: string; percent?: number }>;
-const names: Record<string, string> = { ingest: '入庫', ingestion: '入庫', attributes: '影像屬性', metadata: '來源資訊', vision: '視覺分析', embed_image: '影像向量', embedding: '向量化', embed_region: '區域向量', index: '索引', snapshot: '快照', regions: '區域辨識', compare: '比較', rerank: '重新排序' };
+const names: Record<string, string> = { ingest: '入庫', ingestion: '入庫', attributes: '影像屬性', metadata: '來源資訊', vision: '視覺分析', embed_image: '影像向量', embedding: '向量化', embed_region: '區域向量', embed_semantic: '語意向量', embed_affective: '氛圍向量', embed_subject: '主體向量', embed_enriched: '圖文融合向量', region_detect: '區域辨識', region_analyze: '區域分析', compare_select: '比較候選', compare_pair: '圖片比較', index: '索引', snapshot: '快照', regions: '區域辨識', compare: '比較', rerank: '重新排序' };
 export function trackState(value: string): TrackState {
   if (['passed','stored','succeeded','staged','transferred'].includes(value)) return 'done';
   if (['running','transferring','scanning','validating'].includes(value)) return 'active';
@@ -19,8 +20,15 @@ export function uploadTracks(item: QueueItem): readonly Track[] {
   const tracks: Track[] = [pct === undefined ? transfer : { ...transfer, percent: pct }, t('acceptance','後端受理',item.acceptance === 'not_accepted' && pct === 100 ? 'running' : item.acceptance), t('security','安全檢查',item.security), t('ingestion','儲存',item.ingestion), t('ai','AI 分析',item.ai)];
   return tracks;
 }
-export function processingTracks(item: QueueItem): readonly Track[] {
-  return (item.steps ?? []).map((s,i) => ({ id: `step-${i}`, label: names[s.name] ?? s.name, raw: s.state, state: trackState(s.state) }));
+export function processingTracks(item: Pick<QueueItem, 'steps'>): readonly Track[] {
+  return (item.steps ?? []).map((s,i) => {
+    const phase = s.execution?.phase;
+    const capacity = s.blockedReason === 'waiting_for_provider_capacity';
+    const active = s.state === 'running' || s.state === 'cancel_requested';
+    const count = s.execution?.progress;
+    const detail = phase ? ` · ${active ? '' : '最後階段：'}${phaseLabel(phase)}${count ? ` (${count.completed}/${count.total} items)` : ''}` : '';
+    return { id: s.id ?? `legacy-step-${i}`, label: (names[s.name] ?? s.name) + (capacity ? ' · 等待 Provider 容量' : detail) + (s.errorCode ? ` · ${s.errorCode}` : ''), raw: s.state, state: capacity ? 'waiting' : trackState(s.state) };
+  });
 }
 /** Only ask the authorized backend for a preview after an observed safe, stored verdict. */
 export function safePreview(item: QueueItem): string | null {

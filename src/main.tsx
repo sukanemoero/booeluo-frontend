@@ -11,6 +11,7 @@ import { Loading } from './shared/ui/common.tsx';
 import { t } from './shared/text.ts';
 import './styles.css';
 import './stabilization.css';
+import './information.css';
 const element = document.getElementById('root');
 if (!element) throw new Error('Missing root element.');
 const root = createRoot(element);

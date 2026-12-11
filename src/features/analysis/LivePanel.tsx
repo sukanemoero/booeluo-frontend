@@ -1,18 +1,45 @@
-import { useCallback } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PostRef } from '../../core/contracts.ts';
+import { safeError } from '../../core/errors.ts';
 import { useRequest } from '../../shared/use-request.ts';
-import { Badge, EmptyState, Loading, OfflineState } from '../../shared/ui/common.tsx';
-import type { LiveAnalysisRead } from './live.ts';
-export function LiveAnalysisPanel({ api, post }: { api: LiveAnalysisRead; post: PostRef }) {
-  const { instanceId, postId } = post;
-  const result = useRequest(useCallback((signal: AbortSignal) => api.read({ instanceId, postId }, { signal }), [api,instanceId,postId]));
-  return <section className="panel">{result.phase === 'loading' ? <Loading /> : result.phase === 'error' ? <OfflineState error={result.error} retry={result.refresh} /> : <div className="panel-body">
-    <h2>已取得的分析證據</h2>
-    {!result.data.assetId ? <EmptyState title="尚無 Processing 資產" description="此圖片仍可瀏覽，尚未建立可讀取的分析連結。" /> : <>
-      <p className="muted small">Asset {result.data.assetId} · revision {result.data.revision}</p>
-      <p>{result.data.snapshot ? `Snapshot v${result.data.snapshot.version} · ${result.data.snapshot.policy}` : '尚未取得語意快照'}</p>
-      {result.data.observations.length === 0 ? <EmptyState title="目前沒有已回報證據" description="這不代表 AI 分析已完成。" /> : <ul className="data-list">{result.data.observations.map((o) => <li key={o.id}><span><strong>{o.text}</strong><small>{o.kind} · {o.source} · {o.sourceRef}</small>{o.score !== null && <small>{o.scoreKind}: {o.score}</small>}</span><Badge>{o.lifecycle}</Badge></li>)}</ul>}
-    </>}
-    <p className="muted small">此頁只讀取後端保存的證據，不會自動觸發模型請求，也不會將模型建議標記為人工確認。</p>
-  </div>}</section>;
+import { Loading, OfflineState, PageHeader } from '../../shared/ui/common.tsx';
+import { Link } from '../../shared/navigation.tsx';
+import { TransferApprovalControl } from './TransferApprovalControl.tsx';
+import { refreshPlans } from './live.ts';
+import type { LiveAnalysisRead, LiveEvidence, RefreshPlan } from './live.ts';
+import { AnalysisWorkspace } from './AnalysisWorkspace.tsx';
+
+function RefreshControl({api,data,reload}:{api:LiveAnalysisRead;data:LiveEvidence;reload:()=>void}){
+  const [plan,setPlan]=useState<RefreshPlan>('p2-semantic-v5-refresh'),[approved,setApproved]=useState(false),[busy,setBusy]=useState(false),[locked,setLocked]=useState(false),[message,setMessage]=useState(''),[jobId,setJobId]=useState<string|null>(null);
+  const pending=useRef<AbortController|null>(null);
+  useEffect(()=>()=>{pending.current?.abort();pending.current=null;},[]);
+  const enabled=!!data.assetId&&data.revision===data.asset?.currentRevision&&data.asset?.revisions.some(r=>r.revision===data.revision&&r.storageState==='stored')&&data.approval.value===true;
+  async function submit(){
+    if(!data.assetId||data.revision===null||!enabled||!approved||locked||pending.current)return;
+    const ctrl=new AbortController();pending.current=ctrl;setBusy(true);setApproved(false);setMessage('');const key=crypto.randomUUID();
+    try{const result=await api.refresh(data.assetId,data.revision,plan,key,true,{signal:ctrl.signal});if(pending.current!==ctrl)return;setJobId(result.jobId);setMessage('後端已受理；請從任務頁確認完成，再重新讀取 Snapshot 與圖片詳情。');setLocked(true);}
+    catch(e){if(pending.current===ctrl){const error=safeError(e);setMessage(error.message);if(['acceptance_unknown','unavailable','conflict'].includes(error.code))setLocked(true);}}
+    finally{if(pending.current===ctrl){pending.current=null;setBusy(false);}}
+  }
+  return <section className="panel panel-body"><h3>Analysis Refresh</h3><p>外傳核准：{data.approval.value===true?'有效':data.approval.value===false?'未取得有效核准':'未確認'}</p>{data.approval.error&&<p className="small muted">{data.approval.error}</p>}
+    <label>Refresh Plan<select value={plan} disabled={!enabled||busy||locked} onChange={e=>{const v=refreshPlans.find(p=>p===e.target.value);if(v)setPlan(v);setApproved(false);}}>{refreshPlans.map(p=><option key={p} value={p}>{p==='p2-content-rating-refresh-v2'?'NSFW 獨立重新分析 (v2)':p}</option>)}</select></label>
+    <p className="muted small">v3：區域與比較；v4：語意及氛圍；v5：使用既有 Snapshot、Subject 與 Derivative，包含區域及融合表示。NSFW v2：重新執行獨立分級，重建 Snapshot 與已配置的快照向量，不重跑一般 Vision 或重新上傳。所有方案均由 Backend 決定可用性及前置條件。</p>
+    <label className="checkbox-label"><input type="checkbox" disabled={!enabled||busy||locked} checked={approved} onChange={e=>setApproved(e.target.checked)}/>確認此 Asset 衍生資料可依現有授權送往 AI 上游。</label>
+    <div className="button-row"><button className="button primary" disabled={!enabled||!approved||busy||locked} onClick={()=>void submit()}>提交 Refresh</button><button className="button" disabled={busy} onClick={reload}>重新讀取 Asset / Jobs</button></div>{message&&<p role="status">{message}</p>}{jobId&&<Link href={`/jobs/${jobId}`}>查看任務</Link>}{locked&&<p className="muted small">不會自動重送；若結果不確定，先核對此 Asset 的工作紀錄。</p>}
+  </section>;
+}
+function AnalysisContent({api,data,reload,full=false}:{api:LiveAnalysisRead;data:LiveEvidence;reload:()=>void;full?:boolean}){
+  return <AnalysisWorkspace data={data} full={full} management={<>
+    <TransferApprovalControl key={`approval:${data.assetId}:${data.revision}`} api={api} data={data} reload={reload}/>
+    <RefreshControl key={`${data.assetId}:${data.revision}`} api={api} data={data} reload={reload}/>
+  </>}/>;
+}
+export function LiveAnalysisPanel({api,post}:{api:LiveAnalysisRead;post:PostRef}){
+  const {instanceId,postId}=post;
+  const result=useRequest(useCallback((signal:AbortSignal)=>api.read({instanceId,postId},{signal}),[api,instanceId,postId]));
+  return <section className="panel">{result.phase==='loading'?<Loading/>:result.phase==='error'?<OfflineState error={result.error} retry={result.refresh}/>:<AnalysisContent api={api} data={result.data} reload={result.refresh}/>}</section>;
+}
+export function AssetDetailPage({api,id,revision}:{api:LiveAnalysisRead;id:string;revision:number|null}){
+  const result=useRequest(useCallback((signal:AbortSignal)=>api.readAsset(id,revision,{signal}),[api,id,revision]));
+  return <><Link href="/posts">返回圖庫</Link><PageHeader eyebrow="LIBRARY / ASSET" title={id} description="資產版本、技術屬性與 AI 證據。" action={<button className="button" onClick={result.refresh}>重新讀取</button>}/><section className="panel">{result.phase==='loading'?<Loading/>:result.phase==='error'?<OfflineState error={result.error} retry={result.refresh}/>:<AnalysisContent api={api} data={result.data} reload={result.refresh} full/>}</section></>;
 }
