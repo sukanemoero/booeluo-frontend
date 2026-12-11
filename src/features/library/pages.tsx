@@ -18,6 +18,9 @@ import { TagInspector } from './TagInspector.tsx';
 import { galleryTagSummary } from './tag-presentation.ts';
 import { PropertyList } from '../../shared/ui/Information.tsx';
 import { ErrorBoundary } from '../../shared/ui/ErrorBoundary.tsx';
+import { FloatingImageViewer, useImageViewer } from '../image-viewer/ui.ts';
+import type { ViewerCollection } from '../image-viewer/index.ts';
+import { postViewerEntry, postViewerKey } from './viewer-source.ts';
 import '../../shared/ui/image-inspector.css';
 type GallerySize = 'small' | 'medium' | 'large';
 function GallerySizeControl({size,onChange}:{size:GallerySize;onChange:(size:GallerySize)=>void}) {
@@ -48,6 +51,15 @@ export function PostsPage({ api, limit, tags, favorites = false, canUpload, init
   const [size,setSize]=useState<GallerySize>(initialSize);
   const [page, setPage] = useState(1);
   const result = usePosts(api, tags, sort, limit, favorites, String(page));
+  const viewer=useImageViewer();
+  const source:ViewerCollection|null=result.phase==='success'?{
+    label:'圖庫 · 第 '+page+' 頁',items:result.data.items.map(post=>postViewerEntry(api,post)),
+    previous:sort!=='random'&&page>1?String(page-1):null,next:sort!=='random'?result.data.nextCursor:null,
+    ...(sort==='random'?{}:{loadPage:async(cursor:string,signal:AbortSignal)=>{
+      const next=await api.listPosts({tags,sort,limit,cursor,...(favorites?{collection:'favorites' as const}:{})},{signal});
+      return {items:next.items.map(post=>postViewerEntry(api,post)),previous:Number(cursor)>1?String(Number(cursor)-1):null,next:next.nextCursor};
+    }})
+  }:null;
   function submit(event: FormEvent) { event.preventDefault(); try { const q=validateNativeTags(draft);setSearchError('');setPage(1);navigate(`${favorites ? '/favorites' : '/posts'}${q ? `?tags=${encodeURIComponent(q)}` : ''}`); } catch(e){setSearchError(safeError(e).message);} }
   return <>
     <PageHeader eyebrow="LIBRARY" title={favorites ? t.favorites : t.posts} description={t.noDataHelp} action={canUpload ? <Link className="button primary" href="/upload">
@@ -84,7 +96,7 @@ export function PostsPage({ api, limit, tags, favorites = false, canUpload, init
     </div>
     <ContentRatingControl ratingDisplay={ratingDisplay} onRatingDisplayChange={onRatingDisplayChange} />
 
-    <div className="panel gallery-panel">{result.phase === 'loading' ? <Loading /> : result.phase === 'error' ? <OfflineState error={result.error} retry={result.refresh} /> : result.data.items.length === 0 ? <EmptyState /> : <div className={`post-results ${view} gallery-${size}`}>{result.data.items.map((post) => <Link className="post-card" key={`${post.ref.instanceId}:${post.ref.postId}`} href={`/posts/${encodeURIComponent(post.ref.instanceId)}/${encodeURIComponent(post.ref.postId)}`}>
+    <div className="panel gallery-panel">{result.phase === 'loading' ? <Loading /> : result.phase === 'error' ? <OfflineState error={result.error} retry={result.refresh} /> : result.data.items.length === 0 ? <EmptyState /> : <div className={`post-results ${view} gallery-${size}`}>{result.data.items.map((post) => <Link className="post-card" key={`${post.ref.instanceId}:${post.ref.postId}`} href={`/posts/${encodeURIComponent(post.ref.instanceId)}/${encodeURIComponent(post.ref.postId)}`} onClick={e=>{if(source)viewer.open(e,source,postViewerKey(post));}}>
       <PostPreview post={post} ratingDisplay={ratingDisplay} />
       <strong>#
         {post.ref.postId}
@@ -94,6 +106,7 @@ export function PostsPage({ api, limit, tags, favorites = false, canUpload, init
     </Link>)}</div>}</div>
 
     {result.phase === 'success' && <div className="toolbar"><button className="button" disabled={page === 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>上一頁</button><span>第 {page} 頁</span><button className="button" disabled={!result.data.nextCursor || page >= 1000} onClick={() => setPage((p) => p + 1)}>下一頁</button></div>}
+    {viewer.session&&<FloatingImageViewer session={viewer.session} ratingDisplay={ratingDisplay} onClose={viewer.close}/>}
     <footer className="page-footnote">
       <span>{t.privacy}</span>
       <span>資料以後端授權回應為準</span>
@@ -182,9 +195,15 @@ export function PoolDetailPage({api,id,initialSize='medium',ratingDisplay,onRati
   const [page,setPage]=useState(1);
   const [size,setSize]=useState<GallerySize>(initialSize);
   const result=useRequest(useCallback((signal:AbortSignal)=>api.getPool(id,{limit:40,cursor:String(page)},{signal}),[api,id,page]));
+  const viewer=useImageViewer();
+  const source:ViewerCollection|null=result.phase==='success'?{
+    label:'Pool · '+id,items:result.data.posts.items.map(post=>postViewerEntry(api,post)),previous:page>1?String(page-1):null,next:result.data.posts.nextCursor,
+    loadPage:async(cursor,signal)=>{const next=await api.getPool(id,{limit:40,cursor},{signal});return {items:next.posts.items.map(post=>postViewerEntry(api,post)),previous:Number(cursor)>1?String(Number(cursor)-1):null,next:next.posts.nextCursor};}
+  }:null;
   return <><Link href="/pools">返回圖片集</Link><PageHeader eyebrow="LIBRARY / POOL" title={result.data?.name??`Pool ${id}`} description={result.data?.description??'依 Pool 順序'} action={<GallerySizeControl size={size} onChange={setSize}/>}/>
     <ContentRatingControl ratingDisplay={ratingDisplay} onRatingDisplayChange={onRatingDisplayChange}/>
-    {result.phase==='loading'?<Loading/>:result.phase==='error'?<OfflineState error={result.error} retry={result.refresh}/>:<><div className={`post-results grid gallery-${size}`}>{result.data.posts.items.map(post=><Link className="post-card" key={`${post.ref.instanceId}:${post.ref.postId}`} href={`/posts/${encodeURIComponent(post.ref.instanceId)}/${post.ref.postId}`}><PostPreview post={post} ratingDisplay={ratingDisplay}/><strong>#{post.ref.postId}</strong><ContentRatingBadge summary={post.nsfw}/><span className="muted inspector-gallery-tags">{galleryTagSummary(post.tags)}</span></Link>)}</div>{!result.data.posts.items.length&&<EmptyState/>}<div className="button-row"><button className="button" disabled={page===1} onClick={()=>setPage(p=>p-1)}>上一頁</button><span>第 {page} 頁</span><button className="button" disabled={!result.data.posts.nextCursor} onClick={()=>setPage(p=>p+1)}>下一頁</button></div></>}
+    {result.phase==='loading'?<Loading/>:result.phase==='error'?<OfflineState error={result.error} retry={result.refresh}/>:<><div className={`post-results grid gallery-${size}`}>{result.data.posts.items.map(post=><Link className="post-card" key={`${post.ref.instanceId}:${post.ref.postId}`} href={`/posts/${encodeURIComponent(post.ref.instanceId)}/${post.ref.postId}`} onClick={e=>{if(source)viewer.open(e,source,postViewerKey(post));}}><PostPreview post={post} ratingDisplay={ratingDisplay}/><strong>#{post.ref.postId}</strong><ContentRatingBadge summary={post.nsfw}/><span className="muted inspector-gallery-tags">{galleryTagSummary(post.tags)}</span></Link>)}</div>{!result.data.posts.items.length&&<EmptyState/>}<div className="button-row"><button className="button" disabled={page===1} onClick={()=>setPage(p=>p-1)}>上一頁</button><span>第 {page} 頁</span><button className="button" disabled={!result.data.posts.nextCursor} onClick={()=>setPage(p=>p+1)}>下一頁</button></div></>}
+    {viewer.session&&<FloatingImageViewer session={viewer.session} ratingDisplay={ratingDisplay} onClose={viewer.close}/>}
   </>;
 }
 export function HistoryPage({ api, limit }: {

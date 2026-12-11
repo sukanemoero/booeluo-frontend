@@ -1,4 +1,5 @@
 import type { PostRef, RequestContext } from '../../core/contracts.ts';
+import type { ReadAssetViewer } from '../image-viewer/index.ts';
 import { isRefreshPlan, type RefreshPlan } from '../../core/analysis-refresh.ts';
 import { contentRatingLabel, readContentRating, readRatingTagEvidence, type ContentRatingSummary, type RatingTagEvidence } from '../../core/content-rating.ts';
 import { AppError, safeError } from '../../core/errors.ts';
@@ -81,4 +82,20 @@ export function createLiveAnalysisRead(http: HttpClient & Partial<Pick<WritableJ
     try{const a=record(raw.asset);if(uuid(a.id)!==id||integer(a.revision)!==revision||string(raw.plan_version)!==plan)return invalidResponse();return {jobId:uuid(raw.id),plan,revision};}
     catch{throw new AppError('acceptance_unknown','Refresh 可能已受理或版本已變更，請先查詢 Asset Jobs。');}
   }};
+}
+
+/** Lightweight authorized viewer read: existing asset + revision-scoped
+ * snapshot, no model call, no candidate regeneration, no original preload. */
+export function createAssetViewerRead(http:HttpClient):ReadAssetViewer {
+  return async(id,revision,key,signal)=>{
+    const asset=mapAsset(await http.get('/v1/assets/'+uuid(id),undefined,{signal}),id);
+    if(asset.currentRevision!==revision || asset.lifecycle!=='active' || !asset.revisions.some(r=>r.revision===revision&&r.storageState==='stored'))throw new AppError('not_found','資產版本已過期或目前無法讀取。');
+    const snapshot=await part(http.get('/v1/assets/'+id+'/snapshot',{revision},{signal}).then(v=>mapSnapshot(v,id,revision)));
+    const m=asset.measurements.find(v=>v.revision===revision);
+    return {key,title:asset.post?'#'+asset.post.postId:id,sample:asset.media.sample,preview:asset.media.preview,
+      rating:snapshot.value?.content?.nsfw??null,requireRating:true,post:asset.post,
+      asset:{assetId:id,contentRevision:String(revision),generation:String(asset.generation)},
+      details:[['Asset',id],['Revision',String(revision)],['尺寸',(m?.width??'—')+' × '+(m?.height??'—')],['Lifecycle',asset.lifecycle]],
+      tags:asset.booruTags??[],caption:snapshot.value?.content?.caption?.text??null};
+  };
 }

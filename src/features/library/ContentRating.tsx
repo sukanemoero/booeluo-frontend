@@ -14,7 +14,7 @@ export function ContentRatingControl({ ratingDisplay, onRatingDisplayChange }: C
       <option value="conceal_high">遮蔽 Questionable / Explicit</option>
       <option value="conceal_unrated">遮蔽 Q/E 及未完成分級</option>
     </select></label>
-    <span className="small muted">僅本次圖庫瀏覽；不含搜尋及分析區域，不是安全或存取限制。</span>
+    <span className="small muted">僅本次瀏覽偏好；搜尋未取得分級時先遮蔽，不是安全或存取限制。</span>
   </div>;
 }
 

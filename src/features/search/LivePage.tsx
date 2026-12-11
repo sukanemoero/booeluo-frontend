@@ -6,6 +6,7 @@ import { CollapsibleSection, TechnicalDetails } from '../../shared/ui/Informatio
 import { Icon } from '../../shared/ui/Icon.tsx';
 import { Link } from '../../shared/navigation.tsx';
 import type { LibraryAPI } from '../library/index.ts';
+import type { ReadAssetViewer, ViewerRatingMode } from '../image-viewer/index.ts';
 import { buildSearchRequest, intents, strategies, roles, subjectKinds, relationKinds, parseFeatures } from './live.ts';
 import type { Adaptive, LiveTextSearch, SearchRequest, SubjectPredicate, SubjectRequirement, Target, TextSpace, TextResultSet } from './live.ts';
 import { emptyTarget, isUUID, querySpaces, resolveMultiTargets, resolveTarget, validRevision } from './presentation.ts';
@@ -55,7 +56,7 @@ function TargetPicker({ spaces, value, onChange, multi = false }: { spaces: read
   </div>;
 }
 
-export function LiveSearchPage({ api, library, limit, location = '/search' }: { api: LiveTextSearch; library?: LibraryAPI; limit: number; location?: string }) {
+export function LiveSearchPage({ api, library, limit, location = '/search', assetViewer, ratingDisplay = 'show' }: { api: LiveTextSearch; library?: LibraryAPI; limit: number; location?: string; assetViewer?: ReadAssetViewer | null; ratingDisplay?: ViewerRatingMode }) {
   const initial = new URL(location, 'https://frontend.invalid').searchParams;
   const catalog = useRequest(useCallback((signal: AbortSignal) => api.listCatalog({ signal }), [api]));
   const [mode, setMode] = useState<SearchRequest['mode']>(initial.has('asset') ? 'image' : 'adaptive');
@@ -251,7 +252,7 @@ export function LiveSearchPage({ api, library, limit, location = '/search' }: { 
     {busy && <p role="status" className="search-message">正在等待後端回應；不代表模型進度。{result ? '下方保留上次成功結果。' : ''}</p>}
     {error && <p role="alert" className="search-warning search-message">{error}{result ? ' 下方仍為上次成功取得的結果。' : ''}</p>}
     {result && <>
-      <SearchResults key={result.id} result={result} busy={busy} />
+      <SearchResults key={result.id} result={result} busy={busy} assetViewer={assetViewer ?? null} ratingDisplay={ratingDisplay} />
       <section className="panel panel-body search-secondary">
         <CollapsibleSection title="重新排序（選用）" summary={rerankReady ? '額外比較候選文字證據，需要另行核准' : '目前未確認可用 Rerank Profile'}>
           <fieldset className="search-fields" disabled={busy || !rerankProfiles.length} onChange={() => setRerankApproved(false)}>

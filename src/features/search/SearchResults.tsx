@@ -5,14 +5,16 @@ import { Icon } from '../../shared/ui/Icon.tsx';
 import { Link } from '../../shared/navigation.tsx';
 import type { TextResult, TextResultSet } from './live.ts';
 import { presentResult, rawNumber } from './presentation.ts';
+import { FloatingImageViewer, useImageViewer } from '../image-viewer/ui.ts';
+import type { ReadAssetViewer, ViewerCollection, ViewerRatingMode } from '../image-viewer/index.ts';
 
 const roleLabels: Readonly<Record<string, string>> = { visual: '視覺', semantic: '語意', affective: '意境', subject: '主體', region: '局部', enriched: '圖文整合', tag: '標籤', constraint: '結構條件' };
 const roleLabel = (role: string) => Object.hasOwn(roleLabels, role) ? roleLabels[role] ?? role : role;
 const coverageLabels = { complete: '證據完整', partial: '部分證據', none: '無已測證據', unknown: '覆蓋未知' } as const;
 
-function ResultPreview({ item }: { item: TextResult }) {
+function ResultPreview({ item, concealed }: { item: TextResult; concealed: boolean }) {
   const [failed, setFailed] = useState(false);
-  return <div className="post-placeholder">{failed ? <Icon name="image" /> : <img className="live-thumbnail" loading="lazy" decoding="async" alt="目前授權的 Asset 縮圖" src={`/v1/assets/${item.assetId}/media/preview`} onError={() => setFailed(true)} />}</div>;
+  return <div className="post-placeholder">{concealed ? <span role="status" className="muted small">搜尋結果未附分級；開啟後重新查證。</span> : failed ? <Icon name="image" /> : <img className="live-thumbnail" loading="lazy" decoding="async" alt="目前授權的 Asset 縮圖" src={`/v1/assets/${item.assetId}/media/preview`} onError={() => setFailed(true)} />}</div>;
 }
 
 function ResultEvidence({ item, result }: { item: TextResult; result: TextResultSet }) {
@@ -48,7 +50,12 @@ function ResultEvidence({ item, result }: { item: TextResult; result: TextResult
   </div>;
 }
 
-export function SearchResults({ result, busy }: { result: TextResultSet; busy: boolean }) {
+export function SearchResults({ result, busy, assetViewer = null, ratingDisplay = 'show' }: { result: TextResultSet; busy: boolean; assetViewer?: ReadAssetViewer | null; ratingDisplay?: ViewerRatingMode }) {
+  const viewer=useImageViewer();
+  const source:ViewerCollection|null=assetViewer?{label:'Candidate Set · '+result.id,previous:null,next:null,items:result.items.map(item=>({
+    key:item.candidateId,title:item.assetId+' / r'+item.revision,href:'/asset/'+item.assetId+'?revision='+item.revision,
+    read:signal=>assetViewer(item.assetId,item.revision,item.candidateId,signal)
+  }))}:null;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const selected = result.items.find(item => item.candidateId === selectedId);
@@ -84,8 +91,8 @@ export function SearchResults({ result, busy }: { result: TextResultSet; busy: b
       {result.items.map((item, i) => {
         const score = presentResult(result, item);
         return <article className="post-card search-result-card" key={item.candidateId}>
-          <Link href={`/asset/${item.assetId}?revision=${item.revision}`} aria-label={`開啟搜尋結果 ${i + 1} 的圖片`}>
-            <ResultPreview key={`${item.assetId}:${item.revision}`} item={item} />
+          <Link href={`/asset/${item.assetId}?revision=${item.revision}`} aria-label={`開啟搜尋結果 ${i + 1} 的圖片`} onClick={e=>{if(source)viewer.open(e,source,item.candidateId);}}>
+            <ResultPreview key={`${item.assetId}:${item.revision}`} item={item} concealed={ratingDisplay!=='show'} />
           </Link>
           <div className="search-card-summary"><strong className="search-rank">#{i + 1}</strong>{score.index !== null && <span className="search-index" aria-label={`排序指數 ${score.index}，滿分 100，非機率`}><strong>{score.index}</strong><span>/100</span></span>}</div>
           {item.assessment && score.coverage !== 'complete' && <Badge>{coverageLabels[score.coverage]}</Badge>}
@@ -93,6 +100,7 @@ export function SearchResults({ result, busy }: { result: TextResultSet; busy: b
         </article>;
       })}
     </div>}
+    {viewer.session&&<FloatingImageViewer session={viewer.session} ratingDisplay={ratingDisplay} onClose={viewer.close}/>}
     <dialog className="search-evidence-dialog" ref={dialog} aria-label="排序證據" onClose={() => setSelectedId(null)}>
       <div className="search-section-head"><h2>排序證據</h2><button type="button" className="button" onClick={() => dialog.current?.close()}>關閉</button></div>
       {selected ? <ResultEvidence item={selected} result={result} /> : <p>未取得目前候選資料。</p>}

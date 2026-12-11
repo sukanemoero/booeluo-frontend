@@ -6,7 +6,7 @@ import { createHttpClient } from '../infrastructure/http/client.ts';
 import { createOfflineLibraryAPI, createLiveLibraryAPI } from '../features/library/index.ts';
 import { createOfflineUploadAPI, createLiveUploadAPI, LiveUploadQueue, UploadQueue } from '../features/upload/index.ts';
 import { createOfflineSearchAPI, createLiveTextSearch } from '../features/search/index.ts';
-import { createOfflineAnalysisAPI, createLiveAnalysisRead } from '../features/analysis/index.ts';
+import { createOfflineAnalysisAPI, createLiveAnalysisRead, createAssetViewerRead } from '../features/analysis/index.ts';
 import { createOfflineJobsAPI, createOfflineJobEvents, createLiveJobsAPI, createLiveJobEvents } from '../features/jobs/index.ts';
 import { createLiveOperationsAPI } from '../features/system/index.ts';
 import { createOfflineSystemAPI, createLiveSystemAPI, StatusController } from '../features/system/index.ts';
@@ -31,6 +31,7 @@ export function createScope(config: RuntimeConfig) {
     analysis: config.modules.analysis.enabled ? createOfflineAnalysisAPI() : null,
     liveSearch: http && config.modules.search.enabled ? createLiveTextSearch(http) : null,
     liveAnalysis: http && config.modules.analysis.enabled ? createLiveAnalysisRead(http) : null,
+    assetViewer: http ? createAssetViewerRead(http) : null,
     jobs,
     events: http ? createLiveJobEvents(createEventStreamTransport()) : createOfflineJobEvents(),
     dispose() { status.dispose(); queue.dispose(); },
