@@ -1,5 +1,5 @@
 import type { Page, PageRequest, RequestContext } from '../../core/contracts.ts';
-export type TransferState = 'local_queued' | 'paused' | 'transferring' | 'transferred' | 'transfer_failed' | 'blocked' | 'canceled' | 'client_rejected';
+export type TransferState = 'awaiting_confirmation' | 'local_queued' | 'paused' | 'transferring' | 'transferred' | 'transfer_failed' | 'blocked' | 'canceled' | 'client_rejected';
 export type AcceptanceState = 'not_accepted' | 'acceptance_unknown' | 'staged';
 export type SecurityState = 'unknown' | 'not_checked' | 'pending' | 'scanning' | 'validating' | 'passed' | 'blocked' | 'rejected';
 export type IngestionState = 'unknown' | 'not_started' | 'queued' | 'running' | 'retry_wait' | 'needs_reconciliation' | 'duplicate' | 'stored' | 'failed' | 'canceled';

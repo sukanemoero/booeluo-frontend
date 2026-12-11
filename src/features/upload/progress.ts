@@ -9,7 +9,7 @@ export function trackState(value: string): TrackState {
   if (['blocked','retry_wait','needs_reconciliation','partial','duplicate','acceptance_unknown','cancel_requested','paused'].includes(value) || value.startsWith('blocked_')) return 'warning';
   if (['failed','transfer_failed','client_rejected','rejected'].includes(value) || value.startsWith('rejected_')) return 'failed';
   if (['disabled','canceled','superseded','missing'].includes(value)) return 'disabled';
-  if (['local_queued','not_accepted','not_checked','not_started','queued','pending'].includes(value)) return 'waiting';
+  if (['awaiting_confirmation','local_queued','not_accepted','not_checked','not_started','queued','pending'].includes(value)) return 'waiting';
   return 'unknown';
 }
 export function uploadTracks(item: QueueItem): readonly Track[] {

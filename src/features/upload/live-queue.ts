@@ -1,11 +1,11 @@
 import { AppError, safeError } from '../../core/errors.ts';
-import { isUploadPlan, storagePlan, usesAI } from '../../core/upload-plans.ts';
+import { isUploadPlan, planSelectable, storagePlan, usesAI, type UploadPlanCatalog } from '../../core/upload-plans.ts';
 import type { JobOutcome, JobProgress } from '../../core/processing.ts';
 import type { PostRef, RequestContext } from '../../core/contracts.ts';
 import type { UploadConfig } from './config.ts';
 import type { UploadAPI, UploadIntent, UploadReceipt, AIState, IngestionState, SecurityState } from './contract.ts';
 import { QueueStore, makeQueueItem, queueCapacity } from './queue-model.ts';
-import type { FileDescriptor, QueueItem, UploadQueuePort, UploadSelection, ProcessingStep } from './queue-model.ts';
+import type { FileDescriptor, QueueItem, UploadQueuePort, UploadSelection, ProcessingStep, ConfirmationResult } from './queue-model.ts';
 
 /** Narrow projection of the existing authorized Jobs read port. */
 export type AcceptedJob = Readonly<{ id: string; assetId: string; plan: string; state: string; cursor: string; post: PostRef | null; storageState: string | null; securityState: string | null; aiState: string | null; ingestionState?: string | null; previewAvailable?: boolean; steps?: readonly ProcessingStep[] | null; outcome?: JobOutcome | null; progress?: JobProgress | null; missingEvidence?: readonly string[]; writebackOptOut?: boolean | null; writebackReason?: string | null }>;
@@ -26,6 +26,7 @@ function aiState(value: string | null): AIState { if (value === 'pending') retur
 export class LiveUploadQueue implements UploadQueuePort {
   readonly mode = 'live' as const;
   private readonly store = new QueueStore();
+  private readonly drafts = new Map<string, Readonly<{ file: Blob; contentType: UploadIntent['contentType'] }>>();
   private readonly intents = new Map<string, UploadIntent>();
   private readonly active = new Map<string, AbortController>();
   private readonly reconcile = new Set<string>();
@@ -45,23 +46,41 @@ export class LiveUploadQueue implements UploadQueuePort {
     const snapshot = this.getSnapshot();
     const capacity = this.disposed ? 0 : queueCapacity(this.config, snapshot.items.length);
     const items = files.slice(0, capacity).map((file): QueueItem => {
-      const item = makeQueueItem(file, { ...metadata, tags: '', source: '' }, this.config, 'local-' + ++this.sequence, snapshot.paused);
+      const item = makeQueueItem(file, { ...metadata, analyze: false, plan: undefined, tags: '', source: '' }, this.config, 'local-' + ++this.sequence, snapshot.paused);
       if (item.reason) return item;
-      // Old offline callers may omit a plan. Only a storage intent may default;
-      // an AI intent must explicitly name its reviewed plan.
-      const plan = metadata.plan ?? (metadata.analyze ? null : storagePlan);
-      if ((isUploadPlan(plan) ? usesAI(plan) : metadata.analyze) && !metadata.externalTransferApproved) return Object.freeze({ ...item, transfer: 'client_rejected', reason: 'approval_required' });
-      if (!isUploadPlan(plan)) return Object.freeze({ ...item, transfer: 'client_rejected', reason: 'plan_required' });
       if (!(file instanceof Blob)) return Object.freeze({ ...item, transfer: 'client_rejected', reason: 'file_missing' });
       const contentType = /\.png$/i.test(file.name) ? 'image/png' : 'image/jpeg';
-      const writebackOptOut = usesAI(plan) && metadata.writebackOptOut === true;
-      this.intents.set(item.id, Object.freeze({ idempotencyKey: item.idempotencyKey, file, contentType, plan, externalTransferApproved: usesAI(plan) && metadata.externalTransferApproved === true, writebackOptOut }));
-      return Object.freeze({ ...item, plan, writebackOptOut });
+      this.drafts.set(item.id, Object.freeze({ file, contentType }));
+      return Object.freeze({ ...item, transfer: 'awaiting_confirmation', ai: 'not_started' });
     });
     this.store.publish([...snapshot.items, ...items]);
     return { added: items.length, omitted: files.length - items.length };
   }
-  start(): void { if (this.disposed || this.getSnapshot().paused) return; this.started = true; this.pump(); }
+  confirm(ids: readonly string[], metadata: UploadSelection, catalog: UploadPlanCatalog | null, analysisEnabled: boolean): ConfirmationResult {
+    const snapshot = this.getSnapshot();
+    const drafts = snapshot.items.filter(item => item.transfer === 'awaiting_confirmation');
+    const selected = new Set(ids);
+    if (this.disposed || !drafts.length || selected.size !== ids.length || drafts.length !== selected.size ||
+        drafts.some(item => !selected.has(item.id) || !this.drafts.has(item.id))) return { confirmed: 0, reason: 'selection_changed' };
+    const plan = metadata.plan ?? (metadata.analyze ? null : storagePlan);
+    if (!isUploadPlan(plan) || !planSelectable(catalog, plan, analysisEnabled)) return { confirmed: 0, reason: 'plan_required' };
+    if (usesAI(plan) && metadata.externalTransferApproved !== true) return { confirmed: 0, reason: 'approval_required' };
+    const writebackOptOut = usesAI(plan) && metadata.writebackOptOut === true;
+    for (const item of drafts) {
+      const draft = this.drafts.get(item.id)!;
+      this.intents.set(item.id, Object.freeze({ ...draft, idempotencyKey: item.idempotencyKey, plan,
+        externalTransferApproved: usesAI(plan) && metadata.externalTransferApproved === true, writebackOptOut }));
+      this.drafts.delete(item.id);
+    }
+    this.store.publish(snapshot.items.map(item => selected.has(item.id)
+      ? Object.freeze({ ...item, transfer: snapshot.paused ? 'paused' as const : 'local_queued' as const,
+          plan, writebackOptOut, ai: usesAI(plan) ? 'not_started' as const : 'disabled' as const })
+      : item));
+    this.start();
+    return { confirmed: drafts.length, reason: null };
+  }
+  /** Dispatches confirmed intents only; never promotes a draft. */
+  start(): void { if (this.disposed) return; this.started = true; this.pump(); }
   retry(id: string): void {
     const item = this.getSnapshot().items.find((x) => x.id === id);
     if (this.disposed || this.getSnapshot().paused || this.active.has(id) || !this.intents.has(id) || item?.transfer !== 'transfer_failed') return;
@@ -79,13 +98,13 @@ export class LiveUploadQueue implements UploadQueuePort {
     const current = this.active.get(id);
     if (current) { current.abort(); return; }
     if (item.acceptance === 'acceptance_unknown') return;
-    this.intents.delete(id); this.reconcile.delete(id);
+    this.drafts.delete(id); this.intents.delete(id); this.reconcile.delete(id);
     this.store.patch(id, { transfer: 'canceled' });
   }
   remove(id: string): void {
     const item = this.getSnapshot().items.find((x) => x.id === id);
     if (this.active.has(id) || item?.acceptance === 'acceptance_unknown') return;
-    this.intents.delete(id); this.reconcile.delete(id);
+    this.drafts.delete(id); this.intents.delete(id); this.reconcile.delete(id);
     this.polling.get(id)?.abort(); this.polling.delete(id);
     this.store.publish(this.getSnapshot().items.filter((x) => x.id !== id));
   }
@@ -98,7 +117,7 @@ export class LiveUploadQueue implements UploadQueuePort {
     if (this.pollTimer !== undefined) clearTimeout(this.pollTimer);
     for (const ctrl of this.active.values()) ctrl.abort();
     for (const ctrl of this.polling.values()) ctrl.abort();
-    this.active.clear(); this.polling.clear(); this.intents.clear(); this.reconcile.clear(); this.store.dispose();
+    this.active.clear(); this.polling.clear(); this.drafts.clear(); this.intents.clear(); this.reconcile.clear(); this.store.dispose();
   }
   private pump(): void {
     if (this.disposed || !this.started || this.getSnapshot().paused) return;
