@@ -5,7 +5,7 @@ import { AppError } from '../../core/errors.ts';
 export function postViewerKey(post: Post): string { return post.ref.instanceId+':'+post.ref.postId; }
 export function postViewerEntry(api:LibraryAPI, post:Post):ViewerEntry {
   const key=postViewerKey(post), ref=post.ref;
-  return {key,title:'#'+ref.postId,href:'/posts/'+encodeURIComponent(ref.instanceId)+'/'+encodeURIComponent(ref.postId),
+  return {key,title:'#'+ref.postId,post:ref,assetId:post.asset?.assetId??null,href:'/posts/'+encodeURIComponent(ref.instanceId)+'/'+encodeURIComponent(ref.postId),
     async read(signal):Promise<ViewerImage>{
       const fresh=await api.getPost(ref,{signal});
       if(postViewerKey(fresh)!==key||fresh.status==='deleted')throw new AppError('not_found','圖片已刪除或無法讀取。');

@@ -30,7 +30,7 @@ export function validateNativeTags(tags: string): string {
 function editOperations(value: unknown): Readonly<Record<string, EditOperation>> {
   if (value == null) return {};
   const raw = record(value);
-  return Object.fromEntries(['edit_tags','edit_source','edit_rating'].flatMap((key) => {
+  return Object.fromEntries(['edit_tags','edit_source','edit_rating','delete'].flatMap((key) => {
     if (raw[key] == null) return [];
     const op = record(raw[key]); return [[key, { supported: bool(op.supported), reason: optionalText(op.reason), concurrency: optionalText(op.concurrency) }]];
   }));

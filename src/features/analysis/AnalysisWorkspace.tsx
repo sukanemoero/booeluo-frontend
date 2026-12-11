@@ -1,3 +1,4 @@
+import { viewerConcealed, type ViewerRatingMode } from '../image-viewer/index.ts';
 import { useState, type ReactNode } from 'react';
 import { Badge, EmptyState, formatBytes } from '../../shared/ui/common.tsx';
 import { CollapsibleSection, PropertyList, TechnicalDetails } from '../../shared/ui/Information.tsx';
@@ -42,11 +43,12 @@ function AssetTags({data}:{data:LiveEvidence}) {
   const a=data.asset;
   return <div className="inspector-stack">{a&&<><section className="inspector-stack"><h3>目前 Booru 最後讀取的正式標籤</h3><p className="muted small">不是歷史 Revision 的封存標籤。最新正式內容仍由 Booru 持有。</p>{a.booruTags===null?<p>未取得／未授權</p>:<TagChips tags={a.booruTags} raw empty="沒有回報標籤"/>}</section><CollapsibleSection title="技術標籤提案" summary={`${a.technicalTags.length} 筆（Asset 摘要）`}>{a.technicalTags.map((t,i)=><PropertyList key={`${t.tag}:${i}`} items={[[ 'Tag',t.tag ],['Policy',t.policy??'—'],['Adopted',t.adopted===null?'未知':String(t.adopted)]]}/>)}</CollapsibleSection><CollapsibleSection title="寫回來源紀錄" summary={`${a.writebackTags.length} 筆（Asset 摘要）`}>{a.writebackTags.map((t,i)=><PropertyList key={`${t.tag}:${i}`} items={[[ 'Tag',t.tag ],['Domain',t.domain??'—'],['State',t.state??'—']]}/>)}</CollapsibleSection></>}<SnapshotTags content={data.snapshot?.content??null}/></div>;
 }
-export function AnalysisWorkspace({data,full=false,management}:{data:LiveEvidence;full?:boolean;management:ReactNode}) {
+export function AnalysisWorkspace({data,full=false,management,ratingDisplay='show'}:{data:LiveEvidence;full?:boolean;management:ReactNode;ratingDisplay?:ViewerRatingMode}) {
   const [view,setView]=useState<View>('overview');
   if(!data.assetId||!data.asset)return <EmptyState title="尚無 Processing 資產" description="此圖片仍可瀏覽，尚未建立可讀取的分析連結。"/>;
   const a=data.asset,rev=data.revision,current=rev===a.currentRevision;
   const media=a.media.sample??a.media.preview??a.media.original;
+  const concealed=viewerConcealed({rating:data.snapshot?.content?.nsfw??null,requireRating:true},ratingDisplay);
   const inspector=<div className="image-inspector inspector-stack" data-testid="analysis-inspector">
     <div className="inspector-heading"><span><Badge>{current?'目前 Revision':'歷史 Revision'}</Badge> <span className="small">r{rev} · {a.lifecycle}</span></span>{data.snapshot&&<span className="small muted">Snapshot v{data.snapshot.version}</span>}</div>
     {!current&&<p role="note">歷史 Revision：目前媒體不視為此歷史版本的圖片，Refresh 已停用。</p>}
@@ -57,12 +59,12 @@ export function AnalysisWorkspace({data,full=false,management}:{data:LiveEvidenc
     <nav className="inspector-tabs" aria-label="圖片理解分頁">{views.map(v=><button type="button" key={v.id} aria-pressed={view===v.id} onClick={()=>setView(v.id)}>{v.label}</button>)}</nav>
     {(view==='overview'||view==='structure'||view==='mood')&&<SnapshotUnderstanding content={data.snapshot?.content??null} view={view}/>}
     {view==='tags'&&<AssetTags data={data}/>}
-    {view==='related'&&<div className="inspector-stack"><EntityMentions content={data.snapshot?.content??null}/>{data.regions.value?<Regions key={`${a.id}:${rev}:${a.generation}`} sets={data.regions.value} asset={a} revision={rev}/>:<p>Regions 未取得：{data.regions.error}</p>}{data.comparisons.value?<Comparisons items={data.comparisons.value.items} hidden={data.comparisons.value.hidden}/>:<p>Comparisons 未取得：{data.comparisons.error}</p>}<p className="muted small">Backend 尚未提供完整的每 Asset、每 Space 的有效向量狀態；不從成功 Job 推定所有向量有效。</p></div>}
+    {view==='related'&&<div className="inspector-stack"><EntityMentions content={data.snapshot?.content??null}/>{concealed?<p>依內容分級偏好遮蔽局部預覽。</p>:data.regions.value?<Regions key={`${a.id}:${rev}:${a.generation}`} sets={data.regions.value} asset={a} revision={rev}/>:<p>Regions 未取得：{data.regions.error}</p>}{data.comparisons.value?<Comparisons items={data.comparisons.value.items} hidden={data.comparisons.value.hidden}/>:<p>Comparisons 未取得：{data.comparisons.error}</p>}<p className="muted small">Backend 尚未提供完整的每 Asset、每 Space 的有效向量狀態；不從成功 Job 推定所有向量有效。</p></div>}
     {view==='evidence'&&<><StorageDetails data={data}/><ObservationInspector items={data.observations} snapshot={data.snapshot}/></>}
     <CollapsibleSection title="分析管理" summary={`Asset 外傳核准：${data.approval.value===true?'有效':data.approval.value===false?'未取得有效核准':'未確認'}`}>
       <div className="inspector-stack">{management}</div>
     </CollapsibleSection>
     <p className="muted small">瀏覽只讀取已保存資料，不觸發模型請求；模型輸出以文字呈現。</p>
   </div>;
-  return full?<div className="image-workspace"><div className="image-detail-layout"><section className="image-media panel">{current&&media?<img className="live-original" src={media} alt="目前授權資產"/>:<p>{current?'尚未取得可讀取的授權圖片。':'歷史版本不顯示目前媒體。'}</p>}{current&&a.media.original&&<a className="button" href={a.media.original} target="_blank" rel="noreferrer">開啟原圖</a>}</section>{inspector}</div></div>:inspector;
+  return full?<div className="image-workspace"><div className="image-detail-layout"><section className="image-media panel">{concealed?<p>依內容分級偏好遮蔽圖片。</p>:current&&media?<img className="live-original" src={media} alt="目前授權資產"/>:<p>{current?'尚未取得可讀取的授權圖片。':'歷史版本不顯示目前媒體。'}</p>}{!concealed&&current&&a.media.original&&<a className="button" href={a.media.original} target="_blank" rel="noreferrer">開啟原圖</a>}</section>{inspector}</div></div>:inspector;
 }

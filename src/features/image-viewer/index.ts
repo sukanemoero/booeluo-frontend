@@ -9,7 +9,7 @@ export type ViewerImage = Readonly<{
   caption: string | null; status?: string | null;
   requireRating?: boolean;
 }>;
-export type ViewerEntry = Readonly<{ key: string; title: string; href: string; read: (signal: AbortSignal) => Promise<ViewerImage> }>;
+export type ViewerEntry = Readonly<{ key: string; title: string; href: string; post?:PostRef|null; assetId?:string|null; read: (signal: AbortSignal) => Promise<ViewerImage> }>;
 export type ViewerPage = Readonly<{ items: readonly ViewerEntry[]; previous: string | null; next: string | null }>;
 export type ViewerCollection = ViewerPage & Readonly<{
   label: string;

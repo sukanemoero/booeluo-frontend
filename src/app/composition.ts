@@ -3,7 +3,7 @@ import { capabilityContext, createCapabilityCatalog, createDeferredPorts } from 
 import { createUploadTransport } from '../infrastructure/http/upload.ts';
 import { createEventStreamTransport } from '../infrastructure/http/events.ts';
 import { createHttpClient } from '../infrastructure/http/client.ts';
-import { createOfflineLibraryAPI, createLiveLibraryAPI } from '../features/library/index.ts';
+import { createOfflineLibraryAPI, createLiveLibraryAPI, DeletionController } from '../features/library/index.ts';
 import { createOfflineUploadAPI, createLiveUploadAPI, LiveUploadQueue, UploadQueue } from '../features/upload/index.ts';
 import { createOfflineSearchAPI, createLiveTextSearch } from '../features/search/index.ts';
 import { createOfflineAnalysisAPI, createLiveAnalysisRead, createAssetViewerRead } from '../features/analysis/index.ts';
@@ -22,10 +22,12 @@ export function createScope(config: RuntimeConfig) {
     available: () => capabilities.resolve(capabilityContext(config.dataSource.mode, status.getSnapshot()))['jobs.workspace']?.canInvoke === true,
     request: jobs.requestCancel,
   }) : new UploadQueue(config.modules.upload);
+  const library=http?createLiveLibraryAPI(http):createOfflineLibraryAPI();
+  const deletion=http?new DeletionController(http,library,()=>capabilities.resolve(capabilityContext(config.dataSource.mode,status.getSnapshot()))['library.soft-delete']?.canInvoke===true):null;
   return {
     config, status, queue, deferred, capabilities,
     operations: http ? createLiveOperationsAPI(http) : null,
-    library: http ? createLiveLibraryAPI(http) : createOfflineLibraryAPI(),
+    library, deletion,
     upload,
     search: config.modules.search.enabled ? createOfflineSearchAPI() : null,
     analysis: config.modules.analysis.enabled ? createOfflineAnalysisAPI() : null,
@@ -34,7 +36,7 @@ export function createScope(config: RuntimeConfig) {
     assetViewer: http ? createAssetViewerRead(http) : null,
     jobs,
     events: http ? createLiveJobEvents(createEventStreamTransport()) : createOfflineJobEvents(),
-    dispose() { status.dispose(); queue.dispose(); },
+    dispose() { status.dispose(); queue.dispose(); deletion?.dispose(); },
   };
 }
 export type AppScope = ReturnType<typeof createScope>;

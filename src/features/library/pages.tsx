@@ -19,20 +19,23 @@ import { galleryTagSummary } from './tag-presentation.ts';
 import { PropertyList } from '../../shared/ui/Information.tsx';
 import { ErrorBoundary } from '../../shared/ui/ErrorBoundary.tsx';
 import { FloatingImageViewer, useImageViewer } from '../image-viewer/ui.ts';
-import type { ViewerCollection } from '../image-viewer/index.ts';
+import type { ViewerCollection, ViewerEntry } from '../image-viewer/index.ts';
 import { postViewerEntry, postViewerKey } from './viewer-source.ts';
+import { DeletionControls, useDeletionRecords } from './DeletionControls.tsx';
+import { deletionVisibility, type DeletionController } from './deletion.ts';
 import '../../shared/ui/image-inspector.css';
 type GallerySize = 'small' | 'medium' | 'large';
 function GallerySizeControl({size,onChange}:{size:GallerySize;onChange:(size:GallerySize)=>void}) {
   return <div className="inspector-gallery-controls" aria-label="縮圖大小">{(['small','medium','large'] as const).map((v,i)=><button key={v} type="button" className="button small-button" aria-label={['小縮圖','中縮圖','大縮圖'][i]} aria-pressed={size===v} onClick={()=>onChange(v)}>{['S','M','L'][i]}</button>)}</div>;
 }
-export function PostsPage({ api, limit, tags, favorites = false, canUpload, initialSize = 'medium', ratingDisplay, onRatingDisplayChange }: {
+export function PostsPage({ api, limit, tags, favorites = false, canUpload, initialSize = 'medium', ratingDisplay, onRatingDisplayChange, deletion = null }: {
   api: LibraryAPI;
   limit: number;
   tags: string;
   favorites?: boolean;
   canUpload: boolean;
   initialSize?: GallerySize;
+  deletion?: DeletionController|null;
 } & ContentRatingDisplayProps) {
   const navigate = useNavigate();
   const [draft, setDraft] = useState(tags);
@@ -52,8 +55,11 @@ export function PostsPage({ api, limit, tags, favorites = false, canUpload, init
   const [page, setPage] = useState(1);
   const result = usePosts(api, tags, sort, limit, favorites, String(page));
   const viewer=useImageViewer();
+  const deleted=useDeletionRecords(deletion);
+  const visibility=useCallback((entry:ViewerEntry)=>deletionVisibility(deleted,entry.post,entry.assetId),[deleted]);
+  const visiblePosts=result.phase==='success'?result.data.items.filter(post=>post.status!=='deleted'&&deletionVisibility(deleted,post.ref,post.asset?.assetId)!=='deleted'):[];
   const source:ViewerCollection|null=result.phase==='success'?{
-    label:'圖庫 · 第 '+page+' 頁',items:result.data.items.map(post=>postViewerEntry(api,post)),
+    label:'圖庫 · 第 '+page+' 頁',items:visiblePosts.map(post=>postViewerEntry(api,post)),
     previous:sort!=='random'&&page>1?String(page-1):null,next:sort!=='random'?result.data.nextCursor:null,
     ...(sort==='random'?{}:{loadPage:async(cursor:string,signal:AbortSignal)=>{
       const next=await api.listPosts({tags,sort,limit,cursor,...(favorites?{collection:'favorites' as const}:{})},{signal});
@@ -96,8 +102,8 @@ export function PostsPage({ api, limit, tags, favorites = false, canUpload, init
     </div>
     <ContentRatingControl ratingDisplay={ratingDisplay} onRatingDisplayChange={onRatingDisplayChange} />
 
-    <div className="panel gallery-panel">{result.phase === 'loading' ? <Loading /> : result.phase === 'error' ? <OfflineState error={result.error} retry={result.refresh} /> : result.data.items.length === 0 ? <EmptyState /> : <div className={`post-results ${view} gallery-${size}`}>{result.data.items.map((post) => <Link className="post-card" key={`${post.ref.instanceId}:${post.ref.postId}`} href={`/posts/${encodeURIComponent(post.ref.instanceId)}/${encodeURIComponent(post.ref.postId)}`} onClick={e=>{if(source)viewer.open(e,source,postViewerKey(post));}}>
-      <PostPreview post={post} ratingDisplay={ratingDisplay} />
+    <div className="panel gallery-panel">{result.phase === 'loading' ? <Loading /> : result.phase === 'error' ? <OfflineState error={result.error} retry={result.refresh} /> : visiblePosts.length === 0 ? <EmptyState /> : <div className={`post-results ${view} gallery-${size}`}>{visiblePosts.map((post) => <Link className="post-card" key={`${post.ref.instanceId}:${post.ref.postId}`} href={`/posts/${encodeURIComponent(post.ref.instanceId)}/${encodeURIComponent(post.ref.postId)}`} onClick={e=>{if(source)viewer.open(e,source,postViewerKey(post));}}>
+      {deletionVisibility(deleted,post.ref,post.asset?.assetId)==='blocked'?<div className="post-placeholder"><p>刪除狀態待查證</p></div>:<PostPreview post={post} ratingDisplay={ratingDisplay} />}
       <strong>#
         {post.ref.postId}
       </strong>
@@ -106,23 +112,26 @@ export function PostsPage({ api, limit, tags, favorites = false, canUpload, init
     </Link>)}</div>}</div>
 
     {result.phase === 'success' && <div className="toolbar"><button className="button" disabled={page === 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>上一頁</button><span>第 {page} 頁</span><button className="button" disabled={!result.data.nextCursor || page >= 1000} onClick={() => setPage((p) => p + 1)}>下一頁</button></div>}
-    {viewer.session&&<FloatingImageViewer session={viewer.session} ratingDisplay={ratingDisplay} onClose={viewer.close}/>}
+    {viewer.session&&<FloatingImageViewer session={viewer.session} ratingDisplay={ratingDisplay} onClose={viewer.close} visibility={visibility} actions={image=><DeletionControls key={image.key} controller={deletion} target={image.post?{ref:image.post,asset:image.asset}:null}/>}/>}
     <footer className="page-footnote">
       <span>{t.privacy}</span>
       <span>資料以後端授權回應為準</span>
     </footer>
   </>;
 }
-export function PostDetailPage({ api, refId, analysis, ratingDisplay, onRatingDisplayChange }: {
+export function PostDetailPage({ api, refId, analysis, ratingDisplay, onRatingDisplayChange, deletion=null }: {
   api: LibraryAPI;
   refId: PostRef;
   analysis?: ReactNode;
+  deletion?: DeletionController|null;
 } & ContentRatingDisplayProps) {
   const [tab, setTab] = useState<'tags' | 'analysis' | 'details'>('tags');
   const [analysisStarted,setAnalysisStarted]=useState(false);
   const [original,setOriginal]=useState(false);
   const result = usePost(api, refId);
-  const concealed = result.phase === 'success' && concealContentRating(result.data.nsfw, ratingDisplay);
+  const deleted=useDeletionRecords(deletion);
+  const deletionBlocked=deletionVisibility(deleted,refId,result.data?.asset?.assetId)!=='visible'||result.data?.status==='deleted';
+  const concealed = deletionBlocked || result.phase === 'success' && concealContentRating(result.data.nsfw, ratingDisplay);
   return <>
     <Link className="text-link back-link" href="/posts">{t.back}</Link>
     <PageHeader eyebrow="POST DETAIL" title={`#${refId.postId}`} description={refId.instanceId} action={<button type="button" className="button" onClick={result.refresh}>重新讀取</button>} />
@@ -138,8 +147,9 @@ export function PostDetailPage({ api, refId, analysis, ratingDisplay, onRatingDi
         {result.data.asset && <div className="button-row"><Link className="button small-button" href={`/asset/${result.data.asset.assetId}?revision=${result.data.asset.contentRevision}`}>Asset 詳細頁</Link><Link className="button small-button" href={`/search?asset=${result.data.asset.assetId}&revision=${result.data.asset.contentRevision}`}>相似圖片</Link></div>}
         <nav className="inspector-tabs" aria-label="圖片資訊分頁"><button type="button" aria-pressed={tab==='tags'} onClick={()=>setTab('tags')}>標籤</button>{analysis&&<button type="button" aria-pressed={tab==='analysis'} onClick={()=>{setAnalysisStarted(true);setTab('analysis');}}>圖片理解</button>}<button type="button" aria-pressed={tab==='details'} onClick={()=>setTab('details')}>詳細資料</button></nav>
         <div hidden={tab!=='tags'}><div className="inspector-stack"><TagInspector tags={result.data.tags} types={result.data.tagTypes}/><ContentRatingDetails summary={result.data.nsfw}/></div></div>
-        <div hidden={tab!=='details'} className="inspector-stack"><PropertyList items={[[`Booru ${t.rating}`,result.data.rating],['AI Content Rating',<ContentRatingBadge summary={result.data.nsfw}/>],[t.dimensions,`${result.data.width??'—'} × ${result.data.height??'—'}`],[t.format,result.data.format??'—'],[t.source,result.data.source??'—'],['Post ID',result.data.ref.postId],['Instance',result.data.ref.instanceId],['Change',result.data.change??'—']]}/><MetadataEditor key={`${result.data.ref.postId}:${result.data.change ?? 'unknown'}`} api={api} post={result.data} reload={result.refresh}/></div>
-        {analysisStarted&&analysis&&<div hidden={tab!=='analysis'}><ErrorBoundary><Suspense fallback={<Loading/>}>{analysis}</Suspense></ErrorBoundary></div>}
+        <div hidden={tab!=='details'} className="inspector-stack"><PropertyList items={[[`Booru ${t.rating}`,result.data.rating],['AI Content Rating',<ContentRatingBadge summary={result.data.nsfw}/>],[t.dimensions,`${result.data.width??'—'} × ${result.data.height??'—'}`],[t.format,result.data.format??'—'],[t.source,result.data.source??'—'],['Post ID',result.data.ref.postId],['Instance',result.data.ref.instanceId],['Change',result.data.change??'—']]}/>{!deletionBlocked&&<MetadataEditor key={`${result.data.ref.postId}:${result.data.change ?? 'unknown'}`} api={api} post={result.data} reload={result.refresh}/>}</div>
+        <DeletionControls key={refId.instanceId+':'+refId.postId} controller={deletion} target={{ref:result.data.ref,asset:result.data.asset}}/>
+        {analysisStarted&&analysis&&!concealed&&<div hidden={tab!=='analysis'}><ErrorBoundary><Suspense fallback={<Loading/>}>{analysis}</Suspense></ErrorBoundary></div>}
       </section>
     </div></div>}
   </>;
@@ -191,19 +201,22 @@ export function PoolsPage({ api, limit }: {
     {result.phase==='success'&&<div className="button-row"><button className="button" disabled={page===1} onClick={()=>setPage(p=>p-1)}>上一頁</button><span>第 {page} 頁</span><button className="button" disabled={!result.data.nextCursor} onClick={()=>setPage(p=>p+1)}>下一頁</button></div>}
   </>;
 }
-export function PoolDetailPage({api,id,initialSize='medium',ratingDisplay,onRatingDisplayChange}:{api:LibraryAPI;id:string;initialSize?:GallerySize} & ContentRatingDisplayProps) {
+export function PoolDetailPage({api,id,initialSize='medium',ratingDisplay,onRatingDisplayChange,deletion=null}:{api:LibraryAPI;id:string;initialSize?:GallerySize;deletion?:DeletionController|null} & ContentRatingDisplayProps) {
   const [page,setPage]=useState(1);
   const [size,setSize]=useState<GallerySize>(initialSize);
   const result=useRequest(useCallback((signal:AbortSignal)=>api.getPool(id,{limit:40,cursor:String(page)},{signal}),[api,id,page]));
   const viewer=useImageViewer();
+  const deleted=useDeletionRecords(deletion);
+  const visibility=useCallback((entry:ViewerEntry)=>deletionVisibility(deleted,entry.post,entry.assetId),[deleted]);
+  const visiblePosts=result.phase==='success'?result.data.posts.items.filter(post=>post.status!=='deleted'&&deletionVisibility(deleted,post.ref,post.asset?.assetId)!=='deleted'):[];
   const source:ViewerCollection|null=result.phase==='success'?{
-    label:'Pool · '+id,items:result.data.posts.items.map(post=>postViewerEntry(api,post)),previous:page>1?String(page-1):null,next:result.data.posts.nextCursor,
+    label:'Pool · '+id,items:visiblePosts.map(post=>postViewerEntry(api,post)),previous:page>1?String(page-1):null,next:result.data.posts.nextCursor,
     loadPage:async(cursor,signal)=>{const next=await api.getPool(id,{limit:40,cursor},{signal});return {items:next.posts.items.map(post=>postViewerEntry(api,post)),previous:Number(cursor)>1?String(Number(cursor)-1):null,next:next.posts.nextCursor};}
   }:null;
   return <><Link href="/pools">返回圖片集</Link><PageHeader eyebrow="LIBRARY / POOL" title={result.data?.name??`Pool ${id}`} description={result.data?.description??'依 Pool 順序'} action={<GallerySizeControl size={size} onChange={setSize}/>}/>
     <ContentRatingControl ratingDisplay={ratingDisplay} onRatingDisplayChange={onRatingDisplayChange}/>
-    {result.phase==='loading'?<Loading/>:result.phase==='error'?<OfflineState error={result.error} retry={result.refresh}/>:<><div className={`post-results grid gallery-${size}`}>{result.data.posts.items.map(post=><Link className="post-card" key={`${post.ref.instanceId}:${post.ref.postId}`} href={`/posts/${encodeURIComponent(post.ref.instanceId)}/${post.ref.postId}`} onClick={e=>{if(source)viewer.open(e,source,postViewerKey(post));}}><PostPreview post={post} ratingDisplay={ratingDisplay}/><strong>#{post.ref.postId}</strong><ContentRatingBadge summary={post.nsfw}/><span className="muted inspector-gallery-tags">{galleryTagSummary(post.tags)}</span></Link>)}</div>{!result.data.posts.items.length&&<EmptyState/>}<div className="button-row"><button className="button" disabled={page===1} onClick={()=>setPage(p=>p-1)}>上一頁</button><span>第 {page} 頁</span><button className="button" disabled={!result.data.posts.nextCursor} onClick={()=>setPage(p=>p+1)}>下一頁</button></div></>}
-    {viewer.session&&<FloatingImageViewer session={viewer.session} ratingDisplay={ratingDisplay} onClose={viewer.close}/>}
+    {result.phase==='loading'?<Loading/>:result.phase==='error'?<OfflineState error={result.error} retry={result.refresh}/>:<><div className={`post-results grid gallery-${size}`}>{visiblePosts.map(post=><Link className="post-card" key={`${post.ref.instanceId}:${post.ref.postId}`} href={`/posts/${encodeURIComponent(post.ref.instanceId)}/${post.ref.postId}`} onClick={e=>{if(source)viewer.open(e,source,postViewerKey(post));}}>{deletionVisibility(deleted,post.ref,post.asset?.assetId)==='blocked'?<div className="post-placeholder"><p>刪除狀態待查證</p></div>:<PostPreview post={post} ratingDisplay={ratingDisplay}/>}<strong>#{post.ref.postId}</strong><ContentRatingBadge summary={post.nsfw}/><span className="muted inspector-gallery-tags">{galleryTagSummary(post.tags)}</span></Link>)}</div>{!visiblePosts.length&&<EmptyState/>}<div className="button-row"><button className="button" disabled={page===1} onClick={()=>setPage(p=>p-1)}>上一頁</button><span>第 {page} 頁</span><button className="button" disabled={!result.data.posts.nextCursor} onClick={()=>setPage(p=>p+1)}>下一頁</button></div></>}
+    {viewer.session&&<FloatingImageViewer session={viewer.session} ratingDisplay={ratingDisplay} onClose={viewer.close} visibility={visibility} actions={image=><DeletionControls key={image.key} controller={deletion} target={image.post?{ref:image.post,asset:image.asset}:null}/>}/>}
   </>;
 }
 export function HistoryPage({ api, limit }: {

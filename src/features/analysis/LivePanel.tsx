@@ -8,6 +8,9 @@ import { TransferApprovalControl } from './TransferApprovalControl.tsx';
 import { refreshPlans } from './live.ts';
 import type { LiveAnalysisRead, LiveEvidence, RefreshPlan } from './live.ts';
 import { AnalysisWorkspace } from './AnalysisWorkspace.tsx';
+import { DeletionControls, useDeletionRecords } from '../library/ui.ts';
+import { deletionVisibility, type DeletionController } from '../library/index.ts';
+import type { ViewerRatingMode } from '../image-viewer/index.ts';
 
 function RefreshControl({api,data,reload}:{api:LiveAnalysisRead;data:LiveEvidence;reload:()=>void}){
   const [plan,setPlan]=useState<RefreshPlan>('p2-semantic-v5-refresh'),[approved,setApproved]=useState(false),[busy,setBusy]=useState(false),[locked,setLocked]=useState(false),[message,setMessage]=useState(''),[jobId,setJobId]=useState<string|null>(null);
@@ -28,8 +31,13 @@ function RefreshControl({api,data,reload}:{api:LiveAnalysisRead;data:LiveEvidenc
     <div className="button-row"><button className="button primary" disabled={!enabled||!approved||busy||locked} onClick={()=>void submit()}>提交 Refresh</button><button className="button" disabled={busy} onClick={reload}>重新讀取 Asset / Jobs</button></div>{message&&<p role="status">{message}</p>}{jobId&&<Link href={`/jobs/${jobId}`}>查看任務</Link>}{locked&&<p className="muted small">不會自動重送；若結果不確定，先核對此 Asset 的工作紀錄。</p>}
   </section>;
 }
-function AnalysisContent({api,data,reload,full=false}:{api:LiveAnalysisRead;data:LiveEvidence;reload:()=>void;full?:boolean}){
-  return <AnalysisWorkspace data={data} full={full} management={<>
+function AnalysisContent({api,data,reload,full=false,deletion=null,ratingDisplay='show'}:{api:LiveAnalysisRead;data:LiveEvidence;reload:()=>void;full?:boolean;deletion?:DeletionController|null;ratingDisplay?:ViewerRatingMode}){
+  const records=useDeletionRecords(deletion);
+  const asset=data.asset;
+  const target=asset?.post&&data.revision===asset.currentRevision?{ref:asset.post,asset:{assetId:asset.id,contentRevision:String(data.revision),generation:String(asset.generation)}}:null;
+  if(full&&deletionVisibility(records,asset?.post,asset?.id)!=='visible')return <DeletionControls controller={deletion} target={target}/>;
+  return <AnalysisWorkspace data={data} full={full} ratingDisplay={ratingDisplay} management={<>
+    {full&&<DeletionControls controller={deletion} target={target}/>}
     <TransferApprovalControl key={`approval:${data.assetId}:${data.revision}`} api={api} data={data} reload={reload}/>
     <RefreshControl key={`${data.assetId}:${data.revision}`} api={api} data={data} reload={reload}/>
   </>}/>;
@@ -39,7 +47,7 @@ export function LiveAnalysisPanel({api,post}:{api:LiveAnalysisRead;post:PostRef}
   const result=useRequest(useCallback((signal:AbortSignal)=>api.read({instanceId,postId},{signal}),[api,instanceId,postId]));
   return <section className="panel">{result.phase==='loading'?<Loading/>:result.phase==='error'?<OfflineState error={result.error} retry={result.refresh}/>:<AnalysisContent api={api} data={result.data} reload={result.refresh}/>}</section>;
 }
-export function AssetDetailPage({api,id,revision}:{api:LiveAnalysisRead;id:string;revision:number|null}){
+export function AssetDetailPage({api,id,revision,deletion=null,ratingDisplay='show'}:{api:LiveAnalysisRead;id:string;revision:number|null;deletion?:DeletionController|null;ratingDisplay?:ViewerRatingMode}){
   const result=useRequest(useCallback((signal:AbortSignal)=>api.readAsset(id,revision,{signal}),[api,id,revision]));
-  return <><Link href="/posts">返回圖庫</Link><PageHeader eyebrow="LIBRARY / ASSET" title={id} description="資產版本、技術屬性與 AI 證據。" action={<button className="button" onClick={result.refresh}>重新讀取</button>}/><section className="panel">{result.phase==='loading'?<Loading/>:result.phase==='error'?<OfflineState error={result.error} retry={result.refresh}/>:<AnalysisContent api={api} data={result.data} reload={result.refresh} full/>}</section></>;
+  return <><Link href="/posts">返回圖庫</Link><PageHeader eyebrow="LIBRARY / ASSET" title={id} description="資產版本、技術屬性與 AI 證據。" action={<button className="button" onClick={result.refresh}>重新讀取</button>}/><section className="panel">{result.phase==='loading'?<Loading/>:result.phase==='error'?<OfflineState error={result.error} retry={result.refresh}/>:<AnalysisContent api={api} data={result.data} reload={result.refresh} full deletion={deletion} ratingDisplay={ratingDisplay}/>}</section></>;
 }

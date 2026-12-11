@@ -52,7 +52,7 @@ function ImageStage({image,concealed,origin,move}: {image:ViewerImage;concealed:
   const path = image.sample ?? image.preview;
   return <div className="floating-image-stage">
     <div className={'floating-image-viewport'+(zoom>1?' is-zoomed':'')} ref={stage} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerEnd} onPointerCancel={e=>pointerEnd(e,true)} onLostPointerCapture={()=>{drag.current=null;}}>
-      {concealed?<p role="status" data-testid="viewer-concealed">已依內容分級偏好遮蔽。</p>:!path||failed?<p role="status">目前無可讀取的授權圖片。</p>:
+      {concealed?<p role="status" data-testid="viewer-concealed">已依分級偏好或目前圖片狀態遮蔽。</p>:!path||failed?<p role="status">目前無可讀取的授權圖片。</p>:
         <img src={path} alt={image.title} draggable={false} decoding="async" onError={()=>setFailed(true)} style={{transform:'translate('+pan.x+'px,'+pan.y+'px) scale('+zoom+')'}} onLoad={e=>{
           if(animated.current||!origin||zoom!==1||window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
           animated.current=true;
@@ -70,9 +70,10 @@ function ImageStage({image,concealed,origin,move}: {image:ViewerImage;concealed:
   </div>;
 }
 
-export function FloatingImageViewer({session, ratingDisplay, onClose, actions}: {
+export function FloatingImageViewer({session, ratingDisplay, onClose, actions, visibility}: {
   session:ViewerSession; ratingDisplay:ViewerRatingMode; onClose:()=>void;
   actions?:(image:ViewerImage, remove:(predicate:(entry:ViewerEntry)=>boolean)=>void)=>ReactNode;
+  visibility?:(entry:ViewerEntry)=>'visible'|'blocked'|'deleted';
 }) {
   const dialog=useRef<HTMLDialogElement>(null);
   const [page,setPage]=useState<ViewerPage>(session.source);
@@ -88,7 +89,7 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, actions}: 
   const index=page.items.findIndex(i=>i.key===current);
   const readState=loaded?.key===current&&loaded.attempt===attempt?loaded:null;
   const image=readState?.image??null;
-  const concealed=!!image&&viewerConcealed(image,ratingDisplay);
+  const concealed=!!image&&(viewerConcealed(image,ratingDisplay)||!!entry&&(visibility?.(entry)==='blocked'||visibility?.(entry)==='deleted'));
   const adjacent=(direction:-1|1)=>adjacentViewerEntry(page.items,current,direction);
   const boundary=(direction:-1|1)=>direction===1?page.next:page.previous;
   const canMove=(direction:-1|1)=>!!adjacent(direction)||!!(session.source.loadPage&&boundary(direction)&&loadedPages.current<12);
@@ -120,12 +121,17 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, actions}: 
     if(!image || image.key!==current || concealed)return;
     const ctrl=new AbortController(), media:HTMLImageElement[]=[];
     const neighbors=[adjacentViewerEntry(page.items,current,-1),adjacentViewerEntry(page.items,current,1)];
-    for(const neighbor of neighbors)if(neighbor)void neighbor.read(ctrl.signal).then(value=>{
+    for(const neighbor of neighbors)if(neighbor&&(!visibility||visibility(neighbor)==='visible'))void neighbor.read(ctrl.signal).then(value=>{
       if(ctrl.signal.aborted||value.key!==neighbor.key||viewerConcealed(value,ratingDisplay)||!value.preview)return;
       const preload=new Image();media.push(preload);preload.src=value.preview;
     },()=>{});
     return ()=>{ctrl.abort();for(const preload of media)preload.removeAttribute('src');};
-  },[page,current,image,concealed,ratingDisplay]);
+  },[page,current,image,concealed,ratingDisplay,visibility]);
+  useEffect(()=>{
+    if(!visibility||!page.items.some(item=>visibility(item)==='deleted'))return;
+    if(entry&&visibility(entry)==='deleted')remove(item=>visibility(item)==='deleted');
+    else setPage(old=>({...old,items:old.items.filter(item=>visibility(item)!=='deleted')}));
+  },[visibility,page,entry]);
   async function move(direction:-1|1){
     if(request.current)return;
     const neighbor=adjacent(direction);setPageError('');
@@ -137,7 +143,7 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, actions}: 
       const next=await load(cursor,ctrl.signal);
       if(request.current!==ctrl||ctrl.signal.aborted)return;
       loadedPages.current++;
-      const merged=extendViewerPage(page,next,direction);
+      const merged=extendViewerPage(page,{...next,items:next.items.filter(item=>visibility?.(item)!=='deleted')},direction);
       const candidate=adjacentViewerEntry(merged.items,current,direction);
       setPage(merged);
       if(candidate){setCurrent(candidate.key);setAttempt(0);setLoaded(null);}
