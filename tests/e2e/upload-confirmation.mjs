@@ -73,6 +73,14 @@ try {
   assert.ok(uploads.length>=1);
   assert.ok(uploads.every(u=>u.plan===ai&&u.external_transfer==='approve'));
   assert.equal(await consent.isChecked(),false);
+  const failed=page.locator('.upload-item:not(.upload-receipt-item)').filter({hasText:'上傳失敗'});
+  await failed.nth(1).waitFor();
+  const sentCount=uploads.length;
+  await failed.first().getByRole('button',{name:/移除 .*\.png/}).click();
+  assert.equal(await failed.count(),1);
+  await page.getByRole('button',{name:'清除已結束／失敗項目',exact:true}).click();
+  assert.equal(await page.locator('.upload-item:not(.upload-receipt-item)').count(),0);
+  assert.equal(uploads.length,sentCount,'local removal must not send another upload');
   assert.deepEqual(unexpectedWrites,[]);assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
   console.log('Upload confirmation fixture passed: adjacency, deferred consent validation, focus, batch reset, plan reset and responsive layout.');
 } finally { await browser.close(); }

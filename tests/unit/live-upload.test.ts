@@ -97,3 +97,34 @@ test('unknown canceled receipt is read-only and cannot be cleared or retried', a
     assert.equal(submits,1);assert.equal(lookups,2);assert.equal(q.getSnapshot().items.length,1);
   }finally{q.dispose();}
 });
+
+test('definitive upload failures can be dismissed individually or cleared without sending another request', async()=>{
+  let submits=0,lookups=0;
+  const api:UploadAPI={submit:async()=>{submits++;throw new AppError('forbidden','definitive rejection');},lookupReceipt:async()=>{lookups++;return null;},listReceipts:async()=>({items:[],nextCursor:null,total:null})};
+  const q=new LiveUploadQueue(config,api);
+  try{
+    q.add([file(),file()],meta);q.confirm(drafts(q),meta,null,false);await tick();
+    const [first,second]=q.getSnapshot().items;assert.ok(first&&second);
+    assert.equal(first.transfer,'transfer_failed');assert.equal(first.acceptance,'not_accepted');
+    assert.equal(second.transfer,'transfer_failed');assert.equal(second.acceptance,'not_accepted');
+    q.add([file()],meta);
+    const draft=drafts(q)[0];assert.ok(draft);
+    q.remove(first.id);q.retry(first.id);q.start();
+    assert.equal(q.getSnapshot().items.some(i=>i.id===first.id),false);
+    q.clearInactive();
+    assert.deepEqual(q.getSnapshot().items.map(i=>i.id),[draft]);
+    assert.equal(submits,2);assert.equal(lookups,0);
+  }finally{q.dispose();}
+});
+test('unknown acceptance stays visible even when bulk-clearing definitive failures',async()=>{
+  let submits=0,lookups=0;
+  const api:UploadAPI={submit:async()=>{submits++;throw new AppError(submits===1?'acceptance_unknown':'validation','fixture failure');},lookupReceipt:async()=>{lookups++;return null;},listReceipts:async()=>({items:[],nextCursor:null,total:null})};
+  const q=new LiveUploadQueue(config,api);
+  try{
+    q.add([file(),file()],meta);q.confirm(drafts(q),meta,null,false);await tick();
+    const uncertain=q.getSnapshot().items[0];assert.ok(uncertain);assert.equal(uncertain.acceptance,'acceptance_unknown');
+    q.remove(uncertain.id);q.clearInactive();
+    assert.deepEqual(q.getSnapshot().items.map(i=>i.id),[uncertain.id]);
+    assert.equal(submits,2);assert.equal(lookups,0);
+  }finally{q.dispose();}
+});

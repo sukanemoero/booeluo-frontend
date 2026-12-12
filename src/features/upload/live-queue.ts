@@ -4,6 +4,7 @@ import type { MutationOutcome, RequestContext } from '../../core/contracts.ts';
 import type { UploadConfig } from './config.ts';
 import type { UploadAPI, UploadIntent, UploadReceipt } from './contract.ts';
 import { QueueStore, makeQueueItem, queueCapacity } from './queue-model.ts';
+import { canClearQueueItem, queueRemovalReason } from './removal-policy.ts';
 import type { FileDescriptor, QueueItem, UploadQueuePort, UploadSelection, ConfirmationResult } from './queue-model.ts';
 
 import { acceptedJobFields, type AcceptedJob } from './accepted-job.ts';
@@ -205,14 +206,14 @@ export class LiveUploadQueue implements UploadQueuePort {
   }
   remove(id: string): void {
     const item = this.getSnapshot().items.find((x) => x.id === id);
-    if (!item || this.active.has(id) || this.cancellationWork.has(id) || item.acceptance === 'acceptance_unknown' || (item.acceptance === 'staged' && (!item.jobState || !finished.has(item.jobState))) || (item.cancellation && !['confirmed','finished','rejected'].includes(item.cancellation)) || (item.ingestion === 'needs_reconciliation' || item.storageUncertain)) return;
+    if (!item || this.disposed || this.active.has(id) || this.cancellationWork.has(id) || this.cancellationQueue.has(id) || queueRemovalReason(item)!==null) return;
     this.drafts.delete(id); this.intents.delete(id); this.reconcile.delete(id);
     this.polling.get(id)?.abort(); this.polling.delete(id);
     this.store.publish(this.getSnapshot().items.filter((x) => x.id !== id));
   }
   clearInactive(): void {
     for (const item of this.getSnapshot().items)
-      if (item.transfer === 'canceled' || item.transfer === 'client_rejected' || (item.jobState && finished.has(item.jobState))) this.remove(item.id);
+      if (canClearQueueItem(item)) this.remove(item.id);
   }
   dispose(): void {
     this.disposed = true;

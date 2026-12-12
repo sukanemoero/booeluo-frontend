@@ -111,3 +111,7 @@ The Live Mode batch consent is grouped directly beside Confirm & submit, with a 
 ## Accepted upload queue presentation
 
 Accepted receipts reuse the local upload row and stage tracks. Historical rows read the existing authorized Jobs port (at most three concurrent reads per sweep), match receipt identity and revision, and withhold previews until observed safe storage. The expanded queue refreshes nonterminal observations; collapsing it aborts pending reads. Focused receipt projection and read-concurrency tests are committed; full pinned checks and browser acceptance remain pending.
+
+## Failed upload removal
+
+The upload row and both queue controllers share local removal eligibility. Confirmed transfer failures can be removed or bulk-cleared; unknown receipts and storage reconciliation remain protected. Focused policy and queue regression tests, plus the intercepted upload confirmation browser scenario, cover the distinction. Browser acceptance and the complete dependency-pinned checks are pending.

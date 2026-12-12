@@ -1,5 +1,6 @@
 import type { UploadConfig } from './config.ts';
 import { QueueStore, makeQueueItem, queueCapacity } from './queue-model.ts';
+import { canClearQueueItem, queueRemovalReason } from './removal-policy.ts';
 import type { FileDescriptor, QueueItem, UploadQueuePort, UploadSelection } from './queue-model.ts';
 export type { FileDescriptor, QueueItem, QueueSnapshot, UploadQueuePort, UploadSelection } from './queue-model.ts';
 /** Offline-only implementation. Retains only primitive local metadata. */
@@ -30,7 +31,7 @@ export class UploadQueue implements UploadQueuePort {
   cancel(id: string): void { this.change((item) => item.id === id && !['client_rejected', 'canceled'].includes(item.transfer) ? { ...item, transfer: 'canceled' } : item); }
   cancellationReason(id: string): string | null { const item = this.getSnapshot().items.find(x=>x.id===id); return !item || ['client_rejected','canceled'].includes(item.transfer) ? '項目已結束或不存在。' : null; }
   cancelMany(ids: readonly string[]): void { for (const id of new Set(ids)) if (this.cancellationReason(id) === null) this.cancel(id); }
-  remove(id: string): void { this.store.publish(this.getSnapshot().items.filter((item) => item.id !== id)); }
-  clearInactive(): void { this.store.publish(this.getSnapshot().items.filter((item) => !['client_rejected', 'canceled'].includes(item.transfer))); }
+  remove(id: string): void { this.store.publish(this.getSnapshot().items.filter((item) => item.id !== id || queueRemovalReason(item)!==null)); }
+  clearInactive(): void { this.store.publish(this.getSnapshot().items.filter((item) => !canClearQueueItem(item))); }
   dispose(): void { this.disposed = true; this.store.dispose(); }
 }

@@ -6,6 +6,7 @@ import { Link } from '../../shared/navigation.tsx';
 import type { UploadConfig } from './config.ts';
 import type { FileDescriptor, QueueItem, UploadQueuePort } from './queue.ts';
 import type { UploadAPI, UploadReceipt } from './contract.ts';
+import { canClearQueueItem, queueRemovalReason } from './removal-policy.ts';
 import { matchingLocalReceipt, readReceiptJobs, receiptDisplay, receiptJobFinished, type ReadReceiptJob, type UploadDisplayItem } from './receipt-view.ts';
 import { isUploadPlan, planSelectable, preferredUploadPlan, usesAI, uploadPlanVersions, type UploadPlan, type UploadPlanCatalog } from '../../core/upload-plans.ts';
 import { useRequest } from '../../shared/use-request.ts';
@@ -17,7 +18,6 @@ const label = (value: string) => labels[value] ?? value;
 const terminal = (item: QueueItem) => !!item.jobState && ['succeeded','failed','canceled','superseded'].includes(item.jobState);
 const issue = (item: UploadDisplayItem) => ['blocked','client_rejected','transfer_failed'].includes(item.transfer) || ['blocked','rejected'].includes(item.security) || ['failed','needs_reconciliation'].includes(item.ingestion) || ['failed','blocked','partial'].includes(item.ai) || item.jobState === 'failed' || item.outcome === 'partial' || item.followState === 'unavailable';
 const planNames: Readonly<Record<UploadPlan, string>> = { 'p1-storage-v2': '僅儲存與 Metadata', 'p2-semantic-v3': '基礎 AI 分析', 'p2-semantic-v4': '語意與氛圍', 'p2-semantic-v5': '細粒度分析', 'p2-semantic-v6': '細粒度分析＋獨立 NSFW' };
-const removable = (item: QueueItem) => item.acceptance !== 'acceptance_unknown' && item.ingestion !== 'needs_reconciliation' && !item.storageUncertain && (!item.cancellation || ['confirmed','finished','rejected'].includes(item.cancellation)) && (['canceled','client_rejected'].includes(item.transfer) || terminal(item));
 const cancelReason = (queue: UploadQueuePort, item: QueueItem): string | null => queue.cancellationReason ? queue.cancellationReason(item.id) : '取消功能尚未提供。';
 const retryable = (item: QueueItem) => !item.cancellation && ['blocked','transfer_failed'].includes(item.transfer);
 const cancelLabels: Record<string,string> = { receipt_pending:'查證受理中',receipt_unknown:'受理結果仍未知',job_waiting:'等待取消工作',job_sending:'提出取消中',job_pending:'已提出取消，等待後端',job_unknown:'取消結果未知',job_blocked:'工作取消受阻',confirmed:'已確認取消',finished:'工作已結束',rejected:'取消請求被拒絕' };
@@ -114,7 +114,7 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
           <button className="button small-button" disabled={!cancelableItems.length} onClick={()=>setCancelTargets(cancelableItems.map(item=>item.id))}>取消全部</button>
           <button className="button small-button" disabled={snapshot.paused || !retryItems.length} onClick={()=>setRetryTargets(retryItems.map(item=>item.id))}>重試傳輸失敗</button>
           <span className="small muted">已受理的失敗工作請至 Jobs 依工作重試政策操作；不會重新上傳。</span>
-          <button className="button small-button" disabled={!snapshot.items.some(removable)} onClick={() => queue.clearInactive()}>{live ? '清除已結束項目' : t.clearInactive}</button>
+          <button className="button small-button" disabled={!snapshot.items.some(canClearQueueItem)} onClick={() => queue.clearInactive()}>清除已結束／失敗項目</button>
           {!live && <button className="button primary small-button" disabled={!canStart} onClick={confirm}>{t.start}</button>}
         </div>
       </div>
@@ -168,12 +168,14 @@ function PipelineLegend() {
 }
 function UploadRow({ item, queue, selected, onSelect, onCancel, onRetry }: { item: QueueItem; queue: UploadQueuePort; selected: boolean; onSelect: (checked:boolean)=>void; onCancel: ()=>void; onRetry: ()=>void }) {
   const unavailable = cancelReason(queue,item);
+  const removal = queueRemovalReason(item);
   return <UploadRowView item={item} live={queue.mode === 'live'} selection={<label className="checkbox-label"><input type="checkbox" aria-label={'選取 '+item.name} checked={selected && !unavailable} disabled={!!unavailable} onChange={e=>onSelect(e.target.checked)}/></label>} controls={<>
       {retryable(item) && <button className="icon-button" disabled={queue.getSnapshot().paused} aria-label={t.retry+' '+item.name} onClick={onRetry}><Icon name="refresh" /></button>}
       <button className="button small-button" disabled={!!unavailable} onClick={onCancel}>{t.cancel}</button>
       {unavailable && <small className="muted">{unavailable}</small>}
       {item.cancellation && ['receipt_unknown','job_blocked','job_unknown','job_pending'].includes(item.cancellation) && <button className="button small-button" onClick={()=>queue.recheckCancellation?.(item.id)}>重新查證</button>}
-      <button disabled={!removable(item) && item.transfer!=='awaiting_confirmation'}  className="icon-button" aria-label={`${t.remove} ${item.name}`} onClick={() => queue.remove(item.id)}><Icon name="close" /></button>
+      <button type="button" disabled={removal!==null} className="button small-button" title={removal??'僅從本機佇列移除，不刪除後端資料'} aria-label={`${t.remove} ${item.name}`} onClick={() => queue.remove(item.id)}><Icon name="close" />{t.remove}</button>
+      {removal && <small className="muted">{removal}</small>}
     </>}/>;
 }
 
@@ -199,7 +201,7 @@ function UploadRowView({ item, live, receipt = false, selection, controls }: { i
       {item.cancellation && <span className="small" role="status">{cancelLabels[item.cancellation]} · {item.cancellationMessage}</span>}
       {item.acceptance === 'acceptance_unknown' && <span className="small">需先查收據，不能判定未受理。</span>}
     </div>
-    <Badge tone={tone}>{item.jobState === 'failed' ? '處理失敗' : item.exactReused ? '圖片已存在，已略過' : item.ingestion === 'stored' ? '已儲存' : label(item.transfer)}</Badge>
+    <Badge tone={tone}>{item.jobState === 'failed' ? '處理失敗' : item.exactReused ? '圖片已存在，已略過' : item.ingestion === 'stored' ? '已儲存' : item.transfer === 'transfer_failed' ? (item.acceptance === 'acceptance_unknown' ? '受理結果未知' : '上傳失敗') : label(item.transfer)}</Badge>
     <div className="button-row">
       {item.exactReused && item.resolvedAssetId && item.resolvedRevision && <Link className="text-link" href={`/asset/${item.resolvedAssetId}?revision=${item.resolvedRevision}`}>查看既有圖片</Link>}
       {item.post && item.ingestion === 'stored' && <Link className="text-link" href={`/posts/${encodeURIComponent(item.post.instanceId)}/${encodeURIComponent(item.post.postId)}`}>查看圖片</Link>}
