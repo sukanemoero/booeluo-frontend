@@ -1,0 +1,101 @@
+/* The batch consent and primary action form a single responsive unit. */
+.upload-submit-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 20px;
+  padding: 14px 22px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  min-width: 0;
+}
+.upload-submit-summary {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  font-size: 13px;
+}
+.upload-submit-summary strong span { font-variant-numeric: tabular-nums; }
+.upload-submit-summary small,
+.upload-submit-consent-copy small {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.55;
+}
+.upload-submit-actions {
+  flex: 1 1 440px;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  justify-content: flex-end;
+  gap: 10px;
+}
+.upload-submit-consent {
+  flex: 1 1 280px;
+  max-width: 470px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--soft);
+  cursor: pointer;
+}
+.upload-submit-consent:hover:not(.is-unavailable) { border-color: var(--focus); }
+.upload-submit-consent.is-approved {
+  background: var(--selection);
+  border-color: var(--focus);
+}
+.upload-submit-consent:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.upload-submit-consent.is-unavailable { cursor: default; }
+.upload-submit-consent input[type="checkbox"] {
+  appearance: auto;
+  flex: none;
+  width: 19px;
+  height: 19px;
+  margin: 0;
+  accent-color: var(--good);
+  cursor: inherit;
+}
+.upload-submit-consent-copy {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+.upload-submit-consent-copy strong {
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.upload-submit-consent.is-approved .upload-submit-consent-copy strong { color: var(--good); }
+.upload-submit-actions .upload-submit-button {
+  flex: 0 0 auto;
+  min-height: 46px;
+  align-self: stretch;
+  padding-inline: 18px;
+  white-space: nowrap;
+}
+.upload-submit-notice {
+  flex: 1 0 100%;
+  min-width: 0;
+  margin: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.upload-submit-notice:empty { display: none; }
+@media (max-width: 520px) {
+  .upload-submit-bar { padding: 12px 17px; }
+  .upload-submit-actions { flex-basis: 100%; }
+  .upload-submit-consent { flex-basis: 100%; max-width: none; }
+  .upload-submit-actions .upload-submit-button { flex: 1 1 100%; }
+}
+@media (forced-colors: active) {
+  .upload-submit-consent.is-approved { border-color: Highlight; }
+}

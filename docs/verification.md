@@ -103,3 +103,7 @@ The feature branch adds fixture/unit coverage for deferred batch confirmation, r
 ## Backend parity candidate
 
 Added focused unit tests in `tests/unit/knowledge-parity.test.ts` and `tests/unit/job-knowledge-recovery.test.ts` for exact routes, body and idempotency policies, admin opt-in, catalog validation and job eligibility. Execution pending; source additions are not test results.
+
+## Upload confirmation action bar
+
+The Live Mode batch consent is grouped directly beside Confirm & submit, with a native checkbox, theme-aware checked state, responsive wrapping and inline submission feedback. The existing deferred validation and immutable intent boundary are unchanged. An isolated intercepted browser regression scenario is available via `corepack yarn node tests/e2e/upload-confirmation.mjs` against an Offline Mode preview. It covers desktop adjacency, focus on missing consent, draft/plan reset, narrow layout and intercepted approved upload. Execution is pending; this is not a browser acceptance result.

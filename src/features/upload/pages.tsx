@@ -10,6 +10,7 @@ import { isUploadPlan, planSelectable, preferredUploadPlan, usesAI, uploadPlanVe
 import { useRequest } from '../../shared/use-request.ts';
 import { uploadTracks, processingTracks, safePreview, type Track } from './progress.ts';
 import { CollapsibleSection, SummaryStrip, TechnicalDetails } from '../../shared/ui/Information.tsx';
+import './submission.css';
 const labels: Record<string, string> = { awaiting_confirmation: '待確認送出', local_queued: '等待上傳', paused: '已暫停', blocked: '受阻', client_rejected: '本機規則拒絕', canceled: '已取消', transferring: '傳輸中', transferred: '已受理', transfer_failed: '傳輸未確認', unknown: '尚未確認', not_accepted: '未受理', acceptance_unknown: '受理結果未知', staged: '已受理', not_checked: '尚未檢查', pending: '等待處理', scanning: '掃描中', validating: '驗證中', passed: '已通過', rejected: '已拒絕', not_started: '尚未開始', queued: '排隊中', running: '處理中', retry_wait: '等待重試', needs_reconciliation: '待對帳', duplicate: '圖片已存在', stored: '已儲存', failed: '失敗', disabled: '已停用', partial: '部分完成', succeeded: '已完成', superseded: '已取代', cancel_requested: '取消確認中' };
 const label = (value: string) => labels[value] ?? value;
 const terminal = (item: QueueItem) => !!item.jobState && ['succeeded','failed','canceled','superseded'].includes(item.jobState);
@@ -26,6 +27,7 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
   const [selectedPlan, setSelectedPlan] = useState<UploadPlan | null>(null);
   const [approval, setApproval] = useState<{ plan: UploadPlan; draftKey: string } | null>(null);
   const [writebackOptOut, setWritebackOptOut] = useState(false);
+  const approvalInput = useRef<HTMLInputElement>(null);
   const live = queue.mode === 'live';
   const [notice, setNotice] = useState(''); const [filter, setFilter] = useState<'all' | 'active' | 'issues'>('all');
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
@@ -44,6 +46,7 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
     const result = queue.confirm?.(draftIds, { tags: '', source: '', analyze: needsApproval, plan, externalTransferApproved: approved, writebackOptOut }, planCatalog, analysisEnabled);
     if (!result || result.reason) {
       setNotice(result?.reason === 'approval_required' ? '請先確認本批圖片及衍生資料可外傳；已選檔案會保留。' : result?.reason === 'plan_required' ? '處理方案目前不可用；已選檔案會保留。' : '待確認檔案已變更，請重新確認。');
+      if (result?.reason === 'approval_required') approvalInput.current?.focus();
       return;
     }
     setApproval(null);
@@ -93,7 +96,6 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
           {!planCatalog && <p className="muted small">尚未取得方案目錄；只允許嘗試安全儲存方案。<Link href="/system">查看系統狀態</Link></p>}
           {!planAllowed && <p className="muted small" role="status">{planCatalog?.plans.find((p) => p.version === plan)?.reason || '未確認可用或已停用。'} <Link href="/system">查看系統狀態</Link></p>}
           {needsApproval && <>
-            <label className="checkbox-label"><input type="checkbox" checked={approved} disabled={!planAllowed || !draftKey} onChange={(e) => { if (e.target.checked) setSelectedPlan(plan); setApproval(e.target.checked ? { plan, draftKey } : null); }} />我已逐張確認本批圖片與其衍生資料可送往已核准的 AI 上游。每批及每次變更方案均需確認。</label>
             <label className="checkbox-label"><input type="checkbox" checked={writebackOptOut} onChange={(e) => setWritebackOptOut(e.target.checked)} />本批不允許自動寫回 AI 標籤</label>
             <p className="muted small">未勾選代表沿用全域政策，不保證會寫回；選擇不寫回不影響 AI 分析。</p>
           </>}
@@ -112,15 +114,32 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
           <button className="button small-button" disabled={snapshot.paused || !retryItems.length} onClick={()=>setRetryTargets(retryItems.map(item=>item.id))}>重試傳輸失敗</button>
           <span className="small muted">已受理的失敗工作請至 Jobs 依工作重試政策操作；不會重新上傳。</span>
           <button className="button small-button" disabled={!snapshot.items.some(removable)} onClick={() => queue.clearInactive()}>{live ? '清除已結束項目' : t.clearInactive}</button>
-          <button className="button primary small-button" disabled={!canStart} onClick={confirm}>{live ? '確認送出' : t.start}</button>
+          {!live && <button className="button primary small-button" disabled={!canStart} onClick={confirm}>{t.start}</button>}
         </div>
       </div>
+      {live && <section className="upload-submit-bar" aria-label="本批確認送出">
+        <div className="upload-submit-summary">
+          <strong>本批待確認 <span>{draftIds.length}</span> 張</strong>
+          <small>{planNames[plan]}{!planAllowed ? ' · 方案不可用' : ''}</small>
+        </div>
+        <div className="upload-submit-actions">
+          {needsApproval && <label className={'upload-submit-consent' + (approved ? ' is-approved' : '') + (!planAllowed || !draftKey ? ' is-unavailable' : '')}>
+            <input ref={approvalInput} type="checkbox" checked={approved} disabled={!planAllowed || !draftKey} onChange={(e) => { if (e.target.checked) setSelectedPlan(plan); setApproval(e.target.checked ? { plan, draftKey } : null); }} />
+            <span className="upload-submit-consent-copy">
+              <strong>我已確認本批 AI 外傳授權</strong>
+              <small>已逐張確認圖片及其衍生資料可送往已核准的 AI 上游；每批與方案變更均須重新確認。</small>
+            </span>
+          </label>}
+          <button type="button" className="button primary upload-submit-button" disabled={!canStart} onClick={confirm}><Icon name="upload" />確認送出</button>
+        </div>
+        <p className="upload-submit-notice small" aria-live="polite">{notice}</p>
+      </section>}
       {cancelTargets && <section className="operations-confirm" aria-label="確認取消"><p>取消選定的 {cancelTargets.length} 個項目，不會刪除已儲存圖片。未支援或已結束的工作會略過；受理不明時只查證、不重傳。</p><div className="button-row"><button className="button primary" onClick={executeCancel}>確認取消</button><button className="button" onClick={()=>setCancelTargets(null)}>返回</button></div></section>}
       {retryTargets && <section className="operations-confirm" aria-label="確認重試"><p>重試 {retryTargets.length} 個本機傳輸；沿用原方案、核准及識別碼，先查受理收據。</p><div className="button-row"><button className="button primary" onClick={()=>{for(const id of retryTargets)queue.retry(id);setRetryTargets(null);}}>確認重試</button><button className="button" onClick={()=>setRetryTargets(null)}>返回</button></div></section>}
       {live && snapshot.items.length > 0 && <div className="upload-batch"><SummaryStrip label="本批上傳摘要" items={[{id:'drafts',label:'待確認',value:draftIds.length},{id:'transferring',label:'傳輸中',value:transferring},{id:'accepted',label:'已受理',value:accepted},{id:'stored',label:'已儲存',value:stored},{id:'issues',label:'需注意',value:snapshot.items.filter(issue).length}]}/><small className="muted">已受理、已儲存與 AI 完成是不同狀態；不合併成虛構的總進度。</small></div>}
       <div className="queue-subheader"><label>{t.filter}<select value={filter} onChange={(e) => setFilter(e.target.value === 'active' ? 'active' : e.target.value === 'issues' ? 'issues' : 'all')}><option value="all">{t.all}</option><option value="active">進行中 / 等待</option><option value="issues">需注意</option></select></label><span className="muted small">{live ? '傳輸與後端處理分別呈現' : t.notStored + ' · ' + t.notChecked}</span></div>
       {live && snapshot.items.length > 0 && <PipelineLegend />}
-      <p className="small" aria-live="polite">{notice}</p>
+      {!live && <p className="small" aria-live="polite">{notice}</p>}
       {visible.length === 0 ? <EmptyState icon="upload" title={t.queueEmpty} description={t.queueNote} /> : <ul className="upload-items">{visible.map((item) => <UploadRow key={item.id} item={item} queue={queue} selected={selected.has(item.id)} onSelect={checked=>setSelected(old=>{const next=new Set(old);if(checked)next.add(item.id);else next.delete(item.id);return next;})} onCancel={()=>setCancelTargets([item.id])} onRetry={()=>setRetryTargets([item.id])} />)}</ul>}
       <div className="panel-footer muted small">{live ? '重新整理會失去未受理的本機檔案；已受理工作可由收據及任務頁找回。清除列表不會刪除圖片。' : t.queueNote}</div>
     </section>
