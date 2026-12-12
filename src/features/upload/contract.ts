@@ -15,6 +15,10 @@ export type UploadReceipt = Readonly<{
   plan: string;
   state: string;
   storageState: string | null;
+  originalFilename?: string | null;
+  exactReused?: boolean;
+  resolvedAssetId?: string | null;
+  resolvedRevision?: number | null;
   externalTransfer: 'approved' | 'failed' | null;
   /** Receipts from GET /v1/uploads do not include the admission decision. */
   writebackOptOut?: boolean | null;
@@ -23,6 +27,7 @@ export type UploadReceipt = Readonly<{
 export type UploadIntent = Readonly<{
   idempotencyKey: string;
   file: Blob;
+  originalFilename?: string;
   contentType: 'image/png' | 'image/jpeg';
   plan: UploadPlan;
   externalTransferApproved: boolean;

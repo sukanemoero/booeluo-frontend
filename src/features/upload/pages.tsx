@@ -153,7 +153,7 @@ function UploadRow({ item, queue, selected, onSelect, onCancel, onRetry }: { ite
   const fallback = item.security === 'passed' && item.ingestion === 'stored' && item.followState === 'observed' && item.post && /^[1-9][0-9]{0,15}$/.test(item.post.postId) ? `/v1/booru/posts/${item.post.postId}/media/preview` : null;
   const [failedFallback, setFailedFallback] = useState<string | null>(null);
   const visiblePreview = preview && preview !== failedPreview ? preview : fallback && fallback !== failedFallback && fallback !== failedPreview ? fallback : null;
-  const tone = item.transfer === 'blocked' && queue.mode === 'offline' ? 'offline' : issue(item) ? 'warning' : item.ingestion === 'stored' ? 'good' : 'neutral';
+  const tone = item.transfer === 'blocked' && queue.mode === 'offline' ? 'offline' : issue(item) ? 'warning' : (item.ingestion === 'stored'||item.exactReused) ? 'good' : 'neutral';
   return <li className="upload-item">
     <label className="checkbox-label"><input type="checkbox" aria-label={'選取 '+item.name} checked={selected && !unavailable} disabled={!!unavailable} onChange={e=>onSelect(e.target.checked)}/></label>
     <div className="file-placeholder queue-preview" title={visiblePreview ? '後端授權縮圖' : item.ingestion === 'stored' ? '縮圖尚未取得' : '等待安全檢查及入庫'}>{visiblePreview ? <img key={visiblePreview} className="queue-safe-preview" src={visiblePreview} alt="已儲存圖片" loading="lazy" decoding="async" onError={() => { if (visiblePreview === preview) setFailedPreview(visiblePreview); else setFailedFallback(visiblePreview); }} /> : <Icon name={item.ingestion === 'stored' ? 'check' : 'image'} />}</div>
@@ -168,8 +168,9 @@ function UploadRow({ item, queue, selected, onSelect, onCancel, onRetry }: { ite
       {item.cancellation && <span className="small" role="status">{cancelLabels[item.cancellation]} · {item.cancellationMessage}</span>}
       {item.acceptance === 'acceptance_unknown' && <span className="small">需先查收據，不能判定未受理。</span>}
     </div>
-    <Badge tone={tone}>{item.jobState === 'failed' ? '處理失敗' : item.ingestion === 'stored' ? '已儲存' : label(item.transfer)}</Badge>
+    <Badge tone={tone}>{item.jobState === 'failed' ? '處理失敗' : item.exactReused ? '圖片已存在，已略過' : item.ingestion === 'stored' ? '已儲存' : label(item.transfer)}</Badge>
     <div className="button-row">
+      {item.exactReused && item.resolvedAssetId && item.resolvedRevision && <Link className="text-link" href={`/asset/${item.resolvedAssetId}?revision=${item.resolvedRevision}`}>查看既有圖片</Link>}
       {item.post && item.ingestion === 'stored' && <Link className="text-link" href={`/posts/${encodeURIComponent(item.post.instanceId)}/${encodeURIComponent(item.post.postId)}`}>查看圖片</Link>}
       {item.jobId && <Link className="text-link" href={'/jobs/' + encodeURIComponent(item.jobId)}>檢視後端工作</Link>}
       {retryable(item) && <button className="icon-button" disabled={queue.getSnapshot().paused} aria-label={t.retry+' '+item.name} onClick={onRetry}><Icon name="refresh" /></button>}
@@ -191,7 +192,7 @@ function ReceiptHistory({ api }: { api: UploadAPI }) {
   return <section><div className="button-row"><button className="button" onClick={result.refresh}>重新查詢</button></div>
     <p className="muted small">收據只代表後端受理，不代表掃描或永久儲存成功。檔案名稱不會被存入瀏覽器。</p>
     {result.phase === 'loading' ? <Loading /> : result.phase === 'error' ? <OfflineState error={result.error} retry={result.refresh} /> : <>
-      {result.data.items.length === 0 ? <p>尚無收據。</p> : <ul className="data-list">{result.data.items.map((r) => <li key={r.idempotencyKey}><Link href={'/jobs/' + encodeURIComponent(r.jobId)}>{r.jobId}</Link><Badge>{label(r.state)}</Badge><span>{r.plan} · {r.storageState ? label(r.storageState) : '未取得儲存狀態'}</span></li>)}</ul>}
+      {result.data.items.length === 0 ? <p>尚無收據。</p> : <ul className="data-list">{result.data.items.map((r) => <li key={r.idempotencyKey}><Link href={'/jobs/' + encodeURIComponent(r.jobId)}>{r.jobId}</Link><Badge>{label(r.state)}</Badge><span>{r.originalFilename??'未記錄原始檔名'} · {r.plan} · {r.exactReused?'已存在，已略過':r.storageState ? label(r.storageState) : '未取得儲存狀態'}</span>{r.exactReused&&r.resolvedAssetId&&r.resolvedRevision&&<Link href={`/asset/${r.resolvedAssetId}?revision=${r.resolvedRevision}`}>查看既有圖片</Link>}</li>)}</ul>}
       <div className="button-row"><button className="button" disabled={!cursor} onClick={() => setCursor(null)}>第一頁</button><button className="button" disabled={!result.data.nextCursor} onClick={() => setCursor(result.data.nextCursor)}>下一頁</button></div>
     </>}
   </section>;

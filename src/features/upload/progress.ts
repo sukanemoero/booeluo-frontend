@@ -4,9 +4,9 @@ export type TrackState = 'waiting' | 'active' | 'done' | 'warning' | 'failed' | 
 export type Track = Readonly<{ id: string; label: string; state: TrackState; raw: string; percent?: number }>;
 const names: Record<string, string> = { ingest: '入庫', ingestion: '入庫', attributes: '影像屬性', metadata: '來源資訊', vision: '視覺分析', embed_image: '影像向量', embedding: '向量化', embed_region: '區域向量', embed_semantic: '語意向量', embed_affective: '氛圍向量', embed_subject: '主體向量', embed_enriched: '圖文融合向量', region_detect: '區域辨識', region_analyze: '區域分析', compare_select: '比較候選', compare_pair: '圖片比較', index: '索引', snapshot: '快照', regions: '區域辨識', compare: '比較', rerank: '重新排序' };
 export function trackState(value: string): TrackState {
-  if (['passed','stored','succeeded','staged','transferred'].includes(value)) return 'done';
+  if (['passed','stored','succeeded','staged','transferred','duplicate'].includes(value)) return 'done';
   if (['running','transferring','scanning','validating'].includes(value)) return 'active';
-  if (['blocked','retry_wait','needs_reconciliation','partial','duplicate','acceptance_unknown','cancel_requested','paused'].includes(value) || value.startsWith('blocked_')) return 'warning';
+  if (['blocked','retry_wait','needs_reconciliation','partial','acceptance_unknown','cancel_requested','paused'].includes(value) || value.startsWith('blocked_')) return 'warning';
   if (['failed','transfer_failed','client_rejected','rejected'].includes(value) || value.startsWith('rejected_')) return 'failed';
   if (['disabled','canceled','superseded','missing'].includes(value)) return 'disabled';
   if (['awaiting_confirmation','local_queued','not_accepted','not_checked','not_started','queued','pending'].includes(value)) return 'waiting';

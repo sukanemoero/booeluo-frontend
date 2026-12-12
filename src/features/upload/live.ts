@@ -10,7 +10,14 @@ export function mapReceipt(value: unknown): UploadReceipt {
     idempotencyKey: string(r.idempotency_key), jobId: uuid(r.job_id), assetId: uuid(r.asset_id), revision: integer(r.asset_revision),
     plan: string(r.plan_version), state: string(r.state), storageState: r.storage_state == null ? null : string(r.storage_state),
     externalTransfer: null,
+    originalFilename: r.original_filename == null ? null : string(r.original_filename),
+    exactReused: r.exact_reused === true,
+    resolvedAssetId: r.resolved_asset_id == null ? null : uuid(r.resolved_asset_id),
+    resolvedRevision: r.resolved_asset_revision == null ? null : integer(r.resolved_asset_revision),
   };
+}
+export function safeUploadFilename(name: string | undefined): string | undefined {
+  return name && name!=='.' && name!=='..' && new TextEncoder().encode(name).length<=255 && !/[\p{Cc}\/\\]/u.test(name) ? name : undefined;
 }
 export function createLiveUploadAPI(http: HttpClient, transport: UploadTransport): UploadAPI {
   return {
@@ -19,7 +26,7 @@ export function createLiveUploadAPI(http: HttpClient, transport: UploadTransport
       if (usesAI(intent.plan) && !intent.externalTransferApproved)
         throw new AppError('forbidden', 'AI 圖片外傳尚未核准。');
       const response = await transport.send('/v1/uploads',
-        { plan: intent.plan, external_transfer: usesAI(intent.plan) && intent.externalTransferApproved ? 'approve' : undefined, writeback: intent.writebackOptOut === true ? 'false' : undefined },
+        { filename: safeUploadFilename(intent.originalFilename), plan: intent.plan, external_transfer: usesAI(intent.plan) && intent.externalTransferApproved ? 'approve' : undefined, writeback: intent.writebackOptOut === true ? 'false' : undefined },
         intent.file, intent.contentType, intent.idempotencyKey, onProgress, context);
       try {
         const r = record(response); const asset = record(r.asset);
@@ -44,7 +51,7 @@ export function createLiveUploadAPI(http: HttpClient, transport: UploadTransport
       return items[0] ?? null;
     },
     async listReceipts(query, context) {
-      const result = record(await http.get('/v1/uploads', { limit: query.limit, cursor: query.cursor }, context));
+      const result = record(await http.get('/v1/uploads', { limit: query.limit, after: query.cursor }, context));
       return { items: array(result.receipts).map(mapReceipt), nextCursor: result.next_cursor == null ? null : string(result.next_cursor), total: null };
     },
   };

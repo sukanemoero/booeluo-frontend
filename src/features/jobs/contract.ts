@@ -39,6 +39,9 @@ export type Job = Readonly<{
   aiState: string | null;
   ingestionState?: string | null;
   previewAvailable?: boolean;
+  exactReused?: boolean;
+  resolvedAssetId?: string | null;
+  resolvedRevision?: number | null;
   partial: boolean | null;
   missingEvidence: readonly string[];
   steps: readonly JobStep[] | null;
@@ -54,7 +57,7 @@ export type Job = Readonly<{
 export type JobEvent = Readonly<{ jobId: string; seq: number; kind: 'changed' | 'resync_required' | 'end' }>;
 export type JobStreamStatus = 'offline' | 'connecting' | 'connected' | 'resync_required' | 'closed';
 export interface JobsAPI {
-  listJobs(query: PageRequest & { state?: JobState }, context?: RequestContext): Promise<Page<Job>>;
+  listJobs(query: PageRequest & { state?: JobState; assetId?: string; revision?: number }, context?: RequestContext): Promise<Page<Job>>;
   getJob(id: string, context?: RequestContext): Promise<Job>;
   listFailures(id: string, query: { after?: number; limit: number }, context?: RequestContext): Promise<FailurePage>;
   requestRetry(id: string, context?: RequestContext): Promise<MutationOutcome<Job>>;

@@ -19,7 +19,10 @@ export function mapJob(value: unknown): Job {
     id: uuid(v.id), assetId: uuid(asset.id), plan: string(v.plan_version), post, state: jobState(v.state), revision: integer(asset.revision), cursor: String(seq),
     imageStored: storageState === null ? null : storageState === 'stored', storageState,
     securityState: nullableText(security?.state), aiState: nullableText(dimensions?.ai),
-    ingestionState: nullableText(dimensions?.ingestion), previewAvailable: security?.preview_available === true,
+    ingestionState: storage?.exact_reused === true ? 'duplicate' : nullableText(dimensions?.ingestion), previewAvailable: security?.preview_available === true,
+    exactReused: storage?.exact_reused === true,
+    resolvedAssetId: storage?.resolved_asset_id == null ? null : uuid(storage.resolved_asset_id),
+    resolvedRevision: storage?.resolved_asset_revision == null ? null : integer(storage.resolved_asset_revision),
     partial: typeof v.partial === 'boolean' ? v.partial : null,
     missingEvidence: v.missing_evidence == null ? [] : array(v.missing_evidence).map(string),
     steps: v.steps == null ? null : array(v.steps).map((raw) => mapStep(raw, seq)),
@@ -41,7 +44,7 @@ export function createLiveJobsAPI(http: JsonClient): JobsAPI {
   }
   return {
     async listJobs(query, context) {
-      const result = record(await http.get('/v1/jobs', { limit: query.limit, cursor: query.cursor, state: query.state }, context));
+      const result = record(await http.get('/v1/jobs', { limit: query.limit, cursor: query.cursor, state: query.state, asset_id: query.assetId, revision: query.revision }, context));
       return { items: array(result.items).map(mapJob), nextCursor: nullableText(result.next_cursor), total: null };
     },
     async getJob(id, context) {
