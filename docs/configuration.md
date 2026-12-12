@@ -80,3 +80,5 @@ The validated public schema keeps `schemaVersion`, `app` (name, zh-TW locale, th
 Use the provided Compose wrapper (`corepack yarn up`); it validates Offline Mode, writes a unique public JSON snapshot beneath ignored `.artifacts/runtime-config-*`, and mounts that snapshot read-only in the static Nginx container. Do not mount the source YAML directly. Recreate the container after changes. Generated snapshots contain public data only; remove obsolete ones manually only after their containers are down. Live Mode requires the loopback host gateway; static container mode is not a substitute. `/healthz` indicates frontend HTTP liveness only.
 
 Never place credential values, private provider endpoints or token-file paths in browser configuration, logs, browser storage, screenshots, or build artifacts.
+
+The parity candidate reuses this same opt-in for explicit knowledge mutations, storage reconciliation, lifecycle scan and writeback execution. It does not introduce new environment flags or default-on writes.

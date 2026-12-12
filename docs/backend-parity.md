@@ -17,3 +17,7 @@ Atlas creation and directed similarity rebuild now have catalog-backed, explicit
 Adds graph-evidence-based entity merge and edge split, job metadata refresh and storage reconciliation. A split is limited to selected visible edges (20 per request); alias migration UI is not included. Metadata refresh is bodyless with an explicit idempotency key. Storage reconciliation is separate from ordinary retry; canceled jobs never qualify and duplicate risk must be acknowledged. Administrator writes use the existing opt-in, authorization and bounded request policy. The UI blocks uncertain mutation replay for the mounted workflow. Tests are committed but execution is pending.
 
 Lifecycle, writeback plan/send/reconcile/export, standalone region/comparison detail and other uncovered routes remain pending. Personal favorites and hard delete remain unsupported.
+
+## Operations completion
+
+System Storage now exposes lifecycle overview, asset lifecycle observations/events and explicit watchdog scan. System Writeback exposes asset-bound planning, bounded send/reconcile (1–50), and bounded JSON export (100, no CSV). Run verifies the current reported sending permission; other mutations use the existing admin opt-in. Watchdog can change integrity and derived visibility but never mutates Booru. Operator lifecycle confirmation, deletion-intent cancellation and hard delete remain outside the allowlist. JSON export is a deliberate local download of admin-visible proposal data. Focused tests are added, not executed.

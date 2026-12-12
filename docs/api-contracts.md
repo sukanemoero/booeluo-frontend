@@ -334,3 +334,7 @@ what has and has not been established.
 - Admin reads: GET review items (bounded state/limit).
 - Admin-write opt-in: POST review approve/reject, entity merge/split, Atlas projection creation, similarity rebuild, storage reconcile. JSON size remains bounded to 2048 bytes. Storage reconcile requires duplicate-risk acknowledgment. Backend independently validates authorization and resource eligibility.
 - Graph/Atlas use registered spaces and existing coordinates, not inferred identity; entity split is limited to selected visible edges. Unknown mutation outcomes require readback, not automatic replay.
+
+### Parity operations extension
+
+Admin reads: GET lifecycle status, asset lifecycle, JSON-only writeback export (explicit state, max 100). Admin writes: bodyless lifecycle scan and asset writeback plan, bounded JSON writeback run/reconcile (UI limit 1–50). The UI rechecks current writeback policy and sending permission. Scan reports preserve aborted/failed states. No direct Booru mutation, lifecycle confirmation or hard-delete endpoint is exposed.

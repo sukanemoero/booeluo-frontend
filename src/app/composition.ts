@@ -9,7 +9,7 @@ import { createOfflineUploadAPI, createLiveUploadAPI, LiveUploadQueue, UploadQue
 import { createOfflineSearchAPI, createLiveTextSearch } from '../features/search/index.ts';
 import { createOfflineAnalysisAPI, createLiveAnalysisRead, createAssetViewerRead } from '../features/analysis/index.ts';
 import { createOfflineJobsAPI, createOfflineJobEvents, createLiveJobsAPI, createLiveJobEvents, createJobMaintenanceAPI } from '../features/jobs/index.ts';
-import { createLiveOperationsAPI } from '../features/system/index.ts';
+import { createLiveOperationsAPI,createOperationsMaintenanceAPI } from '../features/system/index.ts';
 import { createOfflineSystemAPI, createLiveSystemAPI, StatusController } from '../features/system/index.ts';
 /** Static composition, one scope per bootstrap. UI receives narrow feature dependencies. */
 export function createScope(config: RuntimeConfig) {
@@ -30,6 +30,7 @@ export function createScope(config: RuntimeConfig) {
     adminWrites: async () => { if(!http)return false; const v=await http.get('/v1/frontend/diagnostics'); return !!v && typeof v==='object' && 'admin_writes_enabled' in v && v.admin_writes_enabled===true; },
     recovery: http ? createRecoveryAPI(http) : null,
     operations: http ? createLiveOperationsAPI(http) : null,
+    operationsMaintenance:http?createOperationsMaintenanceAPI(http):null,
     library, deletion,
     upload,
     search: config.modules.search.enabled ? createOfflineSearchAPI() : null,

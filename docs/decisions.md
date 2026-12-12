@@ -51,3 +51,5 @@ historical and outstanding tests. [Live acceptance](live-stabilization.md)
 contains the current checklist and historical stabilization evidence. The
 historical `SOURCE-MANIFEST.sha256` is not a checksum manifest of the current
 candidate. Original Project knowledge remains unchanged.
+
+The parity candidate extends reviewed administrator operations with explicit lifecycle scan, writeback plan/run/reconcile and bounded JSON export. Production acceptance is pending. CSV export and operator lifecycle confirmation remain deferred.
