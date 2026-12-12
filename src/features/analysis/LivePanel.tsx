@@ -1,3 +1,4 @@
+import { RecoveryPanel } from '../image-recovery/Panel.tsx';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PostRef } from '../../core/contracts.ts';
 import { safeError } from '../../core/errors.ts';
@@ -40,6 +41,7 @@ function AnalysisContent({api,data,reload,full=false,deletion=null,ratingDisplay
     {full&&<DeletionControls controller={deletion} target={target}/>}
     <TransferApprovalControl key={`approval:${data.assetId}:${data.revision}`} api={api} data={data} reload={reload}/>
     <RefreshControl key={`${data.assetId}:${data.revision}`} api={api} data={data} reload={reload}/>
+    {full&&data.assetId&&data.revision!==null&&<RecoveryPanel key={`${data.assetId}:${data.revision}`} assetId={data.assetId} revision={data.revision}/>}
   </>}/>;
 }
 export function LiveAnalysisPanel({api,post}:{api:LiveAnalysisRead;post:PostRef}){

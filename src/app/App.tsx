@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react
 import { useLocation, useNavigate } from '../shared/navigation.tsx';
 import { DisabledPage, Loading, NotFound } from '../shared/ui/common.tsx';
 import { ErrorBoundary } from '../shared/ui/ErrorBoundary.tsx';
+import { RecoveryProvider } from '../features/image-recovery/Panel.tsx';
 import { InformationDensityProvider } from '../shared/ui/Information.tsx';
 import { browserStorage, readTheme, resetTheme, writeTheme, type Theme } from '../infrastructure/preferences/theme.ts';
 import { UploadPanel } from '../features/upload/ui.ts';
@@ -76,5 +77,5 @@ export function App({ scope }: { scope: AppScope }) {
       case 'not-found': return <NotFound />;
     }
   }
-  return <InformationDensityProvider><Shell config={config} status={scope.status} location={location} uploadPanel={config.modules.upload.enabled ? <UploadPanel queue={scope.queue} /> : null}><ErrorBoundary key={route.page}><Suspense fallback={<Loading />}>{page()}</Suspense></ErrorBoundary></Shell></InformationDensityProvider>;
+  return <RecoveryProvider api={scope.recovery}><InformationDensityProvider><Shell config={config} status={scope.status} location={location} uploadPanel={config.modules.upload.enabled ? <UploadPanel queue={scope.queue} /> : null}><ErrorBoundary key={route.page}><Suspense fallback={<Loading />}>{page()}</Suspense></ErrorBoundary></Shell></InformationDensityProvider></RecoveryProvider>;
 }

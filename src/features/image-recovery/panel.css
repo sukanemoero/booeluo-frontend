@@ -1,0 +1,7 @@
+.recovery-panel{min-width:0;margin-block:0.75rem}
+.recovery-content{display:grid;gap:0.55rem;overflow-wrap:anywhere;margin-top:0.65rem}
+.recovery-content h3{margin:0.45rem 0 0}
+.recovery-content p{margin:0}
+.recovery-stages{list-style:none;padding:0;margin:0;display:grid;gap:0.5rem}
+.recovery-stages li,.recovery-confirm{display:grid;gap:0.3rem;border:1px solid currentColor;border-radius:0.45rem;padding:0.65rem;min-width:0}
+.recovery-stages .button-row,.recovery-content .button-row{flex-wrap:wrap}

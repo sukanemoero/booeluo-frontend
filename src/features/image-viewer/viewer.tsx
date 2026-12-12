@@ -1,3 +1,4 @@
+import { RecoveryPanel } from '../image-recovery/Panel.tsx';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { MouseEvent, PointerEvent, ReactNode } from 'react';
 import { Link } from '../../shared/navigation.tsx';
@@ -174,7 +175,7 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, actions, v
       <aside className="floating-image-details" hidden={!panel} aria-label="圖片資訊">
         <h2>{image?.title??entry?.title??'圖片'}</h2>
         {entry&&<Link className="button" href={entry.href}>完整圖片資訊</Link>}
-        {image&&<><p>{contentRatingLabel(image.rating)}</p><dl>{image.details.map(([name,value])=><div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl><h3>正式標籤</h3><p>{image.tags.join(' · ')||'未取得'}</p><h3>AI 描述</h3><p>{image.caption??'未取得或尚未分析'}</p>{actions?.(image,remove)}</>}
+        {image&&<><p>{contentRatingLabel(image.rating)}</p><dl>{image.details.map(([name,value])=><div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl><h3>正式標籤</h3><p>{image.tags.join(' · ')||'未取得'}</p><h3>AI 描述</h3><p>{image.caption??'未取得或尚未分析'}</p>{actions?.(image,remove)}{image.asset&&(!entry||visibility?.(entry)!=='blocked'&&visibility?.(entry)!=='deleted')&&<RecoveryPanel key={`${image.asset.assetId}:${image.asset.contentRevision}`} assetId={image.asset.assetId} revision={Number(image.asset.contentRevision)}/>}</>}
         {!image&&<div className="button-row"><button type="button" disabled>Soft Delete / 軟刪除</button><button type="button" disabled>Hard Delete / 永久刪除</button><p className="small muted">尚未確認圖片或刪除能力。</p></div>}
       </aside>
     </div>

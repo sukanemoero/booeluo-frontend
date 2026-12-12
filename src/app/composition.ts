@@ -2,6 +2,7 @@ import type { RuntimeConfig } from './config.ts';
 import { capabilityContext, createCapabilityCatalog, createDeferredPorts } from './capabilities.ts';
 import { createUploadTransport } from '../infrastructure/http/upload.ts';
 import { createEventStreamTransport } from '../infrastructure/http/events.ts';
+import { createRecoveryAPI } from '../features/image-recovery/live.ts';
 import { createHttpClient } from '../infrastructure/http/client.ts';
 import { createOfflineLibraryAPI, createLiveLibraryAPI, DeletionController } from '../features/library/index.ts';
 import { createOfflineUploadAPI, createLiveUploadAPI, LiveUploadQueue, UploadQueue } from '../features/upload/index.ts';
@@ -26,6 +27,7 @@ export function createScope(config: RuntimeConfig) {
   const deletion=http?new DeletionController(http,library,()=>capabilities.resolve(capabilityContext(config.dataSource.mode,status.getSnapshot()))['library.soft-delete']?.canInvoke===true):null;
   return {
     config, status, queue, deferred, capabilities,
+    recovery: http ? createRecoveryAPI(http) : null,
     operations: http ? createLiveOperationsAPI(http) : null,
     library, deletion,
     upload,
