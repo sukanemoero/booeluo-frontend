@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react
 import { useLocation, useNavigate } from '../shared/navigation.tsx';
 import { DisabledPage, Loading, NotFound } from '../shared/ui/common.tsx';
 import { ErrorBoundary } from '../shared/ui/ErrorBoundary.tsx';
+import { ViewerRouteFrame } from '../features/image-viewer/ui.ts';
 import { RecoveryProvider } from '../features/image-recovery/ui.ts';
 import { InformationDensityProvider } from '../shared/ui/Information.tsx';
 import { browserStorage, readTheme, resetTheme, writeTheme, type Theme } from '../infrastructure/preferences/theme.ts';
@@ -57,7 +58,8 @@ export function App({ scope }: { scope: AppScope }) {
   }, [theme]);
   useEffect(() => { document.title = `${config.app.name} / ${config.dataSource.mode === 'offline' ? 'Offline' : 'Live'}`; }, [config.app.name, config.dataSource.mode]);
   function changeTheme(next: Theme) { setTheme(next); writeTheme(next, browserStorage()); }
-  function page() {
+  function page(location: string) {
+    const route = parseRoute(location);
     switch (route.page) {
       case 'home': return <Loading />;
       case 'posts':
@@ -83,5 +85,5 @@ export function App({ scope }: { scope: AppScope }) {
       case 'not-found': return <NotFound />;
     }
   }
-  return <RecoveryProvider api={scope.recovery}><InformationDensityProvider><Shell config={config} status={scope.status} location={location} uploadPanel={config.modules.upload.enabled ? <UploadPanel queue={scope.queue} /> : null}><ErrorBoundary key={route.page}><Suspense fallback={<Loading />}>{page()}</Suspense></ErrorBoundary></Shell></InformationDensityProvider></RecoveryProvider>;
+  return <RecoveryProvider api={scope.recovery}><InformationDensityProvider><Shell config={config} status={scope.status} location={location} uploadPanel={config.modules.upload.enabled ? <UploadPanel queue={scope.queue} /> : null}><ViewerRouteFrame location={location} renderPage={path=><ErrorBoundary key={parseRoute(path).page}><Suspense fallback={<Loading />}>{page(path)}</Suspense></ErrorBoundary>}/></Shell></InformationDensityProvider></RecoveryProvider>;
 }

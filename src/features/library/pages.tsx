@@ -21,7 +21,7 @@ import { TagInspector } from './TagInspector.tsx';
 import { galleryTagSummary } from './tag-presentation.ts';
 import { PropertyList } from '../../shared/ui/Information.tsx';
 import { ErrorBoundary } from '../../shared/ui/ErrorBoundary.tsx';
-import { FloatingImageViewer, useImageViewer } from '../image-viewer/ui.ts';
+import { FloatingImageViewer, useImageViewer, ViewerBackLink } from '../image-viewer/ui.ts';
 import type { ViewerCollection, ViewerEntry } from '../image-viewer/index.ts';
 import { postViewerEntry, postViewerKey } from './viewer-source.ts';
 import { DeletionControls, useDeletionRecords } from './DeletionControls.tsx';
@@ -115,7 +115,7 @@ export function PostsPage({ api, limit, tags, favorites = false, canUpload, init
     </Link>)}</div>}</div>
 
     {result.phase === 'success' && <div className="toolbar"><button className="button" disabled={page === 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>上一頁</button><span>第 {page} 頁</span><button className="button" disabled={!result.data.nextCursor || page >= 1000} onClick={() => setPage((p) => p + 1)}>下一頁</button></div>}
-    {viewer.session&&<FloatingImageViewer session={viewer.session} ratingDisplay={ratingDisplay} onClose={viewer.close} visibility={visibility} actions={image=><DeletionControls key={image.key} controller={deletion} target={image.post?{ref:image.post,asset:image.asset}:null}/>}/>}
+    {viewer.session&&<FloatingImageViewer session={viewer.session} ratingDisplay={ratingDisplay} onClose={viewer.close} onDetail={viewer.openDetail} visibility={visibility} actions={image=><DeletionControls key={image.key} controller={deletion} target={image.post?{ref:image.post,asset:image.asset}:null}/>}/>}
     <footer className="page-footnote">
       <span>{t.privacy}</span>
       <span>資料以後端授權回應為準</span>
@@ -137,7 +137,7 @@ export function PostDetailPage({ api, refId, analysis, ratingDisplay, onRatingDi
   const deletionBlocked=deletionVisibility(deleted,refId,result.data?.asset?.assetId)!=='visible'||result.data?.status==='deleted';
   const concealed = deletionBlocked || result.phase === 'success' && concealContentRating(result.data.nsfw, ratingDisplay);
   return <>
-    <Link className="text-link back-link" href="/posts">{t.back}</Link>
+    <ViewerBackLink className="text-link back-link">{t.back}</ViewerBackLink>
     <PageHeader eyebrow="POST DETAIL" title={`#${refId.postId}`} description={refId.instanceId} action={<button type="button" className="button" onClick={result.refresh}>重新讀取</button>} />
     <ContentRatingControl ratingDisplay={ratingDisplay} onRatingDisplayChange={onRatingDisplayChange} />
     {result.phase === 'loading' ? <Loading /> : result.phase === 'error' ? <div className="panel"><OfflineState error={result.error} retry={result.refresh} /></div> : <div className="image-workspace"><div className="image-detail-layout">
@@ -221,7 +221,7 @@ export function PoolDetailPage({api,id,initialSize='medium',ratingDisplay,onRati
   return <><Link href="/pools">返回圖片集</Link><PageHeader eyebrow="LIBRARY / POOL" title={result.data?.name??`Pool ${id}`} description={result.data?.description??'依 Pool 順序'} action={<GallerySizeControl size={size} onChange={setSize}/>}/>
     <ContentRatingControl ratingDisplay={ratingDisplay} onRatingDisplayChange={onRatingDisplayChange}/>
     {result.phase==='loading'?<Loading/>:result.phase==='error'?<OfflineState error={result.error} retry={result.refresh}/>:<><div className={`post-results grid gallery-${size}`}>{visiblePosts.map(post=><Link className="post-card" key={`${post.ref.instanceId}:${post.ref.postId}`} href={`/posts/${encodeURIComponent(post.ref.instanceId)}/${post.ref.postId}`} data-viewer-key={postViewerKey(post)} onClick={e=>{if(source)viewer.open(e,source,postViewerKey(post));}}>{deletionVisibility(deleted,post.ref,post.asset?.assetId)==='blocked'?<div className="post-placeholder"><p>刪除狀態待查證</p></div>:<PostPreview post={post} ratingDisplay={ratingDisplay}/>}<strong>#{post.ref.postId}</strong><ContentRatingBadge summary={post.nsfw}/><span className="muted inspector-gallery-tags">{galleryTagSummary(post.tags)}</span></Link>)}</div>{!visiblePosts.length&&<EmptyState/>}<div className="button-row"><button className="button" disabled={page===1} onClick={()=>setPage(p=>p-1)}>上一頁</button><span>第 {page} 頁</span><button className="button" disabled={!result.data.posts.nextCursor} onClick={()=>setPage(p=>p+1)}>下一頁</button></div></>}
-    {viewer.session&&<FloatingImageViewer session={viewer.session} ratingDisplay={ratingDisplay} onClose={viewer.close} visibility={visibility} actions={image=><DeletionControls key={image.key} controller={deletion} target={image.post?{ref:image.post,asset:image.asset}:null}/>}/>}
+    {viewer.session&&<FloatingImageViewer session={viewer.session} ratingDisplay={ratingDisplay} onClose={viewer.close} onDetail={viewer.openDetail} visibility={visibility} actions={image=><DeletionControls key={image.key} controller={deletion} target={image.post?{ref:image.post,asset:image.asset}:null}/>}/>}
   </>;
 }
 export function HistoryPage({ api, limit }: {

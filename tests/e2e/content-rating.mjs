@@ -39,7 +39,7 @@ try {
     return route.continue();
   });
   await page.goto(new URL('/posts',origin).href);
-  const selector=page.getByLabel('圖庫 AI 分級顯示',{exact:true});
+  const selector=page.locator('.viewer-route-frame:not([hidden])').getByLabel('圖庫 AI 分級顯示',{exact:true});
   const cards=page.locator('.post-card');
   await cards.nth(8).waitFor();
   assert.equal(await selector.inputValue(),'show');
@@ -130,58 +130,49 @@ try {
   assert.deepEqual(analysisReads,[]);
   assert.deepEqual(writes,[]);assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
 
-  // Use real keyboard dispatch, not locator.press (which refocuses the dialog).
+  // Actual keyboard events, delayed samples, fade-only transitions and history restoration.
   await page.emulateMedia({reducedMotion:'no-preference'});
   await page.goto(new URL('/posts',origin).href);
   await cards.nth(8).waitFor();
   await selector.selectOption('show');
-  await page.waitForFunction(()=>{const image=document.querySelector('.post-card img');return image?.complete&&image.naturalWidth>0;});
-  await page.evaluate(()=>{
-    window.__viewerOpeningAnimations=0;
-    const animate=Element.prototype.animate;
-    Element.prototype.animate=function(...args){
-      if(this.matches('.floating-image-viewport img'))window.__viewerOpeningAnimations++;
-      return animate.apply(this,args);
-    };
-  });
   const imageReady=async id=>{
     await viewer.getByRole('heading',{name:'#'+id,exact:true}).waitFor();
     await page.waitForFunction(id=>{
       const image=document.querySelector('.floating-image-viewport img');
-      return image?.complete&&image.naturalWidth>0&&image.getAttribute('src')?.includes('/posts/'+id+'/');
+      return image?.complete&&image.naturalWidth>0&&image.getAttribute('src')?.includes('/posts/'+id+'/')&&getComputedStyle(image).opacity==='1';
     },id);
-    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
   };
   await cards.first().click();
   await imageReady(1);
-  await page.waitForFunction(()=>window.__viewerOpeningAnimations===1);
-  await page.keyboard.press('ArrowRight');
-  await imageReady(2);
+  const before=mediaReads.length;
+  await page.evaluate(()=>{
+    for(let i=0;i<3;i++)document.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}));
+  });
+  await imageReady(4);
+  assert.equal(mediaReads.slice(before).some(p=>/\/posts\/[23]\/media\/sample$/.test(p)),false,'skipped candidates must not request full samples');
   await viewer.getByRole('button',{name:'上一張',exact:true}).click();
-  await imageReady(1);
-  assert.equal(await viewer.getByRole('button',{name:'上一張',exact:true}).isDisabled(),true);
-  assert.equal(await page.evaluate(()=>window.__viewerOpeningAnimations),1,'return to opening image must not replay animation');
-  await page.keyboard.press('ArrowRight');
-  await imageReady(2);
-  await viewer.getByRole('button',{name:'放大',exact:true}).click();
-  await viewer.getByRole('button',{name:'重設',exact:true}).click();
-  await page.keyboard.press('ArrowLeft');
-  await imageReady(1);
+  await imageReady(3);
   await page.evaluate(()=>document.activeElement?.blur());
   await page.keyboard.press('ArrowRight');
-  await imageReady(2);
-  assert.equal(await page.evaluate(()=>window.__viewerOpeningAnimations),1);
+  await imageReady(4);
+  assert.equal(await viewer.locator('.floating-image-viewport img').evaluate(el=>el.getAnimations().every(a=>a.effect?.getKeyframes().every(f=>!('transform' in f)))),true);
+  await viewer.getByRole('link',{name:'完整圖片資訊'}).click();
+  await page.waitForURL('**/posts/demo/4');
+  await page.getByRole('button',{name:'返回圖片瀏覽器'}).waitFor();
+  await page.goBack();
+  await imageReady(4);
+  assert.match(await viewer.locator('.viewer-position').innerText(),/4\s*\/\s*9/);
+  await viewer.getByRole('link',{name:'完整圖片資訊'}).click();
+  await page.getByRole('button',{name:'返回圖片瀏覽器'}).click();
+  await imageReady(4);
   await viewer.getByRole('button',{name:'關閉',exact:true}).click();
-  await cards.first().click();
-  await imageReady(1);
-  await page.waitForFunction(()=>window.__viewerOpeningAnimations===2);
-  await viewer.getByRole('button',{name:'關閉',exact:true}).click();
+  await viewer.waitFor({state:'hidden'});
+  assert.equal(await cards.first().evaluate(node=>document.activeElement===node),true);
   await page.emulateMedia({reducedMotion:'reduce'});
   await cards.first().click();
   await imageReady(1);
-  assert.equal(await page.evaluate(()=>window.__viewerOpeningAnimations),2,'reduced motion must skip entrance');
   await viewer.getByRole('button',{name:'關閉',exact:true}).click();
+  await viewer.waitFor({state:'hidden'});
   assert.deepEqual(writes,[]);assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
-  console.log('Viewer fixture: one-shot entrance, real arrow-key navigation after focus loss, reopen and reduced motion.');
-  console.log('Content rating fixture passed: all grades, missing/failed/future metadata, native rating independence, reload, pool and restricted media.');
+  console.log('Viewer fixture: fade-only, coalesced navigation, keyboard, full detail and history restoration.');
 } finally { await browser.close(); }

@@ -105,7 +105,7 @@ export function SearchResults({ result, busy, assetViewer = null, ratingDisplay 
         </article>;
       })}
     </div>}
-    {viewer.session&&<FloatingImageViewer session={viewer.session} ratingDisplay={ratingDisplay} onClose={viewer.close} visibility={visibility} actions={image=><DeletionControls key={image.key} controller={deletion} target={image.post?{ref:image.post,asset:image.asset}:null}/>}/>}
+    {viewer.session&&<FloatingImageViewer session={viewer.session} ratingDisplay={ratingDisplay} onClose={viewer.close} onDetail={viewer.openDetail} visibility={visibility} actions={image=><DeletionControls key={image.key} controller={deletion} target={image.post?{ref:image.post,asset:image.asset}:null}/>}/>}
     <dialog className="search-evidence-dialog" ref={dialog} aria-label="排序證據" onClose={() => setSelectedId(null)}>
       <div className="search-section-head"><h2>排序證據</h2><button type="button" className="button" onClick={() => dialog.current?.close()}>關閉</button></div>
       {selected ? <ResultEvidence item={selected} result={result} /> : <p>未取得目前候選資料。</p>}

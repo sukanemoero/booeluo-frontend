@@ -14,6 +14,7 @@ import { AnalysisWorkspace } from './AnalysisWorkspace.tsx';
 import { DeletionControls, useDeletionRecords } from '../library/ui.ts';
 import { deletionVisibility, type DeletionController } from '../library/index.ts';
 import type { ViewerRatingMode } from '../image-viewer/index.ts';
+import { ViewerBackLink } from '../image-viewer/ui.ts';
 
 function RefreshControl({api,data,reload}:{api:LiveAnalysisRead;data:LiveEvidence;reload:()=>void}){
   const [plan,setPlan]=useState<RefreshPlan>('p2-semantic-v5-refresh'),[approved,setApproved]=useState(false),[busy,setBusy]=useState(false),[locked,setLocked]=useState(false),[message,setMessage]=useState(''),[jobId,setJobId]=useState<string|null>(null);
@@ -54,5 +55,5 @@ export function LiveAnalysisPanel({api,post}:{api:LiveAnalysisRead;post:PostRef}
 }
 export function AssetDetailPage({api,id,revision,deletion=null,ratingDisplay='show',corrections=null}:{api:LiveAnalysisRead;id:string;revision:number|null;deletion?:DeletionController|null;ratingDisplay?:ViewerRatingMode;corrections?:KnowledgeCorrectionAPI|null}){
   const result=useRequest(useCallback((signal:AbortSignal)=>api.readAsset(id,revision,{signal}),[api,id,revision]));
-  return <><Link href="/posts">返回圖庫</Link><PageHeader eyebrow="LIBRARY / ASSET" title={id} description="資產版本、技術屬性與 AI 證據。" action={<button className="button" onClick={result.refresh}>重新讀取</button>}/><section className="panel">{result.phase==='loading'?<Loading/>:result.phase==='error'?<OfflineState error={result.error} retry={result.refresh}/>:<AnalysisContent api={api} data={result.data} reload={result.refresh} full deletion={deletion} ratingDisplay={ratingDisplay} corrections={corrections}/>}</section></>;
+  return <><ViewerBackLink>返回圖庫</ViewerBackLink><PageHeader eyebrow="LIBRARY / ASSET" title={id} description="資產版本、技術屬性與 AI 證據。" action={<button className="button" onClick={result.refresh}>重新讀取</button>}/><section className="panel">{result.phase==='loading'?<Loading/>:result.phase==='error'?<OfflineState error={result.error} retry={result.refresh}/>:<AnalysisContent api={api} data={result.data} reload={result.refresh} full deletion={deletion} ratingDisplay={ratingDisplay} corrections={corrections}/>}</section></>;
 }

@@ -115,3 +115,7 @@ Accepted receipts reuse the local upload row and stage tracks. Historical rows r
 ## Failed upload removal
 
 The upload row and both queue controllers share local removal eligibility. Confirmed transfer failures can be removed or bulk-cleared; unknown receipts and storage reconciliation remain protected. Focused policy and queue regression tests, plus the intercepted upload confirmation browser scenario, cover the distinction. Browser acceptance and the complete dependency-pinned checks are pending.
+
+## Viewer fade and detail return
+
+The floating viewer uses opacity-only transitions, latest-selection dwell, modal keyboard handling, a sectioned detail panel and a bounded source-route return pair. The browser fixture covers fast navigation without intermediate sample requests, regular navigation, full detail navigation and history Back, contextual return, focus restoration and reduced motion. Unit tests cover selection cancellation and opaque history entry identity. Five focused checks passed in an isolated Node v22.16.0 type-stripping run using the unchanged history adapter, its navigation tests and the two selection-timing cases. The pinned dependencies could not be acquired in that environment (registry DNS failure). The committed browser fixture and these focused checks do not constitute a completed browser or pinned build acceptance run.

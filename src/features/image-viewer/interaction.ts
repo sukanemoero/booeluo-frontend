@@ -1,10 +1,14 @@
-/** A thumbnail origin belongs to one viewer opening, not to a keyed image. */
-export function createOpeningTransition(bounds: DOMRect | null) {
-  let pending = bounds;
-  return {
-    take(): DOMRect | null { const origin = pending; pending = null; return origin; },
-    discard(): void { pending = null; },
-  };
+export const viewerMotion = Object.freeze({ settle: 150, fadeOut: 120, fadeIn: 180, close: 150 });
+
+export function reducedViewerMotion(): boolean {
+  return typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+/** Only the last requested selection may start a read. Cleanup invalidates late callbacks. */
+export function scheduleViewerSelection<T>(selection: T, commit: (value: T) => void, delay: number = viewerMotion.settle): () => void {
+  let active = true;
+  const timer = setTimeout(() => { if (active) commit(selection); }, delay);
+  return () => { active = false; clearTimeout(timer); };
 }
 
 /** The modal owns navigation even when a disabled or removed control loses focus. */

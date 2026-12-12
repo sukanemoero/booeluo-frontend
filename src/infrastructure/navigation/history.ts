@@ -1,22 +1,34 @@
 import type { NavigationPort } from '../../core/navigation.ts';
-/** One port per application scope. Browser listeners live only while subscribed. */
+/** Only an opaque history-entry identity is stored; viewer data stays in memory. */
 export function createBrowserNavigation(browser: Window): NavigationPort {
   const navigationEvent = 'booeluo:navigate';
+  const stateKey = 'booeluoEntry';
+  function entryKey(): string {
+    const state = browser.history.state;
+    if (state && typeof state[stateKey] === 'string') return state[stateKey];
+    const key = crypto.randomUUID();
+    browser.history.replaceState({ ...(state && typeof state === 'object' ? state : {}), [stateKey]: key }, '', browser.location.pathname + browser.location.search + (browser.location.hash || ''));
+    return key;
+  }
+  entryKey();
   return {
     getLocation: () => browser.location.pathname + browser.location.search,
+    getEntryKey: entryKey,
+    back: () => browser.history.back(),
     subscribe(listener) {
-      browser.addEventListener('popstate', listener);
-      browser.addEventListener(navigationEvent, listener);
+      const notify = () => { entryKey(); listener(); };
+      browser.addEventListener('popstate', notify);
+      browser.addEventListener(navigationEvent, notify);
       return () => {
-        browser.removeEventListener('popstate', listener);
-        browser.removeEventListener(navigationEvent, listener);
+        browser.removeEventListener('popstate', notify);
+        browser.removeEventListener(navigationEvent, notify);
       };
     },
     navigate(path, replace = false) {
       const url = new URL(path, browser.location.origin);
       if (url.origin !== browser.location.origin || !path.startsWith('/') || path.startsWith('//'))
         throw new Error('Navigation must be same-origin.');
-      browser.history[replace ? 'replaceState' : 'pushState'](null, '', url.pathname + url.search + url.hash);
+      browser.history[replace ? 'replaceState' : 'pushState']({ [stateKey]: crypto.randomUUID() }, '', url.pathname + url.search + url.hash);
       browser.dispatchEvent(new Event(navigationEvent));
     },
   };
