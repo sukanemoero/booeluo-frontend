@@ -13,7 +13,7 @@ test('receipt row preserves metadata without assuming security or storage',()=>{
   assert.equal(row.name,'image.png');assert.equal(row.size,2048);
   assert.deepEqual(uploadTracks(row).map(t=>t.state),['done','done','unknown','unknown','unknown']);
   assert.equal(safePreview(row),null);assert.equal(receiptJobFinished(row),false);
-  assert.equal(receiptDisplay({...receipt,sizeBytes:undefined}).size,null);
+  assert.equal(receiptDisplay({...receipt,sizeBytes:null}).size,null);
   assert.equal(receiptDisplay({...receipt,plan:'p1-storage-v2'}).ai,'disabled');
   assert.equal(mapReceipt({idempotency_key:'fixture',job_id:jobId,asset_id:assetId,asset_revision:1,plan_version:receipt.plan,state:'queued',input:{size_bytes:2048}}).sizeBytes,2048);
 });

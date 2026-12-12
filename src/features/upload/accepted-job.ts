@@ -18,7 +18,7 @@ function ingestionState(value: string | null): IngestionState { return ingestion
 function aiState(value: string | null): AIState { if (value === 'pending') return 'queued'; return aiStates.includes(value as AIState) ? value as AIState : 'unknown'; }
 
 /** Shared projection of observed job evidence for both upload and receipt rows. */
-export function acceptedJobFields(j: AcceptedJob): Partial<QueueItem> {
+export function acceptedJobFields(j: AcceptedJob) {
   return { jobState: j.state, jobCursor: j.cursor, plan: j.plan,
     storageUncertain: j.storageState==='uncertain'||j.storageState==='unresolved',
     security: securityState(j.securityState), ingestion: ingestionState(j.ingestionState ?? j.storageState),
@@ -27,5 +27,5 @@ export function acceptedJobFields(j: AcceptedJob): Partial<QueueItem> {
     previewAvailable: j.previewAvailable === true, steps: Object.freeze((j.steps ?? []).map((s) => Object.freeze({ ...s }))),
     outcome: j.outcome ?? null, progress: j.progress ?? null, missingEvidence: j.missingEvidence ?? [],
     ...(typeof j.writebackOptOut === 'boolean' ? { writebackOptOut: j.writebackOptOut } : {}), writebackReason: j.writebackReason ?? null,
-    followState: 'observed' };
+    followState: 'observed' } satisfies Partial<QueueItem>;
 }

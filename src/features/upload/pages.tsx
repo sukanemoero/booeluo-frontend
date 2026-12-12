@@ -213,7 +213,7 @@ export function UploadPanel({ queue }: { queue: UploadQueuePort }) {
   if (snapshot.items.length === 0) return null;
   return <Link className="global-upload" href="/upload"><span className="global-upload-icon"><Icon name="upload" /></span><span><strong>{t.queue}<span className="count-chip">{snapshot.items.length}</span></strong><small>{queue.mode === 'live' ? `${snapshot.items.filter((i) => i.transfer === 'transferring').length} 傳輸中 · ${snapshot.items.filter((i) => i.ingestion === 'stored').length} 已儲存` : t.notAccepted + ' · ' + t.notStored}</small></span><Icon name="chevron" /></Link>;
 }
-function ReceiptQueue({ api, items, readJob }: { api: UploadAPI; items: readonly QueueItem[]; readJob?: ReadReceiptJob }) {
+function ReceiptQueue({ api, items, readJob }: { api: UploadAPI; items: readonly QueueItem[]; readJob: ReadReceiptJob | undefined }) {
   const [open, setOpen] = useState(true);
   return <section className="panel queue-panel upload-receipt-queue" aria-label="已受理的上傳佇列">
     <div className="panel-header">
@@ -224,7 +224,7 @@ function ReceiptQueue({ api, items, readJob }: { api: UploadAPI; items: readonly
   </section>;
 }
 
-function ReceiptHistory({ api, items, readJob }: { api: UploadAPI; items: readonly QueueItem[]; readJob?: ReadReceiptJob }) {
+function ReceiptHistory({ api, items, readJob }: { api: UploadAPI; items: readonly QueueItem[]; readJob: ReadReceiptJob | undefined }) {
   const [cursor, setCursor] = useState<string | null>(null);
   const result = useRequest(useCallback((signal: AbortSignal) => api.listReceipts({ limit: 50, ...(cursor ? { cursor } : {}) }, { signal }), [api, cursor]));
   const receipts = result.phase === 'success' ? result.data.items : null;
