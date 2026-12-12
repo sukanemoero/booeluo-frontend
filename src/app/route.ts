@@ -6,7 +6,10 @@ export type Route = {
   instanceId: string;
   postId: string;
 } | {
-  page: 'tags' | 'pools' | 'history' | 'upload' | 'search' | 'jobs' | 'system' | 'settings' | 'not-found' | 'home';
+  page: 'tags' | 'pools' | 'history' | 'upload' | 'search' | 'jobs' | 'system' | 'settings' | 'atlas' | 'review' | 'not-found' | 'home';
+} | {
+  page: 'graph';
+  node: string;
 } | {
   page: 'pool';
   id: string;
@@ -30,7 +33,8 @@ export function parseRoute(location: string): Route {
     if (parts.length === 1) {
       if (page === 'posts' || page === 'favorites')
         return { page, tags: (url.searchParams.get('tags') ?? '').slice(0, 1024) };
-      if (page === 'tags' || page === 'pools' || page === 'history' || page === 'upload' || page === 'search' || page === 'jobs' || page === 'system' || page === 'settings')
+      if(page==='graph') return {page:'graph',node:(url.searchParams.get('node')??'').slice(0,36)};
+      if (page === 'atlas' || page === 'review' || page === 'tags' || page === 'pools' || page === 'history' || page === 'upload' || page === 'search' || page === 'jobs' || page === 'system' || page === 'settings')
         return { page };
     }
     if (page === 'posts' && parts.length === 3 && parts[1] && parts[2])

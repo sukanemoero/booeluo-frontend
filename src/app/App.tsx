@@ -26,6 +26,9 @@ const AnalysisPanel = lazy(() => import('../features/analysis/ui.ts').then((m) =
 const JobsPage = lazy(() => import('../features/jobs/ui.ts').then((m) => ({ default: m.JobsPage })));
 const JobDetailPage = lazy(() => import('../features/jobs/ui.ts').then((m) => ({ default: m.JobDetailPage })));
 const SystemPage = lazy(() => import('../features/system/ui.ts').then((m) => ({ default: m.SystemWorkspace })));
+const GraphPage = lazy(()=>import('../features/graph/ui.ts').then(m=>({default:m.GraphPage})));
+const AtlasPage = lazy(()=>import('../features/atlas/ui.ts').then(m=>({default:m.AtlasPage})));
+const ReviewPage = lazy(()=>import('../features/review/ui.ts').then(m=>({default:m.ReviewPage})));
 export function App({ scope }: { scope: AppScope }) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -72,6 +75,9 @@ export function App({ scope }: { scope: AppScope }) {
       case 'search': return scope.liveSearch ? <LiveSearchPage key={location} api={scope.liveSearch} library={scope.library} limit={config.modules.search.pageSize} location={location} assetViewer={scope.assetViewer} ratingDisplay={ratingDisplay} deletion={scope.deletion} /> : scope.search ? <SearchPage api={scope.search} /> : <DisabledPage />;
       case 'jobs': return config.modules.jobs.enabled ? <JobsPage api={scope.jobs} limit={config.modules.jobs.pageSize} /> : <DisabledPage />;
       case 'job': return config.modules.jobs.enabled ? <JobDetailPage key={route.jobId} api={scope.jobs} events={scope.events} id={route.jobId} /> : <DisabledPage />;
+      case 'graph': return <GraphPage key={location} initialNode={route.node} api={scope.deferred.graph.kind==='implemented'?scope.deferred.graph.port:null}/>;
+      case 'atlas': return <AtlasPage api={scope.deferred.atlas.kind==='implemented'?scope.deferred.atlas.port:null}/>;
+      case 'review': return <ReviewPage api={scope.deferred.review.kind==='implemented'?scope.deferred.review.port:null} adminWrites={scope.adminWrites}/>;
       case 'system': return <SystemPage status={scope.status} operations={scope.operations} />;
       case 'settings': return <SettingsPage config={config} theme={theme} onTheme={changeTheme} onReset={() => { resetTheme(browserStorage()); setTheme(config.app.theme); }} />;
       case 'not-found': return <NotFound />;

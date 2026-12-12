@@ -1,0 +1,9 @@
+# Backend parity — first increment
+
+Development branch: feat/frontend-backend-parity. Backend baseline: 3dfedd9b84de75709d7cd27efef1869e47ce39410e6d4a3e7c248c15853ac048.
+
+This increment implements explicit Graph neighborhood reads, existing Atlas projection reads and admin review item reads/decisions. It does not enable graph rebuild, projection creation, entity merge/split, lifecycle, or other maintenance routes. Those require their own confirmation and readback workflow. Graph is currently a bounded node/edge evidence browser; the Atlas uses the backend coordinates without computing clusters. Node and projection IDs are explicit inputs, not fabricated or inferred asset IDs. The review mutation is only available after an authorized list and local admin-write opt-in; an uncertain result stops further decisions for the mounted workspace. Backend authorization remains authoritative.
+
+Offline mode does not call these APIs. The gateway uses exact path patterns and bounded read query parameters, with existing same-origin and loopback checks. Hard delete, account/RBAC and personal favorites remain deferred. No backend changes or production deployment are included.
+
+Full pinned-toolchain checks, live role/owner authorization, unknown/forbidden responses, review readback, and browser acceptance are pending; source inspection is not test evidence.

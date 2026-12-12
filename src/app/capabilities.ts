@@ -1,3 +1,4 @@
+import type { JsonClient } from '../infrastructure/http/client.ts';
 import { CapabilityCatalog } from '../core/capabilities.ts';
 import type { CapabilityContext, CapabilityEvidence } from '../core/capabilities.ts';
 import { libraryCapabilities } from '../features/library/index.ts';
@@ -11,10 +12,10 @@ import { createReviewSlot, reviewCapabilities } from '../features/review/index.t
 import type { StatusSnapshot } from '../features/system/index.ts';
 import type { RuntimeConfig } from './config.ts';
 /** Composition owns the slots, not their implementation or UI. */
-export function createDeferredPorts() {
+export function createDeferredPorts(http?:JsonClient|null) {
   return Object.freeze({
     search: createSearchExtensions(), analysis: createAnalysisExtensions(),
-    graph: createGraphSlot(), atlas: createAtlasSlot(), review: createReviewSlot(),
+    graph: createGraphSlot(http), atlas: createAtlasSlot(http), review: createReviewSlot(http),
   });
 }
 export type DeferredPorts = ReturnType<typeof createDeferredPorts>;

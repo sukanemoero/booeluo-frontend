@@ -17,7 +17,7 @@ export function createScope(config: RuntimeConfig) {
   const status = new StatusController(http ? createLiveSystemAPI(http, config.modules.system.checkTimeoutMs) : createOfflineSystemAPI(), config.modules.system.checkTimeoutMs, config.dataSource.mode);
   const upload = http ? createLiveUploadAPI(http, createUploadTransport()) : createOfflineUploadAPI();
   const jobs = http ? createLiveJobsAPI(http) : createOfflineJobsAPI();
-  const deferred = createDeferredPorts();
+  const deferred = createDeferredPorts(http);
   const capabilities = createCapabilityCatalog(config, deferred);
   const queue = http ? new LiveUploadQueue(config.modules.upload, upload, jobs.getJob, {
     available: () => capabilities.resolve(capabilityContext(config.dataSource.mode, status.getSnapshot()))['jobs.workspace']?.canInvoke === true,
@@ -27,6 +27,7 @@ export function createScope(config: RuntimeConfig) {
   const deletion=http?new DeletionController(http,library,()=>capabilities.resolve(capabilityContext(config.dataSource.mode,status.getSnapshot()))['library.soft-delete']?.canInvoke===true):null;
   return {
     config, status, queue, deferred, capabilities,
+    adminWrites: async () => { if(!http)return false; const v=await http.get('/v1/frontend/diagnostics'); return !!v && typeof v==='object' && 'admin_writes_enabled' in v && v.admin_writes_enabled===true; },
     recovery: http ? createRecoveryAPI(http) : null,
     operations: http ? createLiveOperationsAPI(http) : null,
     library, deletion,

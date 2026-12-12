@@ -1,0 +1,23 @@
+import { useState } from 'react';
+import type { AtlasAPI, AtlasProjection } from './contract.ts';
+import { Link } from '../../shared/navigation.tsx';
+import { useExplicitRead } from '../../shared/ui/useExplicitRead.ts';
+const validId=(s:string)=>/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(s);
+export function AtlasPage({api}:{api:AtlasAPI|null}) {
+  const [id,setId]=useState(''),[selected,setSelected]=useState('');
+  const read=useExplicitRead<AtlasProjection>();
+  const p=read.state.phase==='ready'?read.state.data:null;
+  const points=p?.points??[];
+  // Fixed display window, not a similarity metric. Never fabricate a projection.
+  const shown=points.slice(0,2000);
+  let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
+  for(const pt of shown){minX=Math.min(minX,pt.x);maxX=Math.max(maxX,pt.x);minY=Math.min(minY,pt.y);maxY=Math.max(maxY,pt.y);}
+  const scale=(v:number,min:number,max:number)=>max===min?200:20+360*((v/2-min/2)/(max/2-min/2));
+  const current=shown.find(x=>x.embeddingId===selected);
+  return <section className="panel panel-body"><h1>Embedding Atlas / 向量地圖</h1><p>讀取既有後端投影。2D 距離只供探索，不代表角色身分或相似度真值。</p>
+    {!api&&<p role="status">離線模式：投影不可用。</p>}
+    <form onSubmit={e=>{e.preventDefault();if(api&&validId(id.trim())){setSelected('');void read.load(ctx=>api.getProjection(id.trim(),ctx));}}}><label>Projection UUID <input value={id} maxLength={36} onChange={e=>{setId(e.target.value);read.clear();setSelected('');}}/></label><button className="button primary" disabled={!api||!validId(id.trim())||read.state.phase==='loading'}>讀取投影</button></form>
+    {read.state.phase==='loading'&&<p role="status">讀取中…</p>}{read.state.phase==='error'&&<p role="alert">{read.state.message}</p>}
+    {p&&<><p>{p.algorithm} · {p.spaceId} · {points.length} 可見點{p.hiddenPoints>0?' · 部分點不可見':''}</p>{p.status==='insufficient_data'?<p>向量不足，至少需要 {p.minPoints} 筆。</p>:<><p>{points.length>shown.length?'僅顯示前 2000 點；其餘可使用其他查詢。':''}</p><svg viewBox="0 0 400 400" style={{width:'100%',maxHeight:480}} role="img" aria-label="後端 PCA 二維投影">{shown.map(pt=><circle key={pt.embeddingId} cx={scale(pt.x,minX,maxX)} cy={400-scale(pt.y,minY,maxY)} r={selected===pt.embeddingId?6:3} fill="currentColor" opacity={selected===pt.embeddingId?1:0.55} onClick={()=>setSelected(pt.embeddingId)}/>)}</svg><label>選取向量 <select value={selected} onChange={e=>setSelected(e.target.value)}><option value="">選擇圖片</option>{shown.map(pt=><option key={pt.embeddingId} value={pt.embeddingId}>{pt.asset.assetId} · rev {pt.asset.contentRevision}</option>)}</select></label>{current&&<p><Link href={'/asset/'+current.asset.assetId+'?revision='+current.asset.contentRevision}>開啟圖片詳情</Link></p>}</>}</>}
+  </section>;
+}
