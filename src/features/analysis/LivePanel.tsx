@@ -1,4 +1,6 @@
-import { RecoveryPanel } from '../image-recovery/Panel.tsx';
+import { CorrectionPanel } from './CorrectionPanel.tsx';
+import type { KnowledgeCorrectionAPI } from './corrections.ts';
+import { RecoveryPanel } from '../image-recovery/ui.ts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PostRef } from '../../core/contracts.ts';
 import { safeError } from '../../core/errors.ts';
@@ -32,7 +34,7 @@ function RefreshControl({api,data,reload}:{api:LiveAnalysisRead;data:LiveEvidenc
     <div className="button-row"><button className="button primary" disabled={!enabled||!approved||busy||locked} onClick={()=>void submit()}>提交 Refresh</button><button className="button" disabled={busy} onClick={reload}>重新讀取 Asset / Jobs</button></div>{message&&<p role="status">{message}</p>}{jobId&&<Link href={`/jobs/${jobId}`}>查看任務</Link>}{locked&&<p className="muted small">不會自動重送；若結果不確定，先核對此 Asset 的工作紀錄。</p>}
   </section>;
 }
-function AnalysisContent({api,data,reload,full=false,deletion=null,ratingDisplay='show'}:{api:LiveAnalysisRead;data:LiveEvidence;reload:()=>void;full?:boolean;deletion?:DeletionController|null;ratingDisplay?:ViewerRatingMode}){
+function AnalysisContent({api,data,reload,full=false,deletion=null,ratingDisplay='show',corrections=null}:{api:LiveAnalysisRead;data:LiveEvidence;reload:()=>void;full?:boolean;deletion?:DeletionController|null;ratingDisplay?:ViewerRatingMode;corrections?:KnowledgeCorrectionAPI|null}){
   const records=useDeletionRecords(deletion);
   const asset=data.asset;
   const target=asset?.post&&data.revision===asset.currentRevision?{ref:asset.post,asset:{assetId:asset.id,contentRevision:String(data.revision),generation:String(asset.generation)}}:null;
@@ -40,6 +42,7 @@ function AnalysisContent({api,data,reload,full=false,deletion=null,ratingDisplay
   return <AnalysisWorkspace data={data} full={full} ratingDisplay={ratingDisplay} management={<>
     {full&&<DeletionControls controller={deletion} target={target}/>}
     <TransferApprovalControl key={`approval:${data.assetId}:${data.revision}`} api={api} data={data} reload={reload}/>
+    {full&&corrections&&asset&&data.revision===asset.currentRevision&&asset.lifecycle==='active'&&asset.revisions.some(r=>r.revision===data.revision&&r.lifecycle==='active'&&r.storageState==='stored')&&<CorrectionPanel key={asset.id+':'+asset.generation+':'+(data.snapshot?.id??'none')} api={corrections} target={{assetId:asset.id,revision:asset.currentRevision,generation:asset.generation,snapshotId:data.snapshot?.id??null}} reload={reload}/>}
     <RefreshControl key={`${data.assetId}:${data.revision}`} api={api} data={data} reload={reload}/>
     {full&&data.assetId&&data.revision!==null&&<RecoveryPanel key={`${data.assetId}:${data.revision}`} assetId={data.assetId} revision={data.revision}/>}
   </>}/>;
@@ -49,7 +52,7 @@ export function LiveAnalysisPanel({api,post}:{api:LiveAnalysisRead;post:PostRef}
   const result=useRequest(useCallback((signal:AbortSignal)=>api.read({instanceId,postId},{signal}),[api,instanceId,postId]));
   return <section className="panel">{result.phase==='loading'?<Loading/>:result.phase==='error'?<OfflineState error={result.error} retry={result.refresh}/>:<AnalysisContent api={api} data={result.data} reload={result.refresh}/>}</section>;
 }
-export function AssetDetailPage({api,id,revision,deletion=null,ratingDisplay='show'}:{api:LiveAnalysisRead;id:string;revision:number|null;deletion?:DeletionController|null;ratingDisplay?:ViewerRatingMode}){
+export function AssetDetailPage({api,id,revision,deletion=null,ratingDisplay='show',corrections=null}:{api:LiveAnalysisRead;id:string;revision:number|null;deletion?:DeletionController|null;ratingDisplay?:ViewerRatingMode;corrections?:KnowledgeCorrectionAPI|null}){
   const result=useRequest(useCallback((signal:AbortSignal)=>api.readAsset(id,revision,{signal}),[api,id,revision]));
-  return <><Link href="/posts">返回圖庫</Link><PageHeader eyebrow="LIBRARY / ASSET" title={id} description="資產版本、技術屬性與 AI 證據。" action={<button className="button" onClick={result.refresh}>重新讀取</button>}/><section className="panel">{result.phase==='loading'?<Loading/>:result.phase==='error'?<OfflineState error={result.error} retry={result.refresh}/>:<AnalysisContent api={api} data={result.data} reload={result.refresh} full deletion={deletion} ratingDisplay={ratingDisplay}/>}</section></>;
+  return <><Link href="/posts">返回圖庫</Link><PageHeader eyebrow="LIBRARY / ASSET" title={id} description="資產版本、技術屬性與 AI 證據。" action={<button className="button" onClick={result.refresh}>重新讀取</button>}/><section className="panel">{result.phase==='loading'?<Loading/>:result.phase==='error'?<OfflineState error={result.error} retry={result.refresh}/>:<AnalysisContent api={api} data={result.data} reload={result.refresh} full deletion={deletion} ratingDisplay={ratingDisplay} corrections={corrections}/>}</section></>;
 }

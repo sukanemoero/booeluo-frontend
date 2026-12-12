@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react
 import { useLocation, useNavigate } from '../shared/navigation.tsx';
 import { DisabledPage, Loading, NotFound } from '../shared/ui/common.tsx';
 import { ErrorBoundary } from '../shared/ui/ErrorBoundary.tsx';
-import { RecoveryProvider } from '../features/image-recovery/Panel.tsx';
+import { RecoveryProvider } from '../features/image-recovery/ui.ts';
 import { InformationDensityProvider } from '../shared/ui/Information.tsx';
 import { browserStorage, readTheme, resetTheme, writeTheme, type Theme } from '../infrastructure/preferences/theme.ts';
 import { UploadPanel } from '../features/upload/ui.ts';
@@ -64,12 +64,12 @@ export function App({ scope }: { scope: AppScope }) {
       case 'favorites': return <PostsPage key={location} api={scope.library} limit={config.modules.library.pageSize} tags={route.tags} favorites={route.page === 'favorites'} canUpload={config.modules.upload.enabled} initialSize={config.modules.library.thumbnailSize} {...ratingDisplayProps} deletion={scope.deletion} />;
       case 'post': {
         const ref = { instanceId: route.instanceId, postId: route.postId };
-        return <PostDetailPage key={location} api={scope.library} refId={ref} {...ratingDisplayProps} deletion={scope.deletion} analysis={scope.liveAnalysis ? <LiveAnalysisPanel api={scope.liveAnalysis} post={ref} /> : scope.analysis ? <AnalysisPanel api={scope.analysis} post={ref} /> : null} />;
+        return <PostDetailPage key={location} api={scope.library} refId={ref} {...ratingDisplayProps} deletion={scope.deletion} favoritedBy={scope.favoritedBy} analysis={scope.liveAnalysis ? <LiveAnalysisPanel api={scope.liveAnalysis} post={ref} /> : scope.analysis ? <AnalysisPanel api={scope.analysis} post={ref} /> : null} />;
       }
       case 'tags': return <TagsPage api={scope.library} limit={config.modules.library.pageSize} />;
       case 'pools': return <PoolsPage api={scope.library} limit={config.modules.library.pageSize} />;
       case 'pool': return <PoolDetailPage key={route.id} id={route.id} api={scope.library} initialSize={config.modules.library.thumbnailSize} {...ratingDisplayProps} deletion={scope.deletion}/>;
-      case 'asset': return scope.liveAnalysis ? <AssetDetailPage key={location} api={scope.liveAnalysis} id={route.id} revision={route.revision} deletion={scope.deletion} ratingDisplay={ratingDisplay}/> : <DisabledPage/>;
+      case 'asset': return scope.liveAnalysis ? <AssetDetailPage key={location} api={scope.liveAnalysis} id={route.id} revision={route.revision} deletion={scope.deletion} ratingDisplay={ratingDisplay} corrections={scope.corrections}/> : <DisabledPage/>;
       case 'history': return <HistoryPage api={scope.library} limit={config.modules.library.pageSize} />;
       case 'upload': return config.modules.upload.enabled ? <UploadPage queue={scope.queue} api={scope.upload} config={config.modules.upload} analysisEnabled={config.modules.analysis.enabled} planCatalog={health.uploadPlans ?? null} /> : <DisabledPage />;
       case 'search': return scope.liveSearch ? <LiveSearchPage key={location} api={scope.liveSearch} library={scope.library} limit={config.modules.search.pageSize} location={location} assetViewer={scope.assetViewer} ratingDisplay={ratingDisplay} deletion={scope.deletion} /> : scope.search ? <SearchPage api={scope.search} /> : <DisabledPage />;

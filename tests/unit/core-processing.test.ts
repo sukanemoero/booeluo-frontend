@@ -55,7 +55,7 @@ test('gateway v4/v5 and writeback use strict upload allowlist; admin mutation ke
   assert.equal(classifyGatewayRoute('GET', `/v1/jobs/${jobId}/failures`)?.access, 'client');
   assert.equal(classifyGatewayRoute('POST', `/v1/jobs/${jobId}/failures`), null);
   assert.equal(classifyGatewayRoute('PATCH', '/v1/writeback/settings')?.access, 'admin');
-  assert.equal(classifyGatewayRoute('DELETE', '/v1/booru/posts/1'), null);
+  assert.equal(classifyGatewayRoute('DELETE', '/v1/booru/posts/1')?.operation, 'post-soft-delete');
 });
 test('bounded wire errors keep code/request ID but never raw messages', async () => {
   const requestId = jobId;

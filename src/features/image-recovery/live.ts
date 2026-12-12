@@ -1,7 +1,7 @@
 import { array, bool, integer, invalidResponse, record, string, uuid, type JsonClient } from '../../infrastructure/http/client.ts';
 import { safeError, AppError } from '../../core/errors.ts';
 import type { RequestContext } from '../../core/contracts.ts';
-import { mapJob } from '../jobs/live.ts';
+import { mapJob } from '../jobs/index.ts';
 
 const optional = (v: unknown) => v == null ? null : string(v);
 function action(v: unknown) {

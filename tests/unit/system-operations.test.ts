@@ -47,7 +47,9 @@ test('new routes constrain access, methods, query parameters and request size',(
   assert.equal(bodyPolicy(decision,{'content-length':'2049','content-type':'application/json'},'').ok,false);
   assert.equal(bodyPolicy(decision,{'content-length':'2','content-type':'application/json'},'admin=1').ok,false);
   assert.equal(classifyGatewayRoute('DELETE',`/v1/assets/${asset}/transfer-approval`)?.access,'client');
-  for(const [method,url] of [['DELETE','/v1/booru/posts/1'],['POST','/v1/writeback/run'],['POST','/v1/writeback/reconcile'],['POST','/v1/admin/transfer-approvals'],['POST','/v1/lifecycle/scan']] as const) assert.equal(classifyGatewayRoute(method,url),null);
+  for(const path of ['/v1/writeback/run','/v1/writeback/reconcile','/v1/lifecycle/scan']) assert.equal(classifyGatewayRoute('POST',path)?.access,'admin');
+  assert.equal(classifyGatewayRoute('DELETE','/v1/booru/posts/1')?.operation,'post-soft-delete');
+  assert.equal(classifyGatewayRoute('POST','/v1/admin/transfer-approvals'),null);
 });
 test('writeback requires confirmation and opt-in, rechecks revision, and never retries ambiguous PATCH',async()=>{
   let permitted=false,mutations=0;

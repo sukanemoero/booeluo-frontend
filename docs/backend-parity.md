@@ -21,3 +21,7 @@ Lifecycle, writeback plan/send/reconcile/export, standalone region/comparison de
 ## Operations completion
 
 System Storage now exposes lifecycle overview, asset lifecycle observations/events and explicit watchdog scan. System Writeback exposes asset-bound planning, bounded send/reconcile (1–50), and bounded JSON export (100, no CSV). Run verifies the current reported sending permission; other mutations use the existing admin opt-in. Watchdog can change integrity and derived visibility but never mutates Booru. Operator lifecycle confirmation, deletion-intent cancellation and hard delete remain outside the allowlist. JSON export is a deliberate local download of admin-visible proposal data. Focused tests are added, not executed.
+
+## Evidence corrections and favorite-member reads
+
+The asset management panel adds human tag assert/reject and caption evidence, and explicit snapshot rebuild with writeback=false. It checks current stored revision/generation/snapshot before mutation. A stored correction with incomplete rebuild remains distinct from a rebuilt snapshot. Human entity-candidate input is not yet exposed. Post detail adds bounded read-only Booru favorited-by names, not personal favorites. Updated legacy route tests to the reviewed contracts and restored public image-recovery feature boundaries. Tests added but not executed.

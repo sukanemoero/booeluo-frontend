@@ -18,7 +18,7 @@ test('entity management cannot bypass admin-write flag',async()=>{
   const review=createLiveReviewAPI(http);await assert.rejects(review.mergeEntities({from:id,into:other}));await assert.rejects(review.splitEntity(id,{displayName:'name',edgeIds:[other]}));assert.equal(writes,0);
 });
 test('job recovery remains separate from ordinary retry and canceled jobs',()=>{
-  const job={plan:'p1-storage-v2',storageState:'uncertain',state:'failed',steps:[{name:'ingestion',state:'failed'}]} as Job;
+  const job={plan:'p1-storage-v2',storageState:'uncertain',state:'failed',steps:[{name:'ingestion',state:'failed'}]} as unknown as Job;
   assert.equal(canReconcileStorage(job),true);assert.equal(canReconcileStorage({...job,state:'canceled'}),false);assert.equal(canReconcileStorage({...job,steps:null}),false);
   assert.equal(canRefreshMetadata(job),false);assert.equal(canRefreshMetadata({...job,storageState:'stored'}),true);assert.equal(canRefreshMetadata({...job,storageState:'stored',plan:'p1-metadata-refresh-v1'}),false);
 });

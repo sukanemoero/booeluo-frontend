@@ -1,4 +1,6 @@
-import { RecoveryPanel } from '../image-recovery/Panel.tsx';
+import { FavoritedByPanel } from './FavoritedByPanel.tsx';
+import type { FavoritedByAPI } from './favorited-by.ts';
+import { RecoveryPanel } from '../image-recovery/ui.ts';
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { Link, useNavigate } from '../../shared/navigation.tsx';
@@ -120,11 +122,12 @@ export function PostsPage({ api, limit, tags, favorites = false, canUpload, init
     </footer>
   </>;
 }
-export function PostDetailPage({ api, refId, analysis, ratingDisplay, onRatingDisplayChange, deletion=null }: {
+export function PostDetailPage({ api, refId, analysis, ratingDisplay, onRatingDisplayChange, deletion=null, favoritedBy=null }: {
   api: LibraryAPI;
   refId: PostRef;
   analysis?: ReactNode;
   deletion?: DeletionController|null;
+  favoritedBy?:FavoritedByAPI|null;
 } & ContentRatingDisplayProps) {
   const [tab, setTab] = useState<'tags' | 'analysis' | 'details'>('tags');
   const [analysisStarted,setAnalysisStarted]=useState(false);
@@ -149,7 +152,7 @@ export function PostDetailPage({ api, refId, analysis, ratingDisplay, onRatingDi
         {result.data.asset && <div className="button-row"><Link className="button small-button" href={`/asset/${result.data.asset.assetId}?revision=${result.data.asset.contentRevision}`}>Asset 詳細頁</Link><Link className="button small-button" href={`/search?asset=${result.data.asset.assetId}&revision=${result.data.asset.contentRevision}`}>相似圖片</Link></div>}
         <nav className="inspector-tabs" aria-label="圖片資訊分頁"><button type="button" aria-pressed={tab==='tags'} onClick={()=>setTab('tags')}>標籤</button>{analysis&&<button type="button" aria-pressed={tab==='analysis'} onClick={()=>{setAnalysisStarted(true);setTab('analysis');}}>圖片理解</button>}<button type="button" aria-pressed={tab==='details'} onClick={()=>setTab('details')}>詳細資料</button></nav>
         <div hidden={tab!=='tags'}><div className="inspector-stack"><TagInspector tags={result.data.tags} types={result.data.tagTypes}/><ContentRatingDetails summary={result.data.nsfw}/></div></div>
-        <div hidden={tab!=='details'} className="inspector-stack"><PropertyList items={[[`Booru ${t.rating}`,result.data.rating],['AI Content Rating',<ContentRatingBadge summary={result.data.nsfw}/>],[t.dimensions,`${result.data.width??'—'} × ${result.data.height??'—'}`],[t.format,result.data.format??'—'],[t.source,result.data.source??'—'],['Post ID',result.data.ref.postId],['Instance',result.data.ref.instanceId],['Change',result.data.change??'—']]}/>{!deletionBlocked&&<MetadataEditor key={`${result.data.ref.postId}:${result.data.change ?? 'unknown'}`} api={api} post={result.data} reload={result.refresh}/>}</div>
+        <div hidden={tab!=='details'} className="inspector-stack"><PropertyList items={[[`Booru ${t.rating}`,result.data.rating],['AI Content Rating',<ContentRatingBadge summary={result.data.nsfw}/>],[t.dimensions,`${result.data.width??'—'} × ${result.data.height??'—'}`],[t.format,result.data.format??'—'],[t.source,result.data.source??'—'],['Post ID',result.data.ref.postId],['Instance',result.data.ref.instanceId],['Change',result.data.change??'—']]}/>{!deletionBlocked&&<><MetadataEditor key={`${result.data.ref.postId}:${result.data.change ?? 'unknown'}`} api={api} post={result.data} reload={result.refresh}/><FavoritedByPanel api={favoritedBy} post={result.data.ref}/></>}</div>
         <DeletionControls key={refId.instanceId+':'+refId.postId} controller={deletion} target={{ref:result.data.ref,asset:result.data.asset}}/>
         {analysisStarted&&analysis&&!concealed&&<div hidden={tab!=='analysis'}><ErrorBoundary><Suspense fallback={<Loading/>}>{analysis}</Suspense></ErrorBoundary></div>}
       </section>

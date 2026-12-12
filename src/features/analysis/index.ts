@@ -4,3 +4,4 @@ export * from './config.ts';
 export * from './capabilities.ts';
 export * from './extensions.ts';
 export * from './live.ts';
+export * from './corrections.ts';

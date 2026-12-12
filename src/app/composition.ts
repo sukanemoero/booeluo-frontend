@@ -2,12 +2,12 @@ import type { RuntimeConfig } from './config.ts';
 import { capabilityContext, createCapabilityCatalog, createDeferredPorts } from './capabilities.ts';
 import { createUploadTransport } from '../infrastructure/http/upload.ts';
 import { createEventStreamTransport } from '../infrastructure/http/events.ts';
-import { createRecoveryAPI } from '../features/image-recovery/live.ts';
+import { createRecoveryAPI } from '../features/image-recovery/index.ts';
 import { createHttpClient } from '../infrastructure/http/client.ts';
-import { createOfflineLibraryAPI, createLiveLibraryAPI, DeletionController } from '../features/library/index.ts';
+import { createOfflineLibraryAPI, createLiveLibraryAPI, DeletionController,createFavoritedByAPI } from '../features/library/index.ts';
 import { createOfflineUploadAPI, createLiveUploadAPI, LiveUploadQueue, UploadQueue } from '../features/upload/index.ts';
 import { createOfflineSearchAPI, createLiveTextSearch } from '../features/search/index.ts';
-import { createOfflineAnalysisAPI, createLiveAnalysisRead, createAssetViewerRead } from '../features/analysis/index.ts';
+import { createOfflineAnalysisAPI, createLiveAnalysisRead, createAssetViewerRead,createKnowledgeCorrectionAPI } from '../features/analysis/index.ts';
 import { createOfflineJobsAPI, createOfflineJobEvents, createLiveJobsAPI, createLiveJobEvents, createJobMaintenanceAPI } from '../features/jobs/index.ts';
 import { createLiveOperationsAPI,createOperationsMaintenanceAPI } from '../features/system/index.ts';
 import { createOfflineSystemAPI, createLiveSystemAPI, StatusController } from '../features/system/index.ts';
@@ -31,11 +31,12 @@ export function createScope(config: RuntimeConfig) {
     recovery: http ? createRecoveryAPI(http) : null,
     operations: http ? createLiveOperationsAPI(http) : null,
     operationsMaintenance:http?createOperationsMaintenanceAPI(http):null,
-    library, deletion,
+    library, deletion,favoritedBy:http?createFavoritedByAPI(http):null,
     upload,
     search: config.modules.search.enabled ? createOfflineSearchAPI() : null,
     analysis: config.modules.analysis.enabled ? createOfflineAnalysisAPI() : null,
     liveSearch: http && config.modules.search.enabled ? createLiveTextSearch(http) : null,
+    corrections:http&&config.modules.analysis.enabled?createKnowledgeCorrectionAPI(http):null,
     liveAnalysis: http && config.modules.analysis.enabled ? createLiveAnalysisRead(http) : null,
     assetViewer: http ? createAssetViewerRead(http) : null,
     jobs,
