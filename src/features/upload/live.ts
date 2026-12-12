@@ -6,11 +6,13 @@ import { AppError } from '../../core/errors.ts';
 import type { UploadAPI, UploadReceipt } from './contract.ts';
 export function mapReceipt(value: unknown): UploadReceipt {
   const r = record(value);
+  const size = r.input != null && typeof r.input === 'object' && 'size_bytes' in r.input ? r.input.size_bytes : null;
   return {
     idempotencyKey: string(r.idempotency_key), jobId: uuid(r.job_id), assetId: uuid(r.asset_id), revision: integer(r.asset_revision),
     plan: string(r.plan_version), state: string(r.state), storageState: r.storage_state == null ? null : string(r.storage_state),
     externalTransfer: null,
     originalFilename: r.original_filename == null ? null : string(r.original_filename),
+    sizeBytes: typeof size === 'number' && Number.isSafeInteger(size) && size >= 0 ? size : null,
     exactReused: r.exact_reused === true,
     resolvedAssetId: r.resolved_asset_id == null ? null : uuid(r.resolved_asset_id),
     resolvedRevision: r.resolved_asset_revision == null ? null : integer(r.resolved_asset_revision),

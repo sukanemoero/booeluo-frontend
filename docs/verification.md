@@ -107,3 +107,7 @@ Added focused unit tests in `tests/unit/knowledge-parity.test.ts` and `tests/uni
 ## Upload confirmation action bar
 
 The Live Mode batch consent is grouped directly beside Confirm & submit, with a native checkbox, theme-aware checked state, responsive wrapping and inline submission feedback. The existing deferred validation and immutable intent boundary are unchanged. An isolated intercepted browser regression scenario is available via `corepack yarn node tests/e2e/upload-confirmation.mjs` against an Offline Mode preview. It covers desktop adjacency, focus on missing consent, draft/plan reset, narrow layout and intercepted approved upload. Execution is pending; this is not a browser acceptance result.
+
+## Accepted upload queue presentation
+
+Accepted receipts reuse the local upload row and stage tracks. Historical rows read the existing authorized Jobs port (at most three concurrent reads per sweep), match receipt identity and revision, and withhold previews until observed safe storage. The expanded queue refreshes nonterminal observations; collapsing it aborts pending reads. Focused receipt projection and read-concurrency tests are committed; full pinned checks and browser acceptance remain pending.

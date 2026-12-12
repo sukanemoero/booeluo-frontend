@@ -12,7 +12,7 @@ export function trackState(value: string): TrackState {
   if (['awaiting_confirmation','local_queued','not_accepted','not_checked','not_started','queued','pending'].includes(value)) return 'waiting';
   return 'unknown';
 }
-export function uploadTracks(item: QueueItem): readonly Track[] {
+export function uploadTracks(item: Pick<QueueItem, 'transfer' | 'acceptance' | 'security' | 'ingestion' | 'ai' | 'bytesTotal' | 'bytesSent'>): readonly Track[] {
   const t = (id: string, label: string, raw: string): Track => ({ id, label, raw, state: trackState(raw) });
   const transfer = t('transfer','傳輸',item.transfer);
   const total = item.bytesTotal; const sent = item.bytesSent;
@@ -31,7 +31,7 @@ export function processingTracks(item: Pick<QueueItem, 'steps'>): readonly Track
   });
 }
 /** Only ask the authorized backend for a preview after an observed safe, stored verdict. */
-export function safePreview(item: QueueItem): string | null {
+export function safePreview(item: Pick<QueueItem, 'security' | 'ingestion' | 'followState' | 'previewAvailable' | 'assetId' | 'post'>): string | null {
   if (item.security !== 'passed' || item.ingestion !== 'stored' || item.followState !== 'observed') return null;
   if (item.previewAvailable && item.assetId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(item.assetId)) return `/v1/assets/${item.assetId}/media/preview`;
   if (item.post && /^[1-9][0-9]{0,15}$/.test(item.post.postId)) return `/v1/booru/posts/${item.post.postId}/media/preview`;

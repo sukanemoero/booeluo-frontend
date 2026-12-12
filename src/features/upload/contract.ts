@@ -16,6 +16,7 @@ export type UploadReceipt = Readonly<{
   state: string;
   storageState: string | null;
   originalFilename?: string | null;
+  sizeBytes?: number | null;
   exactReused?: boolean;
   resolvedAssetId?: string | null;
   resolvedRevision?: number | null;

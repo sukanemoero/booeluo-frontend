@@ -1,30 +1,18 @@
 import { AppError, safeError } from '../../core/errors.ts';
 import { isUploadPlan, planSelectable, storagePlan, usesAI, type UploadPlanCatalog } from '../../core/upload-plans.ts';
-import type { JobOutcome, JobProgress } from '../../core/processing.ts';
-import type { MutationOutcome, PostRef, RequestContext } from '../../core/contracts.ts';
+import type { MutationOutcome, RequestContext } from '../../core/contracts.ts';
 import type { UploadConfig } from './config.ts';
-import type { UploadAPI, UploadIntent, UploadReceipt, AIState, IngestionState, SecurityState } from './contract.ts';
+import type { UploadAPI, UploadIntent, UploadReceipt } from './contract.ts';
 import { QueueStore, makeQueueItem, queueCapacity } from './queue-model.ts';
-import type { FileDescriptor, QueueItem, UploadQueuePort, UploadSelection, ProcessingStep, ConfirmationResult } from './queue-model.ts';
+import type { FileDescriptor, QueueItem, UploadQueuePort, UploadSelection, ConfirmationResult } from './queue-model.ts';
 
-/** Narrow projection of the existing authorized Jobs read port. */
-export type AcceptedJob = Readonly<{ id: string; assetId: string; plan: string; state: string; cursor: string; post: PostRef | null; storageState: string | null; securityState: string | null; aiState: string | null; ingestionState?: string | null; previewAvailable?: boolean; exactReused?: boolean; resolvedAssetId?: string|null; resolvedRevision?: number|null; steps?: readonly ProcessingStep[] | null; outcome?: JobOutcome | null; progress?: JobProgress | null; missingEvidence?: readonly string[]; writebackOptOut?: boolean | null; writebackReason?: string | null }>;
+import { acceptedJobFields, type AcceptedJob } from './accepted-job.ts';
+export type { AcceptedJob } from './accepted-job.ts';
 type ReadJob = (id: string, context?: RequestContext) => Promise<AcceptedJob>;
 type CancelJob = (id: string, context?: RequestContext) => Promise<MutationOutcome<AcceptedJob>>;
 type JobCancellation = Readonly<{ available: () => boolean; request: CancelJob }>;
 const cancelable = new Set(['pending', 'queued', 'running', 'retry_wait']);
 const finished = new Set(['succeeded', 'failed', 'canceled', 'superseded']);
-const securityStates = ['unknown', 'not_checked', 'pending', 'scanning', 'validating', 'passed', 'blocked', 'rejected'] as const;
-const ingestionStates = ['unknown', 'not_started', 'queued', 'running', 'retry_wait', 'needs_reconciliation', 'duplicate', 'stored', 'failed', 'canceled'] as const;
-const aiStates = ['unknown', 'disabled', 'not_started', 'queued', 'running', 'retry_wait', 'partial', 'blocked', 'succeeded', 'failed', 'canceled', 'superseded'] as const;
-function securityState(value: string | null): SecurityState {
-  if (value?.startsWith('blocked_')) return 'blocked';
-  if (value?.startsWith('rejected_')) return 'rejected';
-  return securityStates.includes(value as SecurityState) ? value as SecurityState : 'unknown';
-}
-function ingestionState(value: string | null): IngestionState { return ingestionStates.includes(value as IngestionState) ? value as IngestionState : 'unknown'; }
-function aiState(value: string | null): AIState { if (value === 'pending') return 'queued'; return aiStates.includes(value as AIState) ? value as AIState : 'unknown'; }
-
 /** A single app-scoped scheduler. File references live only in memory until accepted or discarded. */
 export class LiveUploadQueue implements UploadQueuePort {
   readonly mode = 'live' as const;
@@ -281,13 +269,7 @@ export class LiveUploadQueue implements UploadQueuePort {
       const prior = this.getSnapshot().items.find((i) => i.id === item.id);
       if (!prior || (prior.jobCursor !== undefined && Number(j.cursor) < Number(prior.jobCursor))) return;
       const cancellation = prior.cancellation && j.state === 'canceled' ? 'confirmed' as const : prior.cancellation && finished.has(j.state) ? 'finished' as const : prior.cancellation && j.state === 'cancel_requested' ? 'job_pending' as const : prior.cancellation;
-      this.store.patch(item.id, { ...(cancellation ? { cancellation } : {}), jobState: j.state, jobCursor: j.cursor, plan: j.plan,
-        storageUncertain: j.storageState==='uncertain'||j.storageState==='unresolved', security: securityState(j.securityState), ingestion: ingestionState(j.ingestionState ?? j.storageState), ai: j.plan === storagePlan ? 'disabled' : aiState(j.aiState), post: j.post,
-        exactReused: j.exactReused===true, resolvedAssetId: j.resolvedAssetId??null, resolvedRevision: j.resolvedRevision??null,
-        previewAvailable: j.previewAvailable === true, steps: Object.freeze((j.steps ?? []).map((s) => Object.freeze({ ...s }))),
-        outcome: j.outcome ?? null, progress: j.progress ?? null, missingEvidence: j.missingEvidence ?? [],
-        ...(typeof j.writebackOptOut === 'boolean' ? { writebackOptOut: j.writebackOptOut } : {}), writebackReason: j.writebackReason ?? null,
-        followState: 'observed' });
+      this.store.patch(item.id, { ...acceptedJobFields(j), ...(cancellation ? { cancellation } : {}) });
     } catch {
       if (!this.disposed && this.polling.get(item.id) === ctrl) this.store.patch(item.id, { followState: 'unavailable' });
     } finally {

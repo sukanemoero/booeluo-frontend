@@ -1,26 +1,27 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { t } from '../../shared/text.ts';
 import { Badge, EmptyState, formatBytes, Notice, PageHeader, Loading, OfflineState } from '../../shared/ui/common.tsx';
 import { Icon } from '../../shared/ui/Icon.tsx';
 import { Link } from '../../shared/navigation.tsx';
 import type { UploadConfig } from './config.ts';
 import type { FileDescriptor, QueueItem, UploadQueuePort } from './queue.ts';
-import type { UploadAPI } from './contract.ts';
+import type { UploadAPI, UploadReceipt } from './contract.ts';
+import { matchingLocalReceipt, readReceiptJobs, receiptDisplay, receiptJobFinished, type ReadReceiptJob, type UploadDisplayItem } from './receipt-view.ts';
 import { isUploadPlan, planSelectable, preferredUploadPlan, usesAI, uploadPlanVersions, type UploadPlan, type UploadPlanCatalog } from '../../core/upload-plans.ts';
 import { useRequest } from '../../shared/use-request.ts';
 import { uploadTracks, processingTracks, safePreview, type Track } from './progress.ts';
-import { CollapsibleSection, SummaryStrip, TechnicalDetails } from '../../shared/ui/Information.tsx';
+import { SummaryStrip, TechnicalDetails } from '../../shared/ui/Information.tsx';
 import './submission.css';
 const labels: Record<string, string> = { awaiting_confirmation: '待確認送出', local_queued: '等待上傳', paused: '已暫停', blocked: '受阻', client_rejected: '本機規則拒絕', canceled: '已取消', transferring: '傳輸中', transferred: '已受理', transfer_failed: '傳輸未確認', unknown: '尚未確認', not_accepted: '未受理', acceptance_unknown: '受理結果未知', staged: '已受理', not_checked: '尚未檢查', pending: '等待處理', scanning: '掃描中', validating: '驗證中', passed: '已通過', rejected: '已拒絕', not_started: '尚未開始', queued: '排隊中', running: '處理中', retry_wait: '等待重試', needs_reconciliation: '待對帳', duplicate: '圖片已存在', stored: '已儲存', failed: '失敗', disabled: '已停用', partial: '部分完成', succeeded: '已完成', superseded: '已取代', cancel_requested: '取消確認中' };
 const label = (value: string) => labels[value] ?? value;
 const terminal = (item: QueueItem) => !!item.jobState && ['succeeded','failed','canceled','superseded'].includes(item.jobState);
-const issue = (item: QueueItem) => ['blocked','client_rejected','transfer_failed'].includes(item.transfer) || ['blocked','rejected'].includes(item.security) || ['failed','needs_reconciliation'].includes(item.ingestion) || ['failed','blocked','partial'].includes(item.ai) || item.jobState === 'failed' || item.outcome === 'partial' || item.followState === 'unavailable';
+const issue = (item: UploadDisplayItem) => ['blocked','client_rejected','transfer_failed'].includes(item.transfer) || ['blocked','rejected'].includes(item.security) || ['failed','needs_reconciliation'].includes(item.ingestion) || ['failed','blocked','partial'].includes(item.ai) || item.jobState === 'failed' || item.outcome === 'partial' || item.followState === 'unavailable';
 const planNames: Readonly<Record<UploadPlan, string>> = { 'p1-storage-v2': '僅儲存與 Metadata', 'p2-semantic-v3': '基礎 AI 分析', 'p2-semantic-v4': '語意與氛圍', 'p2-semantic-v5': '細粒度分析', 'p2-semantic-v6': '細粒度分析＋獨立 NSFW' };
 const removable = (item: QueueItem) => item.acceptance !== 'acceptance_unknown' && item.ingestion !== 'needs_reconciliation' && !item.storageUncertain && (!item.cancellation || ['confirmed','finished','rejected'].includes(item.cancellation)) && (['canceled','client_rejected'].includes(item.transfer) || terminal(item));
 const cancelReason = (queue: UploadQueuePort, item: QueueItem): string | null => queue.cancellationReason ? queue.cancellationReason(item.id) : '取消功能尚未提供。';
 const retryable = (item: QueueItem) => !item.cancellation && ['blocked','transfer_failed'].includes(item.transfer);
 const cancelLabels: Record<string,string> = { receipt_pending:'查證受理中',receipt_unknown:'受理結果仍未知',job_waiting:'等待取消工作',job_sending:'提出取消中',job_pending:'已提出取消，等待後端',job_unknown:'取消結果未知',job_blocked:'工作取消受阻',confirmed:'已確認取消',finished:'工作已結束',rejected:'取消請求被拒絕' };
-export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = null }: { api: UploadAPI; queue: UploadQueuePort; config: UploadConfig; analysisEnabled: boolean; planCatalog?: UploadPlanCatalog | null }) {
+export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = null, readReceiptJob }: { api: UploadAPI; queue: UploadQueuePort; config: UploadConfig; analysisEnabled: boolean; planCatalog?: UploadPlanCatalog | null; readReceiptJob?: ReadReceiptJob }) {
   const snapshot = useSyncExternalStore(queue.subscribe, queue.getSnapshot);
   const [tags, setTags] = useState(''); const [source, setSource] = useState('');
   const [analyze, setAnalyze] = useState(false); // Offline metadata only.
@@ -143,7 +144,7 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
       {visible.length === 0 ? <EmptyState icon="upload" title={t.queueEmpty} description={t.queueNote} /> : <ul className="upload-items">{visible.map((item) => <UploadRow key={item.id} item={item} queue={queue} selected={selected.has(item.id)} onSelect={checked=>setSelected(old=>{const next=new Set(old);if(checked)next.add(item.id);else next.delete(item.id);return next;})} onCancel={()=>setCancelTargets([item.id])} onRetry={()=>setRetryTargets([item.id])} />)}</ul>}
       <div className="panel-footer muted small">{live ? '重新整理會失去未受理的本機檔案；已受理工作可由收據及任務頁找回。清除列表不會刪除圖片。' : t.queueNote}</div>
     </section>
-    {live && <section className="panel panel-body"><CollapsibleSection title="已受理的上傳收據" summary="查看後端受理紀錄；不代表掃描或永久儲存成功。" defaultOpen={snapshot.items.some(i=>i.acceptance==='acceptance_unknown')}><ReceiptHistory api={api}/></CollapsibleSection></section>}
+    {live && <ReceiptQueue api={api} items={snapshot.items} readJob={readReceiptJob}/>}
     <Notice>{t.safetyNote}</Notice>
   </>;
 }
@@ -155,7 +156,7 @@ function TrackBar({ track }: { track: Track }) {
     <span className="process-tooltip" aria-hidden="true">{description}</span>
   </div>;
 }
-function UploadProgress({ item }: { item: QueueItem }) {
+function UploadProgress({ item }: { item: UploadDisplayItem }) {
   const steps = processingTracks(item);
   return <div className={`upload-pipeline${item.followState === 'unavailable' ? ' pipeline-stale' : ''}`}>
     <div className="pipeline-main" role="group" aria-label="傳輸、受理、安全檢查、儲存、AI 分析">{uploadTracks(item).map((track) => <TrackBar key={track.id} track={track} />)}</div>
@@ -167,18 +168,29 @@ function PipelineLegend() {
 }
 function UploadRow({ item, queue, selected, onSelect, onCancel, onRetry }: { item: QueueItem; queue: UploadQueuePort; selected: boolean; onSelect: (checked:boolean)=>void; onCancel: ()=>void; onRetry: ()=>void }) {
   const unavailable = cancelReason(queue,item);
+  return <UploadRowView item={item} live={queue.mode === 'live'} selection={<label className="checkbox-label"><input type="checkbox" aria-label={'選取 '+item.name} checked={selected && !unavailable} disabled={!!unavailable} onChange={e=>onSelect(e.target.checked)}/></label>} controls={<>
+      {retryable(item) && <button className="icon-button" disabled={queue.getSnapshot().paused} aria-label={t.retry+' '+item.name} onClick={onRetry}><Icon name="refresh" /></button>}
+      <button className="button small-button" disabled={!!unavailable} onClick={onCancel}>{t.cancel}</button>
+      {unavailable && <small className="muted">{unavailable}</small>}
+      {item.cancellation && ['receipt_unknown','job_blocked','job_unknown','job_pending'].includes(item.cancellation) && <button className="button small-button" onClick={()=>queue.recheckCancellation?.(item.id)}>重新查證</button>}
+      <button disabled={!removable(item) && item.transfer!=='awaiting_confirmation'}  className="icon-button" aria-label={`${t.remove} ${item.name}`} onClick={() => queue.remove(item.id)}><Icon name="close" /></button>
+    </>}/>;
+}
+
+function UploadRowView({ item, live, receipt = false, selection, controls }: { item: UploadDisplayItem; live: boolean; receipt?: boolean; selection?: ReactNode; controls?: ReactNode }) {
   const [failedPreview, setFailedPreview] = useState<string | null>(null);
   const preview = safePreview(item);
   const fallback = item.security === 'passed' && item.ingestion === 'stored' && item.followState === 'observed' && item.post && /^[1-9][0-9]{0,15}$/.test(item.post.postId) ? `/v1/booru/posts/${item.post.postId}/media/preview` : null;
   const [failedFallback, setFailedFallback] = useState<string | null>(null);
   const visiblePreview = preview && preview !== failedPreview ? preview : fallback && fallback !== failedFallback && fallback !== failedPreview ? fallback : null;
-  const tone = item.transfer === 'blocked' && queue.mode === 'offline' ? 'offline' : issue(item) ? 'warning' : (item.ingestion === 'stored'||item.exactReused) ? 'good' : 'neutral';
-  return <li className="upload-item">
-    <label className="checkbox-label"><input type="checkbox" aria-label={'選取 '+item.name} checked={selected && !unavailable} disabled={!!unavailable} onChange={e=>onSelect(e.target.checked)}/></label>
+  const tone = item.transfer === 'blocked' && !live ? 'offline' : issue(item) ? 'warning' : (item.ingestion === 'stored'||item.exactReused) ? 'good' : 'neutral';
+  return <li className={'upload-item' + (receipt ? ' upload-receipt-item' : '')}>
+    {selection}
     <div className="file-placeholder queue-preview" title={visiblePreview ? '後端授權縮圖' : item.ingestion === 'stored' ? '縮圖尚未取得' : '等待安全檢查及入庫'}>{visiblePreview ? <img key={visiblePreview} className="queue-safe-preview" src={visiblePreview} alt="已儲存圖片" loading="lazy" decoding="async" onError={() => { if (visiblePreview === preview) setFailedPreview(visiblePreview); else setFailedFallback(visiblePreview); }} /> : <Icon name={item.ingestion === 'stored' ? 'check' : 'image'} />}</div>
-    <div className="upload-info"><strong title={item.name}>{item.name}</strong><span className="muted small">{formatBytes(item.size)}{item.reason ? ` · ${item.reason === 'offline' ? '離線' : item.reason}` : ''}</span>
-      {queue.mode === 'live' ? <UploadProgress item={item} /> : <span className="small muted">{label(item.acceptance)} / {t.notChecked} / {t.notStored}</span>}
+    <div className="upload-info"><strong title={item.name}>{item.name}</strong><span className="muted small">{item.size === null ? '檔案大小未提供' : formatBytes(item.size)}{item.reason ? ` · ${item.reason === 'offline' ? '離線' : item.reason}` : ''}</span>
+      {live ? <UploadProgress item={item} /> : <span className="small muted">{label(item.acceptance)} / {t.notChecked} / {t.notStored}</span>}
       {item.plan && <span className="muted small">{item.plan}{item.writebackOptOut ? ' · 要求不自動寫回' : ''}{item.writebackReason ? ` · 受理：${item.writebackReason}` : ''}</span>}
+      {item.jobState && <span className="small muted">{receipt && item.followState !== 'observed' ? '上次記錄：' : '工作：'}{label(item.jobState)}{item.followState === 'pending' ? ' · 正在確認' : ''}</span>}
       {item.progress && <span className="small muted">已終止步驟 {item.progress.completed} / {item.progress.known}{item.progress.expansionFinal ? '' : '（仍可能展開）'}</span>}
       {item.outcome === 'partial' && <span className="small">部分成功：{item.missingEvidence?.join(', ') || '部分證據缺失'}</span>}
       {item.followState === 'unavailable' && <span className="small muted">後端狀態暫時無法更新</span>}
@@ -192,11 +204,7 @@ function UploadRow({ item, queue, selected, onSelect, onCancel, onRetry }: { ite
       {item.exactReused && item.resolvedAssetId && item.resolvedRevision && <Link className="text-link" href={`/asset/${item.resolvedAssetId}?revision=${item.resolvedRevision}`}>查看既有圖片</Link>}
       {item.post && item.ingestion === 'stored' && <Link className="text-link" href={`/posts/${encodeURIComponent(item.post.instanceId)}/${encodeURIComponent(item.post.postId)}`}>查看圖片</Link>}
       {item.jobId && <Link className="text-link" href={'/jobs/' + encodeURIComponent(item.jobId)}>檢視後端工作</Link>}
-      {retryable(item) && <button className="icon-button" disabled={queue.getSnapshot().paused} aria-label={t.retry+' '+item.name} onClick={onRetry}><Icon name="refresh" /></button>}
-      <button className="button small-button" disabled={!!unavailable} onClick={onCancel}>{t.cancel}</button>
-      {unavailable && <small className="muted">{unavailable}</small>}
-      {item.cancellation && ['receipt_unknown','job_blocked','job_unknown','job_pending'].includes(item.cancellation) && <button className="button small-button" onClick={()=>queue.recheckCancellation?.(item.id)}>重新查證</button>}
-      <button disabled={!removable(item) && item.transfer!=='awaiting_confirmation'}  className="icon-button" aria-label={`${t.remove} ${item.name}`} onClick={() => queue.remove(item.id)}><Icon name="close" /></button>
+      {controls}
     </div>
   </li>;
 }
@@ -205,14 +213,63 @@ export function UploadPanel({ queue }: { queue: UploadQueuePort }) {
   if (snapshot.items.length === 0) return null;
   return <Link className="global-upload" href="/upload"><span className="global-upload-icon"><Icon name="upload" /></span><span><strong>{t.queue}<span className="count-chip">{snapshot.items.length}</span></strong><small>{queue.mode === 'live' ? `${snapshot.items.filter((i) => i.transfer === 'transferring').length} 傳輸中 · ${snapshot.items.filter((i) => i.ingestion === 'stored').length} 已儲存` : t.notAccepted + ' · ' + t.notStored}</small></span><Icon name="chevron" /></Link>;
 }
-function ReceiptHistory({ api }: { api: UploadAPI }) {
+function ReceiptQueue({ api, items, readJob }: { api: UploadAPI; items: readonly QueueItem[]; readJob?: ReadReceiptJob }) {
+  const [open, setOpen] = useState(true);
+  return <section className="panel queue-panel upload-receipt-queue" aria-label="已受理的上傳佇列">
+    <div className="panel-header">
+      <div className="section-title"><h2>已受理的上傳佇列</h2></div>
+      <button type="button" className="button small-button" aria-expanded={open} aria-controls="upload-receipt-list" onClick={()=>setOpen(v=>!v)}>{open ? '收合' : '展開'}</button>
+    </div>
+    <div id="upload-receipt-list" hidden={!open}>{open && <ReceiptHistory api={api} items={items} readJob={readJob}/>}</div>
+  </section>;
+}
+
+function ReceiptHistory({ api, items, readJob }: { api: UploadAPI; items: readonly QueueItem[]; readJob?: ReadReceiptJob }) {
   const [cursor, setCursor] = useState<string | null>(null);
   const result = useRequest(useCallback((signal: AbortSignal) => api.listReceipts({ limit: 50, ...(cursor ? { cursor } : {}) }, { signal }), [api, cursor]));
-  return <section><div className="button-row"><button className="button" onClick={result.refresh}>重新查詢</button></div>
-    <p className="muted small">收據只代表後端受理，不代表掃描或永久儲存成功。檔案名稱不會被存入瀏覽器。</p>
+  const receipts = result.phase === 'success' ? result.data.items : null;
+  const [observation, setObservation] = useState<{ receipts: readonly UploadReceipt[]; items: ReadonlyMap<string, UploadDisplayItem> } | null>(null);
+  const localItems = useRef(items);
+  useEffect(()=>{localItems.current=items;},[items]);
+  const acceptedKey = items.filter(i=>i.acceptance==='staged').map(i=>i.idempotencyKey).join(',');
+  const previousAccepted = useRef(acceptedKey);
+  useEffect(()=>{
+    if(previousAccepted.current===acceptedKey)return;
+    previousAccepted.current=acceptedKey;
+    if(!cursor)result.refresh();
+  },[acceptedKey,cursor,result.refresh]);
+  useEffect(()=>{
+    if(!receipts||!readJob)return;
+    const ctrl=new AbortController();
+    const known=new Map<string,UploadDisplayItem>();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    async function sweep() {
+      if(ctrl.signal.aborted)return;
+      const candidates=receipts!.filter(r=>!matchingLocalReceipt(r,localItems.current)&&!receiptJobFinished(known.get(r.idempotencyKey)??receiptDisplay(r)));
+      await readReceiptJobs(candidates,readJob!,ctrl.signal,(r,item)=>{
+        const prior=known.get(r.idempotencyKey);
+        if(item && prior?.jobCursor!==undefined && item.jobCursor!==undefined && Number(item.jobCursor)<Number(prior.jobCursor))return;
+        known.set(r.idempotencyKey,item??{...(prior??receiptDisplay(r)),followState:'unavailable'});
+        setObservation({receipts:receipts!,items:new Map(known)});
+      });
+      if(!ctrl.signal.aborted)timer=setTimeout(()=>void sweep(),5000);
+    }
+    void sweep();
+    return ()=>{ctrl.abort();if(timer!==undefined)clearTimeout(timer);};
+  },[receipts,readJob]);
+  return <>
+    <div className="queue-subheader"><span className="small muted">後端受理收據與實際工作狀態；不代表掃描或永久儲存成功。</span><button type="button" className="button small-button" onClick={result.refresh}>重新查詢</button></div>
     {result.phase === 'loading' ? <Loading /> : result.phase === 'error' ? <OfflineState error={result.error} retry={result.refresh} /> : <>
-      {result.data.items.length === 0 ? <p>尚無收據。</p> : <ul className="data-list">{result.data.items.map((r) => <li key={r.idempotencyKey}><Link href={'/jobs/' + encodeURIComponent(r.jobId)}>{r.jobId}</Link><Badge>{label(r.state)}</Badge><span>{r.originalFilename??'未記錄原始檔名'} · {r.plan} · {r.exactReused?'已存在，已略過':r.storageState ? label(r.storageState) : '未取得儲存狀態'}</span>{r.exactReused&&r.resolvedAssetId&&r.resolvedRevision&&<Link href={`/asset/${r.resolvedAssetId}?revision=${r.resolvedRevision}`}>查看既有圖片</Link>}</li>)}</ul>}
-      <div className="button-row"><button className="button" disabled={!cursor} onClick={() => setCursor(null)}>第一頁</button><button className="button" disabled={!result.data.nextCursor} onClick={() => setCursor(result.data.nextCursor)}>下一頁</button></div>
+      {result.data.items.length === 0 ? <EmptyState icon="upload" title="尚無受理收據" description="已由後端受理的項目會顯示在這裡。"/> : <>
+        <PipelineLegend/>
+        <ul className="upload-items">{result.data.items.map(r=>{
+          const local=matchingLocalReceipt(r,items);
+          const observed=observation?.receipts===receipts?observation.items.get(r.idempotencyKey):undefined;
+          const item=local??observed??{...receiptDisplay(r),...(!readJob?{followState:'unavailable' as const}:{})};
+          return <UploadRowView key={r.idempotencyKey} item={item} live receipt/>;
+        })}</ul>
+      </>}
+      <div className="panel-footer button-row"><button type="button" className="button small-button" disabled={!cursor} onClick={() => setCursor(null)}>第一頁</button><button type="button" className="button small-button" disabled={!result.data.nextCursor} onClick={() => setCursor(result.data.nextCursor)}>下一頁</button><span className="small muted">本頁 {result.data.items.length} 筆</span></div>
     </>}
-  </section>;
+  </>;
 }
