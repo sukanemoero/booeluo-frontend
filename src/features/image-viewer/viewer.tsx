@@ -1,4 +1,4 @@
-import { RecoveryPanel } from '../image-recovery/Panel.tsx';
+import { RecoveryPanel } from '../image-recovery/ui.ts';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { MouseEvent, PointerEvent, ReactNode } from 'react';
 import { Link } from '../../shared/navigation.tsx';
@@ -6,6 +6,7 @@ import { safeError } from '../../core/errors.ts';
 import { contentRatingLabel } from '../../core/content-rating.ts';
 import { adjacentViewerEntry, extendViewerPage, viewerConcealed } from './index.ts';
 import type { ViewerCollection, ViewerEntry, ViewerImage, ViewerPage, ViewerRatingMode } from './index.ts';
+import { bindViewerKeyboard, createOpeningTransition } from './interaction.ts';
 import './viewer.css';
 
 export type ViewerSession = Readonly<{ source: ViewerCollection; key: string; origin: HTMLElement; bounds: DOMRect | null }>;
@@ -22,13 +23,12 @@ export function useImageViewer() {
   return {session,open,close:()=>setSession(null)};
 }
 
-function ImageStage({image,concealed,origin,move}: {image:ViewerImage;concealed:boolean;origin:DOMRect|null;move:(direction:-1|1)=>void}) {
+function ImageStage({image,concealed,takeOpeningOrigin,move}: {image:ViewerImage;concealed:boolean;takeOpeningOrigin:()=>DOMRect|null;move:(direction:-1|1)=>void}) {
   const [zoom,setZoom] = useState(1);
   const [pan,setPan] = useState({x:0,y:0});
   const [failed,setFailed] = useState(false);
   const stage = useRef<HTMLDivElement>(null);
   const drag = useRef<{id:number;x:number;y:number;panX:number;panY:number}|null>(null);
-  const animated = useRef(false);
   function changeZoom(value:number) {
     const next=Math.max(1,Math.min(4,value));
     setZoom(next); setPan({x:0,y:0});
@@ -54,9 +54,9 @@ function ImageStage({image,concealed,origin,move}: {image:ViewerImage;concealed:
   return <div className="floating-image-stage">
     <div className={'floating-image-viewport'+(zoom>1?' is-zoomed':'')} ref={stage} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerEnd} onPointerCancel={e=>pointerEnd(e,true)} onLostPointerCapture={()=>{drag.current=null;}}>
       {concealed?<p role="status" data-testid="viewer-concealed">已依分級偏好或目前圖片狀態遮蔽。</p>:!path||failed?<p role="status">目前無可讀取的授權圖片。</p>:
-        <img src={path} alt={image.title} draggable={false} decoding="async" onError={()=>setFailed(true)} style={{transform:'translate('+pan.x+'px,'+pan.y+'px) scale('+zoom+')'}} onLoad={e=>{
-          if(animated.current||!origin||zoom!==1||window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
-          animated.current=true;
+        <img src={path} alt={image.title} draggable={false} decoding="async" onError={()=>{takeOpeningOrigin();setFailed(true);}} style={{transform:'translate('+pan.x+'px,'+pan.y+'px) scale('+zoom+')'}} onLoad={e=>{
+          const origin=takeOpeningOrigin();
+          if(!origin||zoom!==1||window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
           const target=e.currentTarget, dest=target.getBoundingClientRect();
           if(!dest.width||!dest.height||!origin.width||!origin.height||!target.animate)return;
           target.animate([{transformOrigin:'top left',transform:'translate('+(origin.left-dest.left)+'px,'+(origin.top-dest.top)+'px) scale('+(origin.width/dest.width)+','+(origin.height/dest.height)+')'},{transformOrigin:'top left',transform:'none'}],{duration:300,easing:'cubic-bezier(.2,.75,.25,1)'});
@@ -77,6 +77,8 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, actions, v
   visibility?:(entry:ViewerEntry)=>'visible'|'blocked'|'deleted';
 }) {
   const dialog=useRef<HTMLDialogElement>(null);
+  const toolbar=useRef<HTMLElement>(null);
+  const [opening]=useState(()=>createOpeningTransition(session.bounds));
   const [page,setPage]=useState<ViewerPage>(session.source);
   const [current,setCurrent]=useState(session.key);
   const [panel,setPanel]=useState(true);
@@ -100,6 +102,7 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, actions, v
     const overflow=document.body.style.overflow;
     document.body.style.overflow='hidden';
     if(!modal.open)modal.showModal();
+    toolbar.current?.focus({preventScroll:true});
     return ()=>{
       if(modal.open)modal.close();
       document.body.style.overflow=overflow;
@@ -107,6 +110,9 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, actions, v
       else document.querySelector<HTMLElement>('[data-viewer-key]')?.focus({preventScroll:true});
     };
   },[session]);
+  useLayoutEffect(()=>{
+    if(readState&&(!image||concealed||!(image.sample??image.preview)))opening.discard();
+  },[readState,image,concealed,opening]);
   useEffect(()=>()=>{request.current?.abort();request.current=null;},[]);
   useEffect(()=>{
     if(!entry)return;
@@ -137,9 +143,10 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, actions, v
   async function move(direction:-1|1){
     if(request.current)return;
     const neighbor=adjacent(direction);setPageError('');
-    if(neighbor){setCurrent(neighbor.key);setAttempt(0);setLoaded(null);return;}
+    if(neighbor){opening.discard();setCurrent(neighbor.key);setAttempt(0);setLoaded(null);return;}
     const cursor=boundary(direction),load=session.source.loadPage;
     if(!cursor||!load||loadedPages.current>=12)return;
+    opening.discard();
     const ctrl=new AbortController();request.current=ctrl;setPaging(true);
     try{
       const next=await load(cursor,ctrl.signal);
@@ -154,24 +161,26 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, actions, v
     finally{if(request.current===ctrl){request.current=null;setPaging(false);}}
   }
   function remove(predicate:(item:ViewerEntry)=>boolean){
+    opening.discard();
     request.current?.abort();request.current=null;setPaging(false);
     const remaining=page.items.filter(item=>!predicate(item));
     const next=page.items.slice(index+1).find(item=>!predicate(item))??page.items.slice(0,index).reverse().find(item=>!predicate(item));
     if(!next){onClose();return;}
     setPage({...page,items:remaining});setLoaded(null);setCurrent(next.key);setAttempt(0);
   }
-  return <dialog ref={dialog} className="floating-image-viewer" aria-label="圖片瀏覽器" onCancel={e=>{e.preventDefault();onClose();}} onKeyDown={e=>{
-    const target=e.target as HTMLElement;
-    if(target.closest('dialog')!==dialog.current||target.closest('input,textarea,select,[contenteditable=true]'))return;
-    if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();void move(e.key==='ArrowLeft'?-1:1);}
-  }}>
-    <header className="floating-image-toolbar">
+  // Rebind after each commit so native key events always use the current page and entry.
+  useLayoutEffect(()=>{
+    if(!dialog.current||!toolbar.current)return;
+    return bindViewerKeyboard(dialog.current,toolbar.current,direction=>void move(direction));
+  });
+  return <dialog ref={dialog} className="floating-image-viewer" aria-label="圖片瀏覽器" onCancel={e=>{if(e.target!==e.currentTarget)return;e.preventDefault();onClose();}}>
+    <header ref={toolbar} tabIndex={-1} className="floating-image-toolbar">
       <div className="button-row"><button type="button" className="button small-button" disabled={paging||!canMove(-1)} onClick={()=>void move(-1)}>上一張</button><span aria-live="polite">{index+1} / {page.items.length}（已載入）</span><button type="button" className="button small-button" disabled={paging||!canMove(1)} onClick={()=>void move(1)}>下一張</button></div>
       <div className="button-row"><span className="muted small">{session.source.label}</span><button className="button small-button" type="button" aria-expanded={panel} onClick={()=>setPanel(v=>!v)}>{panel?'收合資訊':'展開資訊'}</button><button className="button small-button" type="button" onClick={onClose}>關閉</button></div>
     </header>
     {loadedPages.current>=12&&<p className="small muted">已達本次瀏覽的跨頁載入上限，請返回集合繼續瀏覽。</p>}{pageError&&<p role="alert">{pageError}</p>}{paging&&<p role="status">正在讀取相鄰頁面…</p>}
     <div className={'floating-image-layout'+(panel?'':' panel-collapsed')}>
-      {image?<ImageStage key={current+':'+attempt} image={image} concealed={concealed} origin={current===session.key?session.bounds:null} move={d=>void move(d)}/>:<div className="floating-image-viewport"><p role="status">{readState?.error??'正在確認圖片與版本…'}</p>{readState?.error&&<button className="button" onClick={()=>setAttempt(v=>v+1)}>重新讀取</button>}</div>}
+      {image?<ImageStage key={current+':'+attempt} image={image} concealed={concealed} takeOpeningOrigin={opening.take} move={d=>void move(d)}/>:<div className="floating-image-viewport"><p role="status">{readState?.error??'正在確認圖片與版本…'}</p>{readState?.error&&<button className="button" onClick={()=>{opening.discard();setAttempt(v=>v+1);}}>重新讀取</button>}</div>}
       <aside className="floating-image-details" hidden={!panel} aria-label="圖片資訊">
         <h2>{image?.title??entry?.title??'圖片'}</h2>
         {entry&&<Link className="button" href={entry.href}>完整圖片資訊</Link>}
