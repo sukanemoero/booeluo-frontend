@@ -11,3 +11,9 @@ Full pinned-toolchain checks, live role/owner authorization, unknown/forbidden r
 ## Knowledge operations
 
 Atlas creation and directed similarity rebuild now have catalog-backed, explicitly confirmed admin workflows. The gateway uses the existing admin-write opt-in and bounded JSON. Projection readback uses the client principal. Unknown outcomes lock the mounted workflow. No clustering or automatic model calls are added. The focused tests below are source additions, not executed verification.
+
+## Job recovery and entity operations
+
+Adds graph-evidence-based entity merge and edge split, job metadata refresh and storage reconciliation. A split is limited to selected visible edges (20 per request); alias migration UI is not included. Metadata refresh is bodyless with an explicit idempotency key. Storage reconciliation is separate from ordinary retry; canceled jobs never qualify and duplicate risk must be acknowledged. Administrator writes use the existing opt-in, authorization and bounded request policy. The UI blocks uncertain mutation replay for the mounted workflow. Tests are committed but execution is pending.
+
+Lifecycle, writeback plan/send/reconcile/export, standalone region/comparison detail and other uncovered routes remain pending. Personal favorites and hard delete remain unsupported.

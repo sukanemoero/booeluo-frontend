@@ -31,7 +31,7 @@ follow processing jobs, and explore AI-assisted search through the Go API.
 
 AI is optional. Storage and native library reads do not require a model account.
 External model requests require the applicable explicit approval and backend
-policy. Graph/Atlas, personal accounts and favorites, raw-image query upload,
+policy. Graph/Atlas and knowledge review are integrated in the parity candidate, pending acceptance. Personal accounts and favorites, raw-image query upload,
 selective Vision reprocessing and public deployment remain deferred.
 
 ## Getting started

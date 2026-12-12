@@ -21,7 +21,7 @@ access control on a network deployment.
 | Public | Backend liveness/readiness; frontend-only health and runtime config are separate |
 | Client | Allowlisted library, media, uploads, jobs, search, analysis and asset transfer approval |
 | Admin read | Allowlisted health, worker, messaging, provider, storage and writeback diagnostics |
-| Admin write | Only writeback settings, proposal decisions and incident resolution; disabled by default |
+| Admin write | Writeback settings, proposal decisions, incident resolution, knowledge review/merge/split, Atlas creation, similarity rebuild and storage reconciliation; disabled by default |
 | Guarded soft delete | Client identity, explicit admin-write opt-in and current Post delete capability; only Booru soft delete and bound Asset deletion-intent |
 
 Admin mutations require `BOOELUO_WEB_ADMIN_WRITES=1`, an admin token and a direct

@@ -327,3 +327,10 @@ what has and has not been established.
 - Viewer: existing authorized Post/Asset reads and revision-scoped snapshots; existing candidate sets are reused without rerunning search. Neighbor previews are bounded and read after checking concealment. Random sort is restricted to the current loaded page; other collections use existing page cursors with a bounded expansion.
 - Soft delete: POST /v1/assets/{id}/deletion-intent for bound assets, then DELETE /v1/booru/posts/{post_id}?reason=...; require current edit.delete permission, explicit local admin-write opt-in and the same client identity. Verify returned Post status. Unknown mutation results are readback-only. No client call to lifecycle/confirm-deletion, no permanent delete or automatic cancellation of an intent. Confirmed removal from displayed collections is not evidence that backend derived data or files are purged.
 - Status: source-level integration; full deployed and browser acceptance remains outstanding. No new backend endpoints are proposed by this implementation.
+
+## Parity candidate (pending acceptance)
+
+- Client: GET graph neighborhood (bounded hops/nodes/edges and relations), GET Atlas projection, POST job metadata refresh (bodyless, idempotency key).
+- Admin reads: GET review items (bounded state/limit).
+- Admin-write opt-in: POST review approve/reject, entity merge/split, Atlas projection creation, similarity rebuild, storage reconcile. JSON size remains bounded to 2048 bytes. Storage reconcile requires duplicate-risk acknowledgment. Backend independently validates authorization and resource eligibility.
+- Graph/Atlas use registered spaces and existing coordinates, not inferred identity; entity split is limited to selected visible edges. Unknown mutation outcomes require readback, not automatic replay.

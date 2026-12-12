@@ -1,9 +1,11 @@
+import { EntityManagement } from './EntityManagement.tsx';
+import type { GraphAPI } from '../graph/index.ts';
 import { useRef, useState } from 'react';
 import type { ReviewAPI, ReviewItem, ReviewState } from './contract.ts';
 import { Link } from '../../shared/navigation.tsx';
 import { useExplicitRead } from '../../shared/ui/useExplicitRead.ts';
 import { safeError } from '../../core/errors.ts';
-export function ReviewPage({api,adminWrites}:{api:ReviewAPI|null;adminWrites:()=>Promise<boolean>}) {
+export function ReviewPage({api,adminWrites,graph}:{api:ReviewAPI|null;adminWrites:()=>Promise<boolean>;graph:GraphAPI|null}) {
   const [filter,setFilter]=useState<ReviewState>('open'),[note,setNote]=useState(''),[choice,setChoice]=useState<{id:string;decision:'approve'|'reject'}|null>(null);
   const [message,setMessage]=useState(''),[busy,setBusy]=useState(false),[allowed,setAllowed]=useState(false),[unknown,setUnknown]=useState<string|null>(null);
   const lock=useRef(false),read=useExplicitRead<readonly ReviewItem[]>();
@@ -19,6 +21,7 @@ export function ReviewPage({api,adminWrites}:{api:ReviewAPI|null;adminWrites:()=
     {!api&&<p role="status">離線模式：審核不可用。</p>}{read.state.phase==='loading'&&<p>讀取中…</p>}{read.state.phase==='error'&&<p role="alert">{read.state.message}</p>}{message&&<p role="status">{message}</p>}
     {unknown&&<p role="alert">待查證項目：{unknown}。請查閱已接受／拒絕清單；本次工作區不再送出其他決策。</p>}
     {!allowed&&<p>尚未確認管理寫入可用。</p>}
+    {api&&graph&&<EntityManagement api={api} graph={graph} writable={allowed&&!busy&&!unknown&&read.state.phase==='ready'} onChanged={()=>{void reload(filter);}}/>}
     {read.state.phase==='ready'&&<ul className="operations-list">{items.map(it=><li key={it.id}><strong>{it.kind} · {it.state}</strong><p>{it.id} · {it.createdAt}</p>{[it.nodeA,it.nodeB].filter(Boolean).map((n,i)=><p key={i}><Link href={'/graph?node='+n}>{n}</Link></p>)}<details><summary>候選證據</summary><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{JSON.stringify(it.payload,null,2).slice(0,16000)}</pre></details><div className="button-row">{(['approve','reject'] as const).map(decision=><button key={decision} className="button" disabled={!allowed||busy||!!unknown||it.state!=='open'} onClick={()=>{setNote('');setChoice({id:it.id,decision});}}>{decision==='approve'?'接受':'拒絕'}</button>)}</div></li>)}</ul>}
     {choice&&<div role="group" aria-label="確認審核"><p>確認 {choice.decision==='approve'?'接受':'拒絕'} {choice.id}？這可能改變實體關聯。</p><label>備註 <input maxLength={512} value={note} onChange={e=>setNote(e.target.value)}/></label><button className="button primary" disabled={busy||!allowed||!!unknown} onClick={()=>void decide()}>確認一次</button><button className="button" onClick={()=>setChoice(null)}>返回</button></div>}
   </section>;

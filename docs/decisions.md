@@ -32,7 +32,7 @@ an expected revision. Backend policy remains authoritative.
 ## Deferred
 
 - Interactive login, registration, account identity mapping, dynamic RBAC and personal favorites. Existing authentication, authorization, owner scope and media protections are not deferred.
-- Graph/Atlas, cluster visualization and entity identity merge/split management.
+- Atlas cluster computation (not supported by the backend). Graph/Atlas and explicit entity review/merge/split are integrated in the parity candidate, pending acceptance.
 - Complete per-asset representation status, complete served-role catalog,
   selective whole-image Vision reprocessing, arbitrary raw-image and region-origin query uploads, and calibration configuration UI.
 - Human evidence correction, full native edit history, personal collection writes, and unsupported tag/pool mutation workflows.

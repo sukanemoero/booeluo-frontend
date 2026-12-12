@@ -1,5 +1,6 @@
 import { array, invalidResponse, record, string, uuid, type JsonClient } from '../../infrastructure/http/client.ts';
-import { safeError } from '../../core/errors.ts';
+import { requireAdminWrite } from '../../infrastructure/http/admin-write.ts';
+import { AppError,safeError } from '../../core/errors.ts';
 import type { ReviewAPI, ReviewItem, EntityChange } from './contract.ts';
 import type { MutationOutcome } from '../../core/contracts.ts';
 export function mapReviewItem(value: unknown): ReviewItem {
@@ -12,11 +13,16 @@ async function mutation<T>(id: string, invoke: () => Promise<T>): Promise<Mutati
   try { return { kind: 'confirmed', value: await invoke() }; }
   catch (e) { if (['acceptance_unknown','unavailable','timeout','offline','canceled','unknown'].includes(safeError(e).code)) return { kind: 'ambiguous', intentId: id, reconciliationRequired: true }; throw e; }
 }
+function checkedNote(note:string|undefined):string {
+  const text=(note??'').trim();if(new TextEncoder().encode(text).length>512||/[\u0000-\u001f\u007f]/.test(text))throw new AppError('validation','備註須為單行且不超過 512 bytes。');return text;
+}
 export function createLiveReviewAPI(http: JsonClient): ReviewAPI {
   return {
     async listItems(q, context) { return array(record(await http.get('/v1/review/items', {state:q.state,limit:q.limit}, context)).items).map(mapReviewItem); },
-    decide(id, decision, note, context) { const safe=uuid(id); return mutation(safe, async()=>{ const item=mapReviewItem(record(await http.post('/v1/review/items/'+safe+'/'+decision, {note:note??''}, context)).item); if(item.id!==safe||item.state!==(decision==='approve'?'approved':'rejected'))return invalidResponse(); return item; }); },
-    mergeEntities(intent, context) { const from=uuid(intent.from), into=uuid(intent.into); return mutation(from, async()=>mapChange(await http.post('/v1/review/entities/merge', {from,into,note:intent.note??''},context))); },
-    splitEntity(id,intent,context) { const safe=uuid(id);return mutation(safe,async()=>mapChange(await http.post('/v1/review/entities/'+safe+'/split',{display_name:intent.displayName,aliases:intent.aliases??[],edge_ids:(intent.edgeIds??[]).map(uuid),note:intent.note??''},context))); },
+    async decide(id, decision, note, context) { const safe=uuid(id),message=checkedNote(note);if(decision!=='approve'&&decision!=='reject')throw new AppError('validation','無效決策。');await requireAdminWrite(http,context);return mutation(safe, async()=>{ const item=mapReviewItem(record(await http.post('/v1/review/items/'+safe+'/'+decision, {note:message}, context)).item); if(item.id!==safe||item.state!==(decision==='approve'?'approved':'rejected'))return invalidResponse(); return item; }); },
+    async mergeEntities(intent, context) { const from=uuid(intent.from), into=uuid(intent.into),note=checkedNote(intent.note);if(from.toLowerCase()===into.toLowerCase())throw new AppError('validation','不能合併同一節點。');await requireAdminWrite(http,context);return mutation(from, async()=>mapChange(await http.post('/v1/review/entities/merge', {from,into,note},context))); },
+    async splitEntity(id,intent,context) {const safe=uuid(id),displayName=intent.displayName.trim(),note=checkedNote(intent.note),edgeIds=(intent.edgeIds??[]).map(uuid),aliases=intent.aliases??[];
+      if(!displayName||new TextEncoder().encode(displayName).length>256||edgeIds.length>20||aliases.length>20||(!edgeIds.length&&!aliases.length)||new Set(edgeIds).size!==edgeIds.length)throw new AppError('validation','請提供新名稱及有限的關聯／別名。');
+      await requireAdminWrite(http,context);return mutation(safe,async()=>mapChange(await http.post('/v1/review/entities/'+safe+'/split',{display_name:displayName,aliases,edge_ids:edgeIds,note},context))); },
   };
 }

@@ -106,13 +106,13 @@ This foundation is used in job step diagnostics, service health, worker roles,
 operational properties and provider usage summaries. It does not change API
 calls, score semantics, search approval, job actions or gateway privileges.
 The remaining search, library/analysis and operations workflow redesigns are
-separate work; do not infer Graph/Atlas or other deferred features are enabled.
+separate work; the parity candidate adds explicit Graph/Atlas and review workflows, but source changes alone do not establish deployed capability.
 
 ## Scope and limitations
 
 Default Offline Mode and explicit local Live Mode remain supported. The local
 bearer gateway is not an interactive login, multi-user RBAC or public hosting
-solution. Personal favorites, full account integration, Graph/Atlas, complete
+solution. Personal favorites, full account integration, Atlas clustering, complete
 per-asset representation inventory, arbitrary selective Vision reprocessing,
 raw-image query upload and UI container control remain deferred. See
 [Decisions](decisions.md) for scope and [Verification](verification.md) for

@@ -1,3 +1,5 @@
+import { MaintenancePanel } from './MaintenancePanel.tsx';
+import type { JobMaintenanceAPI } from './maintenance.ts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { t } from '../../shared/text.ts';
 import { useRequest } from '../../shared/use-request.ts';
@@ -32,7 +34,7 @@ export function JobsPage({ api, limit }: {api: JobsAPI; limit: number}) {
 const detailTabs=[{id:'flow',label:'處理流程'},{id:'failures',label:'異常與重試'},{id:'events',label:'事件通知'},{id:'technical',label:'詳細資料'}] as const;
 type DetailTab=typeof detailTabs[number]['id'];
 const streamLabels={offline:'連線中斷',connecting:'連線中',connected:'已連線',resync_required:'需要重新同步',closed:'已關閉'} as const;
-export function JobDetailPage({api,events,id}:{api:JobsAPI;events:JobEvents;id:string}) {
+export function JobDetailPage({api,events,id,maintenance=null,adminWrites=async()=>false}:{api:JobsAPI;events:JobEvents;id:string;maintenance?:JobMaintenanceAPI|null;adminWrites?:()=>Promise<boolean>}) {
   const [view,setView]=useState<MonitorSnapshot>(initialMonitor);
   const monitor=useRef<ReturnType<typeof observeJob>|null>(null);
   const pending=useRef<AbortController|null>(null);
@@ -82,6 +84,7 @@ export function JobDetailPage({api,events,id}:{api:JobsAPI;events:JobEvents;id:s
         </div>
         {confirmation&&<section className="operations-confirm" aria-label="確認任務操作"><h3>{confirmation.name==='retry'?'確認重試':'確認取消'}</h3><p>{confirmation.name==='retry'?'由後端判斷可重試範圍；可能重新執行並產生費用。':'取消是工作請求，不會刪除已儲存圖片，也不能召回已送出的上游請求。'}</p>{!confirmationCurrent&&<p>目前無法確認原快照；請關閉並核對最新狀態。</p>}<div className="button-row"><button className="button primary" type="button" disabled={!confirmationCurrent} onClick={()=>void action()}>確認送出一次</button><button className="button" type="button" onClick={()=>setConfirmation(null)}>關閉</button></div></section>}
       </section>
+      {maintenance&&<MaintenancePanel api={maintenance} job={job} adminWrites={adminWrites} blocked={blocked} onChanged={refresh}/>}
       <nav className="operations-tabs" aria-label="任務資訊分頁">{detailTabs.map(item=><button type="button" key={item.id} aria-pressed={tab===item.id} onClick={()=>{setTab(item.id);if(item.id==='failures')setFailuresStarted(true);}}>{item.label}</button>)}</nav>
       <section className="panel panel-body" hidden={tab!=='flow'}><JobFlow job={job}/></section>
       <section className="panel panel-body" hidden={tab!=='failures'}><h2>異常與重試</h2><p className="small">當前失敗、等待原因及已記錄歷史分開呈現。容量延後不等於失敗重試。</p>{(job.steps??[]).filter(s=>s.state==='failed'||s.state==='retry_wait'||s.blockedReason||s.errorCode).map((s,i)=><div className="operations-issue" key={s.id??i}><strong>{s.name} · {jobLabel(s.state)}</strong><p>{s.blockedReason??s.errorCode??'原因未提供'}{s.errorClass?` · ${s.errorClass}`:''}</p></div>)}

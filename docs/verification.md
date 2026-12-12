@@ -99,3 +99,7 @@ Historical scope-aware evidence: [report](verification/report.json), [component 
 ## UX and queue management candidate
 
 The feature branch adds fixture/unit coverage for deferred batch confirmation, receipt-aware cancellation, ordered viewer navigation, rating concealment, guarded deletion, disabled mutations and ambiguous readback. The content-rating browser fixture now exercises the floating dialog before the existing detail route. These additions are not evidence of an executed full suite. Full dependency-pinned typecheck, boundary checks, build and browser verification are required before merge; do not infer deployment support from source contracts. The earlier reports above are historical.
+
+## Backend parity candidate
+
+Added focused unit tests in `tests/unit/knowledge-parity.test.ts` and `tests/unit/job-knowledge-recovery.test.ts` for exact routes, body and idempotency policies, admin opt-in, catalog validation and job eligibility. Execution pending; source additions are not test results.

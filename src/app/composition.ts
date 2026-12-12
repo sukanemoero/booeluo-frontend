@@ -8,7 +8,7 @@ import { createOfflineLibraryAPI, createLiveLibraryAPI, DeletionController } fro
 import { createOfflineUploadAPI, createLiveUploadAPI, LiveUploadQueue, UploadQueue } from '../features/upload/index.ts';
 import { createOfflineSearchAPI, createLiveTextSearch } from '../features/search/index.ts';
 import { createOfflineAnalysisAPI, createLiveAnalysisRead, createAssetViewerRead } from '../features/analysis/index.ts';
-import { createOfflineJobsAPI, createOfflineJobEvents, createLiveJobsAPI, createLiveJobEvents } from '../features/jobs/index.ts';
+import { createOfflineJobsAPI, createOfflineJobEvents, createLiveJobsAPI, createLiveJobEvents, createJobMaintenanceAPI } from '../features/jobs/index.ts';
 import { createLiveOperationsAPI } from '../features/system/index.ts';
 import { createOfflineSystemAPI, createLiveSystemAPI, StatusController } from '../features/system/index.ts';
 /** Static composition, one scope per bootstrap. UI receives narrow feature dependencies. */
@@ -38,6 +38,7 @@ export function createScope(config: RuntimeConfig) {
     liveAnalysis: http && config.modules.analysis.enabled ? createLiveAnalysisRead(http) : null,
     assetViewer: http ? createAssetViewerRead(http) : null,
     jobs,
+    jobMaintenance:http?createJobMaintenanceAPI(http):null,
     events: http ? createLiveJobEvents(createEventStreamTransport()) : createOfflineJobEvents(),
     dispose() { status.dispose(); queue.dispose(); deletion?.dispose(); },
   };
