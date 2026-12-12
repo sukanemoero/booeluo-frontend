@@ -1,4 +1,8 @@
 import { array, bool, integer, invalidResponse, record, string, uuid, type JsonClient } from '../../infrastructure/http/client.ts';
+import { requireAdminWrite } from '../../infrastructure/http/admin-write.ts';
+import { readKnowledgeSpaces } from '../../infrastructure/http/knowledge-catalog.ts';
+import { requireSpace } from '../../core/knowledge-spaces.ts';
+import { AppError,safeError } from '../../core/errors.ts';
 import type { GraphAPI, GraphEdge, GraphNode, Neighborhood } from './contract.ts';
 const opt = (v: unknown): string | null => v == null || v === '' ? null : string(v);
 function score(v: unknown): number | null { if (v == null) return null; return typeof v === 'number' && Number.isFinite(v) ? v : invalidResponse(); }
@@ -21,7 +25,15 @@ export function mapNeighborhood(value: unknown): Neighborhood {
   return { center, hops, nodes, edges, truncated: bool(r.truncated) };
 }
 export function createLiveGraphAPI(http: JsonClient): GraphAPI {
-  return { async getNeighborhood(id, q, context) {
+  return {
+    listSpaces:ctx=>readKnowledgeSpaces(http,ctx),
+    async rebuildSimilarity(spaceId,k,context) {
+      if(!Number.isSafeInteger(k)||k<1||k>50)throw new AppError('validation','K 須介於 1 至 50。');
+      await requireAdminWrite(http,context);requireSpace(await readKnowledgeSpaces(http,context),spaceId);
+      try {const r=record(await http.post('/v1/graph/similarity/rebuild',{space_id:spaceId,k},context));const edgeCount=integer(r.edge_count);if(edgeCount<0)return invalidResponse();return {kind:'confirmed',value:{generationId:uuid(r.generation_id),edgeCount}};}
+      catch(e){if(['acceptance_unknown','unavailable','timeout','offline','canceled','unknown'].includes(safeError(e).code))return {kind:'ambiguous',intentId:spaceId,reconciliationRequired:true};throw e;}
+    },
+    async getNeighborhood(id, q, context) {
     const safe = uuid(id);
     const result = mapNeighborhood(await http.get('/v1/graph/nodes/' + safe + '/neighborhood', { hops: q.hops, max_nodes: q.maxNodes, max_edges: q.maxEdges, relations: q.relations?.join(',') }, context));
     if (result.center !== safe || result.hops !== q.hops || result.nodes.length > q.maxNodes || result.edges.length > q.maxEdges) return invalidResponse();

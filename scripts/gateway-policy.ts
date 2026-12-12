@@ -45,7 +45,7 @@ export function classifyGatewayRoute(method: string, pathname: string): GatewayR
   if (method === 'PATCH' && metadata.test(pathname)) return {access:'client',response:'json',body:'json',operation:'metadata'};
   if (method === 'POST') {
     if (deletionIntent.test(pathname)) return {access:'client',response:'json',body:'json',operation:'deletion-intent'};
-    if (proposalAction.test(pathname) || incidentAction.test(pathname) || reviewDecision.test(pathname)) return {access:'admin',response:'json',body:'json',operation:'admin-write'};
+    if (proposalAction.test(pathname) || incidentAction.test(pathname) || reviewDecision.test(pathname) || ['/v1/atlas/projections','/v1/graph/similarity/rebuild'].includes(pathname)) return {access:'admin',response:'json',body:'json',operation:'admin-write'};
     if (transfer.test(pathname)) return {access:'client',response:'json',body:'json',operation:'transfer'};
     if (refresh.test(pathname)) return {access:'client',response:'json',body:'none',operation:'refresh'};
     if (stageRetry.test(pathname)) return {access:'client',response:'json',body:'none',operation:'step-retry'};

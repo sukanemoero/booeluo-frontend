@@ -7,3 +7,7 @@ This increment implements explicit Graph neighborhood reads, existing Atlas proj
 Offline mode does not call these APIs. The gateway uses exact path patterns and bounded read query parameters, with existing same-origin and loopback checks. Hard delete, account/RBAC and personal favorites remain deferred. No backend changes or production deployment are included.
 
 Full pinned-toolchain checks, live role/owner authorization, unknown/forbidden responses, review readback, and browser acceptance are pending; source inspection is not test evidence.
+
+## Knowledge operations
+
+Atlas creation and directed similarity rebuild now have catalog-backed, explicitly confirmed admin workflows. The gateway uses the existing admin-write opt-in and bounded JSON. Projection readback uses the client principal. Unknown outcomes lock the mounted workflow. No clustering or automatic model calls are added. The focused tests below are source additions, not executed verification.
