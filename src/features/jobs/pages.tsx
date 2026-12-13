@@ -59,7 +59,8 @@ export function JobsPage({ api, limit, assetViewer=null, ratingDisplay='show', d
         <SummaryStrip label="本頁任務摘要" compact items={[{id:'images',label:'圖片／版本',value:groups.length},{id:'jobs',label:'任務',value:rows.length},{id:'active',label:'進行中',value:rows.filter(j=>['running','queued','pending','cancel_requested'].includes(j.state)).length},{id:'issues',label:'失敗／重試等待',value:rows.filter(j=>j.state==='failed'||j.state==='retry_wait').length}]}/>
         {groups.map(group=>{
           const observation=observed?.get(group.key),image=observation?.image??null,blocked=deletionVisibility(deleted,image?.post,group.assetId)!=='visible';
-          const title=image?.title??(observation?.jobs.values().next().value?.post?'Post #'+observation.jobs.values().next().value?.post?.postId:'Asset '+group.assetId.slice(0,8));
+          const post=observation?.jobs.values().next().value?.post;
+          const title=image?.title??(post?'Post #'+post.postId:'Asset '+group.assetId.slice(0,8));
           return <section className="job-image-group" key={group.key}>
             <ResourceRow visual={image&&!blocked&&source?<Link href={assetHref(group)} aria-label="開啟已驗證圖片" data-viewer-key={group.key} onClick={e=>viewer.open(e,source,group.key)}><JobPreview image={image} ratingDisplay={ratingDisplay}/></Link>:<JobPreview image={image} ratingDisplay={ratingDisplay} blocked={blocked} pending={!observation}/>}
               primary={title} secondary={<>Revision {group.revision} · {group.jobs.length} 個本頁任務{observation?.unavailable?' · 部分詳細資料未取得':''}</>}
@@ -103,7 +104,7 @@ export function JobDetailPage({api,events,id,maintenance=null,adminWrites=async(
   const refresh=()=>monitor.current?.refresh();
   const job=view.job,blocked=busy||view.checking||view.error!==null||!!job&&job.cursor===uncertainCursor;
   const eligible=!!job&&jobPreviewEligible(job)&&!view.error;
-  const imageId=eligible?job.assetId:null,imageRevision=eligible?job.revision:null;
+  const imageId=eligible&&job?job.assetId:null,imageRevision=eligible&&job?job.revision:null;
   const imageRead=useRequest(useCallback(async(signal:AbortSignal):Promise<ViewerImage|null>=>{
     if(!assetViewer||!imageId||imageRevision===null)return null;
     const key=imageId+':'+imageRevision;
@@ -112,7 +113,7 @@ export function JobDetailPage({api,events,id,maintenance=null,adminWrites=async(
   },[assetViewer,imageId,imageRevision]));
   const image=job&&eligible&&imageRead.data&&matchingJobImage(job,job.assetId+':'+job.revision,imageRead.data)?imageRead.data:null;
   const imageBlocked=!!job&&deletionVisibility(deleted,image?.post??job.post,job.assetId)!=='visible';
-  const source:ViewerCollection|null=job&&image&&assetViewer&&!imageBlocked?{label:'Job / 圖片',previous:null,next:null,items:[{key:image.key,assetId:job.assetId,post:image.post,title:image.title,href:assetHref(job),read:signal=>assetViewer(job.assetId,job.revision,image.key,signal)}]}:null;
+  const source:ViewerCollection|null=job&&image&&assetViewer&&!imageBlocked?{label:'Job / 圖片',previous:null,next:null,items:[{key:image.key,assetId:job.assetId,post:image.post,title:image.title,href:assetHref(job),read:async signal=>{const fresh=await assetViewer(job.assetId,job.revision,image.key,signal);if(!matchingJobImage(job,image.key,fresh))throw new Error('圖片識別不符');return fresh;}}]}:null;
   const confirmationCurrent=!!confirmation&&!!job&&confirmation.cursor===job.cursor&&!blocked&&(confirmation.name==='retry'?canRetry(job):canCancel(job));
   async function action(){
     if(!confirmationCurrent||!confirmation||!job||pending.current)return;
