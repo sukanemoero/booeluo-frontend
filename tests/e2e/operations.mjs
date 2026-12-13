@@ -1,6 +1,7 @@
 // Isolated fixture regression. Start a built OFFLINE preview before running.
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
 const origin=new URL(process.env.BOOELUO_E2E_BASE_URL??'http://127.0.0.1:3000');
 if(!['127.0.0.1','localhost'].includes(origin.hostname)||origin.protocol!=='http:')throw new Error('Isolated local preview required.');
 const browser=await chromium.launch({headless:true,...(process.env.BOOELUO_BROWSER_EXECUTABLE?{executablePath:process.env.BOOELUO_BROWSER_EXECUTABLE}:{})});
@@ -24,7 +25,9 @@ try{
     if(p.startsWith('/v1/'))reads.push(p);
     if(p===`/v1/jobs/${id}`)return json(job);
     if(p===`/v1/jobs/${id}/failures`)return json({items:[{id:1,step_id:child,code:'fixture_failure',class:'permanent',category:'provider',source:'worker',retryable:false,attempt:1,occurred_at:now,next_action:'manual_review'}],next_after:null});
-    if(p==='/v1/jobs')return json({items:[job],next_cursor:null});
+    if(p==='/v1/jobs')return json(url.searchParams.has('cursor')
+      ? { items: [], next_cursor: null }
+      : { items: [job, { ...job, id: uuid(7) }, { ...job, id: uuid(8), asset: { id: asset, revision: 2 } }], next_cursor: 'fixture-next' });
     if(p==='/health/live')return json({status:'ok'});
     if(p==='/health/ready')return json({status:'ready'});
     if(p==='/v1/booru/posts')return json({instance_id:'demo',page:1,has_more:false,posts:[]});
@@ -36,6 +39,8 @@ try{
     if(p.startsWith('/v1/')||p.startsWith('/health/'))return json({error:{code:'unavailable'}},503);
     return route.continue();
   });
+  const output = '.artifacts/frontend-ux';
+  await mkdir(output, { recursive: true });
   await page.goto(new URL(`/jobs/${id}`,origin).href);
   const flow=page.getByRole('button',{name:'處理流程',exact:true});await flow.waitFor();
   const completed=page.getByRole('button',{name:/已終止.*1 個步驟/});await completed.waitFor();
@@ -51,14 +56,38 @@ try{
   await page.getByRole('button',{name:'確認送出一次',exact:true}).waitFor();assert.deepEqual(writes,[]);
   await page.getByRole('button',{name:'關閉',exact:true}).click();
   for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:900});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),`Job overflow at ${width}px`);}
+  await page.screenshot({ path: output + '/job-detail.png', fullPage: true });
+  await page.goto(new URL('/jobs',origin).href);
+  await page.getByRole('heading', { name: 'Job Manager' }).waitFor();
+  await page.locator('.job-image-group').first().waitFor();
+  assert.equal(await page.locator('.job-image-group').count(), 2);
+  await page.locator('.job-image-group').filter({ hasText: 'Revision 1 · 2 個本頁任務' }).waitFor();
+  await page.locator('.job-image-group').filter({ hasText: 'Revision 2 · 1 個本頁任務' }).waitFor();
+  assert.equal(await page.locator('.job-image-group img').count(), 0);
+  await page.screenshot({ path: output + '/jobs.png', fullPage: true });
+  await page.getByRole('button', { name: '下一頁', exact: true }).click();
+  await page.getByText('第 2 頁', { exact: true }).waitFor();
+  await page.getByRole('button', { name: '上一頁', exact: true }).click();
+  await page.locator('.job-image-group').nth(1).waitFor();
   await page.goto(new URL('/system',origin).href);
-  await page.getByText('Messaging 有需要注意或尚未確認的項目，請查看 Workers / Messaging。',{exact:true}).waitFor();
+  await page.getByRole('heading',{name:'Ping Monitor'}).waitFor();
+  const refresh = page.getByRole('button', { name: '立即檢查' });
+  await page.locator('.monitor-ms').filter({ hasText: /\d+ ms/ }).first().waitFor();
+  const healthReads = reads.filter(path => path === '/v1/system/health').length;
+  await refresh.click();
+  await page.waitForFunction(() => document.querySelectorAll('.monitor-history-strip .monitor-sample').length >= 10);
+  assert.equal(reads.filter(path => path === '/v1/system/health').length, healthReads + 1);
+  assert.match(await page.locator('.monitor-sample').first().getAttribute('title'), /\d/);
+  await page.screenshot({ path: output + '/ping-monitor.png', fullPage: true });
+  await page.getByRole('button',{name:'Diagnostics',exact:true}).click();
+  await page.getByText('Messaging 有需要注意或尚未確認的項目，請查看 Queue / Messaging。',{exact:true}).waitFor();
   await page.getByRole('checkbox',{name:'只看異常／尚未確認'}).check();
   assert.equal(await page.getByRole('button',{name:/AI Providers/}).count(),0,'disabled is not an issue');
-  await page.getByRole('button',{name:'Workers / Messaging',exact:true}).click();
+  await page.getByRole('button',{name:'Queue / Messaging',exact:true}).click();
   await page.getByRole('heading',{name:'Messaging / Outbox',exact:true}).waitFor();
   await page.getByText('fixture-consumer',{exact:true}).waitFor();
   await page.getByText('Broker 明細已截斷；下列不是完整清單。',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Workers',exact:true}).click();
   await page.getByText(worker,{exact:true}).first().waitFor();
   for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:900});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),`System overflow at ${width}px`);}
   assert.deepEqual(writes,[]);assert.deepEqual(external,[]);assert.deepEqual(errors,[]);

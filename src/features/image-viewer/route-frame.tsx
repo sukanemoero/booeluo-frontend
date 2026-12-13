@@ -1,4 +1,4 @@
-import { createContext, useContext, useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, useContext, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { Link, useNavigation } from '../../shared/navigation.tsx';
 import { reducedViewerMotion, viewerMotion } from './interaction.ts';
@@ -12,10 +12,21 @@ const Context = createContext<RouteContext>({ active: true, openDetail: null, re
 export function useViewerRoute() { return useContext(Context); }
 
 /** Retain at most one inert source page, only for its exact history pair. */
-export function ViewerRouteFrame({ location, renderPage }: { location: string; renderPage: (location: string) => ReactNode }) {
+export function ViewerRouteFrame({ renderPage }: { renderPage: (location: string) => ReactNode }) {
   const navigation = useNavigation();
-  const key = useSyncExternalStore(navigation.subscribe, navigation.getEntryKey ?? navigation.getLocation);
-  const actual: RouteEntry = { key, location };
+  const getEntry = useMemo(() => {
+    let entry: RouteEntry | undefined;
+    return () => {
+      // A popstate changes both values. Keep them in one snapshot so an
+      // intermediate render cannot discard the retained viewer route.
+      const location = navigation.getLocation();
+      const key = navigation.getEntryKey?.() ?? location;
+      if (!entry || entry.key !== key || entry.location !== location) entry = { key, location };
+      return entry;
+    };
+  }, [navigation]);
+  const actual = useSyncExternalStore(navigation.subscribe, getEntry);
+  const { key, location } = actual;
   const [shown, setShown] = useState<RouteEntry>(actual);
   const [pair, setPair] = useState<ReturnPair | null>(null);
   const valid = pair && (same(actual, pair.origin) || same(actual, pair.detail)) ? pair : null;

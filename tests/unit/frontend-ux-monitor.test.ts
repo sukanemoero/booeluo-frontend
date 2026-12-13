@@ -31,3 +31,25 @@ test('offline adapter checks do not create fake live samples',async()=>{
     assert.equal(controller.getSnapshot().history,undefined);
   }finally{controller.dispose();}
 });
+
+test('pausing an in-flight probe keeps the last observation and creates no artificial sample', async () => {
+  let signal: AbortSignal | undefined;
+  const controller = new StatusController({
+    async readHealth(context) {
+      signal = context?.signal;
+      await new Promise<void>(resolve => signal?.addEventListener('abort', () => resolve(), { once: true }));
+      throw new AppError('canceled', 'Canceled.');
+    },
+  }, 1000, 'live');
+  try {
+    const check = controller.check();
+    assert.equal(controller.getSnapshot().checking, true);
+    controller.cancelCheck();
+    await check;
+    assert.equal(signal?.aborted, true);
+    assert.deepEqual(
+      [controller.getSnapshot().state, controller.getSnapshot().checking, controller.getSnapshot().checkedAt, controller.getSnapshot().history],
+      ['unknown', false, null, undefined],
+    );
+  } finally { controller.dispose(); }
+});

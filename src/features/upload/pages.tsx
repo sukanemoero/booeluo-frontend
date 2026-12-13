@@ -108,9 +108,9 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
         {!live&&<><label>{t.tagsOptional}<input value={tags} maxLength={500} onChange={(e) => setTags(e.target.value)} placeholder="landscape, illustration" /></label>
         <label>{t.sourceOptional}<input value={source} maxLength={1000} onChange={(e) => setSource(e.target.value)} placeholder="https://..." /></label></>}
         {live ? <>
-          <label>處理方案<select value={plan} onChange={(e) => { if (isUploadPlan(e.target.value)) { setSelectedPlan(e.target.value); setApproval(null); } }}>
+          <label htmlFor="upload-processing-plan">處理方案</label><select id="upload-processing-plan" value={plan} onChange={(e) => { if (isUploadPlan(e.target.value)) { setSelectedPlan(e.target.value); setApproval(null); } }}>
             {uploadPlanVersions.filter((v) => !usesAI(v) || analysisEnabled || v === plan).map((v) => <option key={v} value={v} disabled={!planSelectable(planCatalog, v, analysisEnabled)}>{planNames[v]}{planSelectable(planCatalog, v, analysisEnabled) ? '' : ' · 不可用'}</option>)}
-          </select></label>
+          </select>
           {!planCatalog && <p className="muted small">尚未取得方案目錄；只允許嘗試安全儲存方案。<Link href="/system">查看系統狀態</Link></p>}
           {!planAllowed && <p className="muted small" role="status">{planCatalog?.plans.find((p) => p.version === plan)?.reason || '未確認可用或已停用。'} <Link href="/system">查看系統狀態</Link></p>}
           {needsApproval && <>

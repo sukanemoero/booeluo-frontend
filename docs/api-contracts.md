@@ -148,6 +148,23 @@ failure record for the deferral. `attempt` is a physical claim count and
 reservations from actual backend evidence. Migration 0031 requires a coordinated
 backend upgrade; see [Backend integration](backend-integration.md).
 
+The Jobs workspace uses the existing state, Asset ID and cursor filters.
+It groups only the returned page by exact Asset and content revision. It
+preserves reported creation, update and completion times when present; missing
+time, filename or preview data remains unknown. Preview eligibility requires
+observed security and storage success and matching current media authorization.
+
+Review uses the existing admin item list and explicit decision routes. It
+compares the bounded Graph neighborhood and reads source media only for
+evidence with an authorized, exact Asset revision. A failed or ambiguous write
+is not retried automatically. Terminal readback must match the original item.
+
+Ping Monitor samples the existing health reads. JSON latency includes browser
+and gateway overhead and is distinct from readiness or worker health.
+Missing permissions and failed reads retain their own states, with no latency
+value on failure. The Resource view exposes reported staging and artifact
+storage capacity; host CPU, memory, GPU and I/O are unavailable.
+
 ## Search and multidimensional analysis
 
 Use registered spaces, compatible query profiles and permitted document scopes.

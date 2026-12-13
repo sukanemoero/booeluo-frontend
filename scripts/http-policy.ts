@@ -19,5 +19,5 @@ export function forbiddenPath(urlPath: string): boolean {
   return /(?:^|\/)(?:\.env(?:\.[^/]*)?|\.git|conf|deploy|scripts|docs|tests|\.yarn|\.artifacts|coverage|test-results)(?:\/|$)/i.test(urlPath) || /\.(?:pem|key|crt|yaml|yml)$/i.test(urlPath) || /\.local\.json$/i.test(urlPath) || /^\/(?:package\.json|yarn\.lock|tsconfig[^/]*|vite\.config[^/]*|README[^/]*|Dockerfile|compose\.yaml|Makefile|\.node-version)$/i.test(urlPath);
 }
 export function isAppPath(urlPath: string): boolean {
-  return /^\/(?:posts(?:\/[^/]+\/[^/]+)?|favorites|tags|pools(?:\/[^/]+)?|asset\/[^/]+|history|upload|search|jobs(?:\/[^/]+)?|system|settings)?\/?$/.test(urlPath);
+  return /^\/(?:posts(?:\/[^/]+\/[^/]+)?|favorites|tags|pools(?:\/[^/]+)?|asset\/[^/]+|history|upload|search|jobs(?:\/[^/]+)?|graph|atlas|review|system|settings)?\/?$/.test(urlPath);
 }

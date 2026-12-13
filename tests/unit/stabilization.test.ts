@@ -95,7 +95,7 @@ test('accepted job snapshot drives queue, not a simulated timer or another submi
 test('search catalog excludes non-text profiles; external approval gates explicit query',async()=>{
   const catalog={spaces:[{id:'s',metric:'cosine',dimension:3,members:[{profile_id:'q',role:'query',input_scopes:['text']},{profile_id:'d',role:'document',input_scopes:['full']}]}]};
   assert.deepEqual(mapTextSpaces(catalog)[0]?.profiles,['q']); let posts=0;
-  const api=createLiveTextSearch({get:async()=>catalog,post:async()=>{posts++;return {candidate_set:{id:uuid,candidates:[],ranking:[],hidden_candidates:0}};}});
+  const api=createLiveTextSearch({get:async path=>path==='/v1/system/ai'?{enabled:true,search:{}}:catalog,post:async()=>{posts++;return {candidate_set:{id:uuid,candidates:[],ranking:[],hidden_candidates:0}};}});
   await assert.rejects(api.search('s','q','text',10,false)); assert.equal(posts,0); assert.equal((await api.search('s','q','text',10,true)).id,uuid); assert.equal(posts,1); assert.equal(mapTextSet({id:uuid,candidates:[]}).items.length,0);
 });
 test('analysis evidence is revision-bound, raw scores stay raw',()=>{

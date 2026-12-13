@@ -29,6 +29,7 @@ try {
     const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
     if (url.pathname === '/runtime-config.json') return json({ ...config, dataSource: { mode: 'live' } });
     if (url.pathname === '/v1/search/spaces') return json(catalog);
+    if (url.pathname === '/v1/system/ai') return json({ enabled: true, search: { text_query: true, space_id: space, query_profile_id: profile, rerank_profile_id: 'ranker' } });
     if (url.pathname === `/v1/search/sets/${id}` && req.method() === 'GET') return json(set);
     if (req.method() === 'POST' && url.pathname.startsWith('/v1/search/')) {
       requests.push({ path: url.pathname, body: req.postDataJSON() });

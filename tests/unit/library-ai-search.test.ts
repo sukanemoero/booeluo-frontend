@@ -71,7 +71,7 @@ test('candidate ranking preserves components and only backend-visible ranking',(
   const s=mapTextSet({id:other,candidates:[c,{...c,candidate_id:second,ordinal:2}],ranking:[second],hidden_candidates:1});assert.equal(s.items.length,1);assert.equal(s.items[0]?.candidateId,second);assert.equal(s.items[0]?.components.length,2);assert.equal(s.items[0]?.distance,null);assert.equal(s.items[0]?.assessment?.signals[0]?.score,null);assert.equal(s.hidden,1);
 });
 test('rerank sends explicit separate consent and no images',async()=>{
-  let calls=0;const api=createLiveTextSearch({async get(){return wireCatalog;},async post(path,body){calls++;assert.equal(path,`/v1/search/sets/${id}/rerank`);assert.deepEqual(body,{strategy:'text_query',profile_id:'ranker',query:'cat',with_images:false,required:false});return {candidate_set:emptySet};}});
+  let calls=0;const api=createLiveTextSearch({async get(path){return path==='/v1/system/ai'?{enabled:true,search:{}}:wireCatalog;},async post(path,body){calls++;assert.equal(path,`/v1/search/sets/${id}/rerank`);assert.deepEqual(body,{strategy:'text_query',profile_id:'ranker',query:'cat',with_images:false,required:false});return {candidate_set:emptySet};}});
   await assert.rejects(api.rerank(id,'ranker','cat',false));assert.equal(calls,0);await api.rerank(id,'ranker','cat',true);assert.equal(calls,1);
 });
 test('understanding preserves subject and facet evidence, not inferred identity',()=>{

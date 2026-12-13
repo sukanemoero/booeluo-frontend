@@ -38,7 +38,12 @@ corepack yarn test:browser:install
 corepack yarn preview
 # A second terminal:
 corepack yarn test:e2e
+corepack yarn test:e2e:content-rating
 corepack yarn node tests/e2e/inspector.mjs
+corepack yarn node tests/e2e/operations.mjs
+corepack yarn node tests/e2e/search.mjs
+corepack yarn node tests/e2e/upload-confirmation.mjs
+corepack yarn node tests/e2e/frontend-ux.mjs
 ```
 
 Playwright launches Chromium against the loopback preview server. The script covers pages/deep links, offline rendering, unknown counts, 100 mixed local selections, no file reading/preview, cross-route queue retention and reload loss, manual status checks, protected routes, config/health headers, mobile navigation, theme persistence, disabled routes, invalid mode, browser exceptions and outbound requests.
@@ -51,6 +56,15 @@ backend crop request or provider traffic. Run it on the pinned browser and
 repeat current-revision checks against an isolated live backend with approved
 non-private images. The fixture does not prove immutable media identity during
 a concurrent backend replacement.
+
+The frontend UX fixtures intercept every API call. They verify the Upload
+confirmation and responsive controls, exact Jobs grouping and pagination,
+Ping Monitor sampling, Review read-only and ambiguous-result readback, and
+Managed AI tab-scoped reads, read-only controls, exact budget amounts and nested
+definition-list geometry at 320, 390, 768 and 1440 pixels. The Managed AI budget
+is also checked in dark/compact mode. Local screenshots under
+`.artifacts/frontend-ux/` are generated from synthetic data and are ignored by
+Git. `region-crop-fixture.mjs` is imported by the inspector suite.
 
 Optional environment variables:
 - `BOOELUO_E2E_BASE_URL`: explicit local HTTP origin, e.g. `http://127.0.0.1:3001`.

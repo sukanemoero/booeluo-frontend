@@ -14,3 +14,9 @@ test('API/media/missing asset URLs cannot receive SPA fallback', () => {
     assert.equal(isAppPath(p), false); assert.equal(isAppPath('/posts/x/123'), true);
 });
 test('production policy excludes external resources and unsafe HTML', () => { assert.ok(staticHeaders['Content-Security-Policy'].includes("connect-src 'self'")); assert.ok(!staticHeaders['Content-Security-Policy'].includes('unsafe-inline')); assert.equal(staticHeaders['X-Content-Type-Options'], 'nosniff'); });
+test('knowledge workspace routes use the SPA fallback without opening arbitrary subpaths', () => {
+  for (const route of ['/graph', '/atlas', '/review']) {
+    assert.equal(isAppPath(route), true);
+    assert.equal(isAppPath(route + '/unknown'), false);
+  }
+});

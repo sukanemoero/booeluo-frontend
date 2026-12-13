@@ -56,9 +56,12 @@ turn a confirmed API connection into an invented global outage.
 ## State and lifecycle
 
 One app-scoped `StatusController` owns health snapshots, bounded reads and
-last-request-wins. Live refresh is periodic and triggered on focus/reconnection;
-the shell, System and Upload share it. Browser online state only triggers a
-probe. Offline mode does not probe the backend.
+last-request-wins. Live refresh is periodic, with a check on focus, visibility restoration and
+reconnection. The shell, System and Upload share it. The app pauses automatic
+checks while its tab is hidden or the browser reports no connectivity, and
+cancels any in-flight check without adding an artificial sample. Browser
+connectivity never establishes backend health. Offline Mode does not probe the
+backend.
 
 `LiveUploadQueue` owns transient file references and bounded transfer concurrency.
 After durable acceptance, it follows actual job snapshots with bounded concurrent
@@ -107,6 +110,29 @@ operational properties and provider usage summaries. It does not change API
 calls, score semantics, search approval, job actions or gateway privileges.
 The remaining search, library/analysis and operations workflow redesigns are
 separate work; the parity candidate adds explicit Graph/Atlas and review workflows, but source changes alone do not establish deployed capability.
+
+## Processing and System workspaces
+
+Upload combines the local queue and optionally expanded receipt history.
+Matching receipts are shown only once; local controls never delete stored
+images. The queue and its batch confirmation remain separate from backend
+acceptance, security, storage and model outcomes.
+
+Jobs groups only the current backend page by exact Asset ID and content
+revision. It enriches groups with bounded, cancellable reads, preserves the
+backend cursor, and uses the authorized image viewer only when current
+identity, storage and security observations permit it. Review keeps candidate
+comparison separate from entity merge/split. An ambiguous decision blocks
+further decisions until an explicit read confirms the exact item's terminal
+state.
+
+System opens on Ping Monitor. The shared controller keeps up to 40 completed
+health observations in memory, including failed observations. Per-route
+latency measures the browser's JSON read through the local gateway; missing or
+failed reads have no latency value. The graph does not represent ICMP, model
+execution time or uptime. Workers, Queue / Messaging, AI, Storage, Resources
+and Diagnostics are separate from AI Configuration, Lifecycle and Writeback.
+Resource capacity is limited to reported staging and artifact storage data.
 
 ## Scope and limitations
 

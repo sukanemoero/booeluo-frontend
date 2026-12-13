@@ -1,6 +1,7 @@
 // Isolated intercepted Live Mode fixture; no real backend or private media.
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
 const origin = new URL(process.env.BOOELUO_E2E_BASE_URL ?? 'http://127.0.0.1:3000');
 if (!['127.0.0.1','localhost'].includes(origin.hostname) || origin.protocol !== 'http:') throw new Error('Isolated local preview required.');
 const browser = await chromium.launch({headless:true,...(process.env.BOOELUO_BROWSER_EXECUTABLE?{executablePath:process.env.BOOELUO_BROWSER_EXECUTABLE}:{})});
@@ -54,26 +55,30 @@ try {
   assert.equal(await page.locator('.upload-item').count(),1);
   await consent.check();
   await add('two.png');
+  assert.equal(await page.locator('.global-upload').count(), 0, 'queue shortcut must not cover its own workspace controls');
   assert.equal(await consent.isChecked(),false);
   await consent.check();
   await plan.selectOption(storage);
   assert.equal(await consent.count(),0);
   await plan.selectOption(ai);
   assert.equal(await consent.isChecked(),false);
-  for(const width of [390,320]){
+  for(const width of [768,390,320]){
     await page.setViewportSize({width,height:900});
     assert.ok(await group.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'submit group must not overflow');
     assert.ok(await consent.isVisible());
     assert.ok(await submit.isVisible());
   }
   await page.setViewportSize({width:1440,height:1000});
+  const output = '.artifacts/frontend-ux';
+  await mkdir(output, { recursive: true });
+  await page.screenshot({ path: output + '/upload-confirmation.png', fullPage: true });
   await consent.check();
   await Promise.all([page.waitForRequest(r=>r.method()==='POST'&&new URL(r.url()).pathname==='/v1/uploads'),submit.click()]);
   await group.getByText('已確認送出 2 個項目。',{exact:true}).waitFor();
   assert.ok(uploads.length>=1);
   assert.ok(uploads.every(u=>u.plan===ai&&u.external_transfer==='approve'));
   assert.equal(await consent.isChecked(),false);
-  const failed=page.locator('.upload-item:not(.upload-receipt-item)').filter({hasText:'上傳失敗'});
+  const failed=page.locator('.upload-item:not(.upload-receipt-item)').filter({hasText:'傳輸失敗'});
   await failed.nth(1).waitFor();
   const sentCount=uploads.length;
   await failed.first().getByRole('button',{name:/移除 .*\.png/}).click();

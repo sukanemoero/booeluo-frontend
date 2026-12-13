@@ -80,5 +80,12 @@ export class StatusController {
       if (this.controller === controller) this.controller = null;
     }
   }
+  cancelCheck(): void {
+    if (!this.controller || this.disposed) return;
+    ++this.generation;
+    this.controller.abort();
+    this.controller = null;
+    this.publish({ ...this.value, checking: false });
+  }
   dispose(): void { this.disposed = true; ++this.generation; this.controller?.abort(); this.listeners.clear(); }
 }

@@ -41,13 +41,31 @@ export function App({ scope }: { scope: AppScope }) {
   const [ratingDisplay, setRatingDisplay] = useState<ContentRatingDisplay>('show');
   const ratingDisplayProps = { ratingDisplay, onRatingDisplayChange: setRatingDisplay };
   useEffect(() => {
-    void scope.status.check();
-    if (config.dataSource.mode !== 'live') return;
-    const refresh = () => { if (!scope.status.getSnapshot().checking) void scope.status.check(); };
+    if (config.dataSource.mode !== 'live') {
+      void scope.status.check();
+      return () => scope.status.cancelCheck();
+    }
+    const refresh = () => {
+      if (document.hidden || !navigator.onLine) {
+        scope.status.cancelCheck();
+      } else if (!scope.status.getSnapshot().checking) {
+        void scope.status.check();
+      }
+    };
+    refresh();
     const timer = window.setInterval(refresh, 15000);
     window.addEventListener('online', refresh);
+    window.addEventListener('offline', refresh);
     window.addEventListener('focus', refresh);
-    return () => { window.clearInterval(timer); window.removeEventListener('online', refresh); window.removeEventListener('focus', refresh); };
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('online', refresh);
+      window.removeEventListener('offline', refresh);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+      scope.status.cancelCheck();
+    };
   }, [scope.status, config.dataSource.mode]);
   useEffect(() => { if (route.page === 'home') navigate(config.app.initialRoute, true); }, [route.page, config.app.initialRoute, navigate]);
   useEffect(() => {
@@ -85,5 +103,5 @@ export function App({ scope }: { scope: AppScope }) {
       case 'not-found': return <NotFound />;
     }
   }
-  return <RecoveryProvider api={scope.recovery}><InformationDensityProvider><Shell config={config} status={scope.status} location={location} uploadPanel={config.modules.upload.enabled ? <UploadPanel queue={scope.queue} /> : null}><ViewerRouteFrame location={location} renderPage={path=><ErrorBoundary key={parseRoute(path).page}><Suspense fallback={<Loading />}>{page(path)}</Suspense></ErrorBoundary>}/></Shell></InformationDensityProvider></RecoveryProvider>;
+  return <RecoveryProvider api={scope.recovery}><InformationDensityProvider><Shell config={config} status={scope.status} location={location} uploadPanel={config.modules.upload.enabled && route.page !== 'upload' ? <UploadPanel queue={scope.queue} /> : null}><ViewerRouteFrame renderPage={path=><ErrorBoundary key={parseRoute(path).page}><Suspense fallback={<Loading />}>{page(path)}</Suspense></ErrorBoundary>}/></Shell></InformationDensityProvider></RecoveryProvider>;
 }
