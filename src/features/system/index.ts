@@ -5,3 +5,5 @@ export * from './status.ts';
 export * from './live.ts';
 export * from './operations.ts';
 export * from './maintenance.ts';
+
+export * from './managed-ai.ts';

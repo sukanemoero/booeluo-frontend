@@ -1,0 +1,15 @@
+.managed-ai {min-width:0;display:grid;gap:12px}
+.managed-ai-fields{margin:12px 0;display:grid;gap:7px}
+.managed-ai-fields>div{display:grid;grid-template-columns:minmax(110px,1fr) minmax(0,3fr);gap:12px}
+.managed-ai-fields dt{color:var(--muted);overflow-wrap:anywhere}
+.managed-ai-fields dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.managed-ai-fields dd>.managed-ai-fields{margin:0}
+.managed-ai-form{display:grid;gap:12px;margin:12px 0;max-width:100%;min-width:0}
+.managed-ai-form label:not(.checkbox-label){display:grid;gap:5px;min-width:0}
+.managed-ai-form input,.managed-ai-form select,.managed-ai-form textarea{max-width:100%;min-width:0}
+.managed-ai-ref{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:10px;border:1px solid var(--border);border-radius:6px;padding:10px;min-width:0}
+.managed-ai-form fieldset{min-width:0;max-width:100%}
+.managed-ai-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:10px}
+.managed-ai-form input[type=checkbox]{width:auto}
+.managed-ai .managed-ai-form textarea{width:100%;font-family:monospace}
+@media(max-width:600px){.managed-ai-fields>div,.managed-ai-ref{grid-template-columns:minmax(0,1fr);gap:3px}.managed-ai-fields dd{padding-inline-start:8px}}
