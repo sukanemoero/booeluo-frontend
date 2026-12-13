@@ -20,8 +20,8 @@ access control on a network deployment.
 |---|---|
 | Public | Backend liveness/readiness; frontend-only health and runtime config are separate |
 | Client | Allowlisted library, media, uploads, jobs, search, analysis and asset transfer approval |
-| Admin read | Allowlisted health, worker, messaging, provider, storage and writeback diagnostics |
-| Admin write | Writeback settings, proposal decisions, incident resolution, knowledge review/merge/split, Atlas creation, similarity rebuild, storage reconciliation, bounded lifecycle scan and writeback plan/run/reconcile; disabled by default |
+| Admin read | Allowlisted health, worker, messaging, provider, storage, writeback and managed AI diagnostics/registry metadata |
+| Admin write | Writeback settings, proposal decisions, incident resolution, knowledge review/merge/split, Atlas creation, similarity rebuild, storage reconciliation, bounded lifecycle scan and writeback plan/run/reconcile and explicit managed AI resource/credential/configuration/test mutations; disabled by default |
 | Guarded soft delete | Client identity, explicit admin-write opt-in and current Post delete capability; only Booru soft delete and bound Asset deletion-intent |
 
 Admin mutations require `BOOELUO_WEB_ADMIN_WRITES=1`, an admin token and a direct
@@ -95,3 +95,20 @@ images, credentials or exploitable configuration details in issues or reports.
 The guarded soft-delete flow requires a current Post read, the backend's own delete capability, a fixed target and an explicit UTF-8 reason of at most 200 bytes. An Asset-linked Post requires recording its deletion intent before the Booru mutation. The gateway retains the same client identity used for reads: the admin-write flag never elevates that identity. No hard-delete or operator lifecycle-confirmation endpoint is exposed. A missing/ambiguous response locks the target in memory; readback only, no replay. This local lock is not persistent or a replacement for backend lifecycle reconciliation.
 
 Upload drafts do not dispatch until explicitly confirmed as a batch. Abort is not evidence of non-acceptance: cancellation of an uncertain transfer looks up the original receipt key and never automatically retransmits. A backend cancellation request is not a terminal cancellation or deletion of stored data. No production data or external provider tests are authorized by this feature.
+
+
+## Dynamic AI management candidate
+
+The explicit management route table includes admin GET and bounded,
+opt-in POST/PATCH/PUT/DELETE for the reviewed resource, credential,
+configuration and test contracts. It is not a generic /v1/ai/* proxy.
+All calls retain the existing loopback, origin and server-side-token checks.
+The management response projection runs in the gateway, not only in UI;
+unknown fields and raw upstream error messages are discarded before the
+browser. The write-only password input clears on submit, uses no persisted
+state, and only the credential PUT carries api_key. The backend owns
+encryption, revocation, exact destination policy, dispatch and budget gates.
+No provider request runs on page load, refresh, or tab change. Test
+cancellation does not establish recall of an already dispatched request or
+charge. The implementation has not passed build/privacy or live acceptance;
+do not expose it remotely or use it with production data.

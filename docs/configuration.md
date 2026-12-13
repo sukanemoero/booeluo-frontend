@@ -25,8 +25,7 @@ Existing shell API variables override the matching YAML fields: `BOOELUO_API_URL
 
 With a configured admin token and a trusted, direct loopback Live Mode launch,
 set `BOOELUO_WEB_ADMIN_WRITES=1` in the launch command environment to enable
-only the allowlisted writeback settings, proposal decisions and incident
-resolution routes. Unset it or set `0` to restore read-only administration.
+only the explicitly allowlisted operational and managed AI mutations. Unset it or set `0` to restore read-only administration.
 Other values fail validation. This setting is shell-only, not a root `.env`
 key, YAML field or browser configuration field. Restart the gateway after
 changing it. The diagnostic response exposes only an opt-in boolean and the
@@ -82,3 +81,17 @@ Use the provided Compose wrapper (`corepack yarn up`); it validates Offline Mode
 Never place credential values, private provider endpoints or token-file paths in browser configuration, logs, browser storage, screenshots, or build artifacts.
 
 The parity candidate reuses this same opt-in for explicit knowledge mutations, storage reconciliation, lifecycle scan and writeback execution. It does not introduce new environment flags or default-on writes.
+
+
+## Managed AI management
+
+No new frontend configuration key or provider credential environment variable
+is needed. Use the existing Live Mode private backend block and optional
+adminTokenFile. The existing shell-only `BOOELUO_WEB_ADMIN_WRITES=1` also
+permits the enumerated managed AI mutations (including credential PUT,
+configuration and test POSTs) when the backend supports them. With no flag,
+admin reads remain available and mutation controls are disabled.
+Master key, destination allowlist, native budget policy and runtime enablement
+are backend deployment settings; they are never added to public frontend
+runtime configuration. Provider API keys are submitted only to the explicit
+write-only credential endpoint and are not stored in the browser.

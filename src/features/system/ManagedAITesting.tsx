@@ -34,7 +34,7 @@ export function TestForm({api,enabled,initialKind='connections',initialRef,onRec
  <BindingField label="Synthetic Fixture Binding" value={binding} onChange={b=>{setBinding(b);setExternal(false);setBillable(false);}} options={aiBindings}/>
  <p>Fixture：{binding}-standard-v1。後端檢查資源及 Fixture 相容性。不會使用正式圖庫素材。</p>
  {kind==='models'&&<RevisionPicker api={api} kind="profiles" label="Test Profile" value={profile} onChange={p=>{setProfile(p);setExternal(false);setBillable(false);}}/>}
- <p>送出前沒有獨立報價 API；估計與實際成本以後端 Test Record / Budget Gate 為準。未回報不代表免費。</p>
+ <p>送出前沒有獨立報價 API。此後端版本的付費 Synthetic Fixture Test 只允許一次推論，正數預估成本須不超過 USD 0.10 且符合原生預算；實際費用可能不同。未回報不代表免費。</p>
  <label className="checkbox-label"><input type="checkbox" checked={billable} onChange={e=>setBillable(e.target.checked)}/>額外允許付費推論（後端仍需核准預算）</label>
  </>}
  {mode!=='validate'&&<label className="checkbox-label"><input type="checkbox" checked={external} onChange={e=>setExternal(e.target.checked)}/>明確同意這一次外部請求</label>}

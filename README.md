@@ -80,7 +80,7 @@ corepack yarn dev
 Use the configured frontend port. Configuration validation is not a connectivity
 or model-inference test. The optional admin token enables allowlisted monitoring
 reads. For the development candidate, a separate shell-only opt-in enables
-limited writeback mutations; see [Configuration](docs/configuration.md#explicit-local-admin-writes-optional).
+allowlisted operational and managed AI mutations; see [Configuration](docs/configuration.md#explicit-local-admin-writes-optional).
 This is a trusted, single-operator, loopback-only workspace, not a remotely
 accessible administration console. Restart after configuration or credential
 changes. A built local preview uses `corepack yarn build` and
@@ -139,3 +139,16 @@ retain their original wording for traceability.
   review; not assumed merged, deployed or release-approved.
 
 The package is private and marked `UNLICENSED` in `package.json`.
+
+
+## Managed AI configuration candidate
+
+The System > AI Configuration workspace supports versioned Connection, Model,
+Profile and fixed-primary Strategy definitions, write-only credential
+management, candidate bindings/defaults, validation, resolver preview,
+publication/rollback, explicit fixture tests, runtime observations and native
+budget usage. Use the matching backend feature branch; legacy deployments
+continue to support the existing library, upload and operations views.
+This branch is an unverified implementation candidate, not a release.
+See [Managed-mode local integration](docs/backend-integration.md#managed-mode-local-integration-candidate)
+for setup and limitations.

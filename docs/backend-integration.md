@@ -77,7 +77,7 @@ Only the first checks frontend liveness. 401/403 means an auth or gateway-policy
 
 Live reads exist for Library, System, Jobs and receipt recovery. Upload uses bounded raw transfers to the backend security gateway and backend job snapshots for progress. Search supports registered single/multi-space text, adaptive/local structured, stored-image and hybrid queries and explicit text rerank. Candidate results retain asset revision, component metrics and evidence. Analysis reads revision-bound evidence, snapshots, regions and comparisons, and exposes explicit refresh plus asset-scoped transfer approval management. Neither area triggers model inference automatically on navigation. Metadata edits are capability-gated. The read-only example above leaves them disabled. To test writes, use an isolated installation with the reviewed guarded edit mode and compatible upstream guard; do not enable unguarded edits or weaken production policy merely to pass frontend acceptance.
 
-The gateway forwards fixed routes with server-side client/admin credentials. No arbitrary forwarding, direct database/Booru/provider operations, direct scanner access, interactive login, account management, production exposure or unverified preview. Provider endpoint URLs are intentionally absent from the current non-secret AI API. Details report unknown when an actual field is not provided. This frontend does not add backend endpoint discovery, external provider test calls or container-control APIs.
+The gateway forwards fixed routes with server-side client/admin credentials. No arbitrary forwarding, direct database/Booru/provider operations, direct scanner access, interactive login, account management, production exposure or unverified preview. Ordinary AI status omits private provider configuration; the managed admin workspace exposes reviewed Connection definitions, never credentials. Details report unknown when an actual field is not provided. Explicit managed test/discovery requests use backend synthetic-fixture and policy gates; there is no direct provider transport or container-control API.
 
 System includes provider usage, budget, workers, storage/integrity and
 writeback. Admin reads need the optional administrator credential. Writeback
@@ -103,3 +103,58 @@ semantic fixtures unless testing writeback itself on an isolated collection.
 Never execute admin mutation examples on a real collection just to obtain a
 passing test. Keep live integration and upload-security acceptance distinct
 from offline UI regression testing.
+
+
+## Managed-mode local integration candidate
+
+Use a disposable backend stack on its `feat/dynamic-ai-provider-management`
+branch, not the backend's embedded web directory. Retain your existing
+Podman/Docker settings, volume paths and secret-file configuration.
+
+Backend setup follows the backend's
+[managed-mode implementation record](https://github.com/sukanemoero/booeluo/blob/feat/dynamic-ai-provider-management/docs/dynamic-ai-provider-management.md).
+On the disposable stack, use `BOOELUO_AI_ENABLED=true`,
+`BOOELUO_AI_MODE=managed`, and
+`BOOELUO_API_UPLOADS_DEFAULT_PLAN=p1-storage-v2` in deploy/.env. Configure
+`providers.managed.destinations` and native budget_accounts in the selected
+backend YAML. Authenticated providers need the protected master key
+(`make ai-managed-key-init` and the documented
+`BOOELUO_AI_MASTER_KEY_FILE`). Do not regenerate an existing key. The backend
+documents `make ai-check && make ai-up` for an existing disposable complete
+stack; apply only after reviewing the selected config, migrations and backup.
+Do not switch a production collection or unfinished legacy jobs blindly.
+
+In the independent frontend checkout:
+
+```bash
+git fetch origin
+git switch feat/dynamic-ai-provider-management
+git pull --ff-only origin feat/dynamic-ai-provider-management
+corepack yarn install --immutable
+```
+
+Select the existing local Live Mode YAML (or copy the example to a local file
+if none exists). It must contain the actual loopback Processing API URL and
+absolute client/admin token-file paths outside the frontend checkout.
+For example, with your existing `conf/frontend.local.yaml`:
+
+```bash
+BOOELUO_WEB_CONFIG_FILE=./conf/frontend.local.yaml corepack yarn dev
+# Stop the read-only server before enabling explicit local admin writes:
+BOOELUO_WEB_CONFIG_FILE=./conf/frontend.local.yaml BOOELUO_WEB_ADMIN_WRITES=1 corepack yarn dev
+```
+
+Open the loopback URL printed by Vite (default 127.0.0.1:5173).
+System > AI Configuration > Connections / Models / Profiles / Strategies.
+Create a Connection permitted by the backend allowlist, set its exact-revision
+credential if needed, create and validate exact resource revisions, build the
+candidate under Defaults & Bindings, validate and explicitly activate in
+Configurations. Check Runtime and Usage & Budget, then use Testing Center
+only with its approved synthetic fixtures. Do not enable billable requests
+unless explicitly intended. Verify storage-only upload before an AI plan.
+
+The static frontend Nginx container remains Offline Mode only; the local
+Live Mode gateway is necessary for admin credentials. Neither frontend
+typecheck/build nor backend deployment/paid inference was executed by the
+implementation agent. A missing backend route or failed policy/read remains
+an unavailable feature; do not force a mutation to discover support.

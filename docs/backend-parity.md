@@ -25,3 +25,17 @@ System Storage now exposes lifecycle overview, asset lifecycle observations/even
 ## Evidence corrections and favorite-member reads
 
 The asset management panel adds human tag assert/reject and caption evidence, and explicit snapshot rebuild with writeback=false. It checks current stored revision/generation/snapshot before mutation. A stored correction with incomplete rebuild remains distinct from a rebuilt snapshot. Human entity-candidate input is not yet exposed. Post detail adds bounded read-only Booru favorited-by names, not personal favorites. Updated legacy route tests to the reviewed contracts and restored public image-recovery feature boundaries. Tests added but not executed.
+
+
+## Managed AI candidate
+
+The standalone frontend adds resource CRUD, credential status/set/revoke,
+exact revisions/dependencies, configuration editing and publication,
+resolver preview, durable synthetic test submission/history/cancel,
+runtime/readiness/client aggregates and native budget-account pagination.
+Upload batches use backend plan pinning; search and job views retain physical
+execution provenance. The matching backend feature branch is required.
+The complete integration has not been built or live-verified. Per-client
+pool rows, pre-dispatch exact cost estimates, legacy registry import and
+job configuration revision exposure are backend limitations, not simulated
+frontend behavior.

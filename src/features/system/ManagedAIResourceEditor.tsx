@@ -1,9 +1,9 @@
-import { useCallback,useState } from 'react';
+import { useCallback,useEffect,useState } from 'react';
 import type { FormEvent } from 'react';
 import { aiBindings,aiItems,aiObject,vectorBindings,validAIID,type AIBinding,type AIDefinition,type AIKind,type AIObject,type AIRef,type AIPrices } from '../../core/managed-ai.ts';
 import { useRequest } from '../../shared/use-request.ts';
 import { AppError } from '../../core/errors.ts';
-import { AIActionResult,AIWriteReason,BindingField,RefFields,readRef,textValue,numValue,useAIAction } from './managed-ai-ui.tsx';
+import { AIActionResult,AIFields,AIWriteReason,BindingField,RefFields,readRef,textValue,numValue,useAIAction } from './managed-ai-ui.tsx';
 import type { ManagedAIAPI } from './managed-ai.ts';
 
 const singular={connections:'connection',models:'model',profiles:'profile',strategies:'strategy'} as const;
@@ -23,17 +23,24 @@ const get=(f:FormData,key:string)=>String(f.get(key)??'').trim();
 const required=(v:string)=>{if(!v)throw new AppError('validation','請填寫必要欄位。');return v;};
 const validRef=(r:AIRef)=>{if(!readRef(r))throw new AppError('validation','請指定有效 ID 與精確 Revision。');return r;};
 export function ResourceEditor({api,kind,draft,seed,enabled,onSaved,onClose}:{api:ManagedAIAPI;kind:AIKind;draft?:AIObject;seed?:AIObject;enabled:boolean;onSaved:()=>void;onClose:()=>void}){
- const def=aiObject(aiObject(draft?.definition)?.[singular[kind]])??seed??{};
+ const def:AIObject=aiObject(aiObject(draft?.definition)?.[singular[kind]])??seed??{};
  const [binding,setBinding]=useState<AIBinding>(aiBindings.includes(def.binding as AIBinding)?def.binding as AIBinding:'vision');
  const [bindings,setBindings]=useState<AIBinding[]>(Array.isArray(def.bindings)?def.bindings.filter((b):b is AIBinding=>aiBindings.includes(b as AIBinding)):['vision']);
  const [parent,setParent]=useState<AIRef>(readRef(def.connection??def.model??def.primary_profile)??emptyRef);
  const [target,setTarget]=useState(textValue(def.target,'openai'));
  const [pricing,setPricing]=useState(!!aiObject(def.prices));
  const action=useAIAction();
+ const [latest,setLatest]=useState<AIObject|null>(null);
+ useEffect(()=>{
+  if(!action.stale||!draft||typeof draft.id!=='string')return;
+  const ctrl=new AbortController();
+  void api.inspect(kind,draft.id,'head',undefined,undefined,{signal:ctrl.signal}).then(value=>{if(!ctrl.signal.aborted)setLatest(value);},()=>{});
+  return ()=>ctrl.abort();
+ },[action.stale,api,kind,draft]);
  const isVector=vectorBindings.includes(binding);
  const locked=!enabled||action.busy||action.stale;
  const editing=!!draft;
- const prices=aiObject(def.prices)??{};
+ const prices:AIObject=aiObject(def.prices)??{};
  async function submit(e:FormEvent<HTMLFormElement>){
   e.preventDefault();if(locked)return;
   const form=new FormData(e.currentTarget);
@@ -83,6 +90,6 @@ export function ResourceEditor({api,kind,draft,seed,enabled,onSaved,onClose}:{ap
  {pricing&&<div className="managed-ai-grid"><label>Snapshot ID<input required name="snapshot" maxLength={128} defaultValue={textValue(prices.snapshot)}/></label>{['prompt_per_m','completion_per_m','image_per_m','request_usd'].map(k=><label key={k}>{k} USD<input name={k} pattern="[0-9]{1,5}([.][0-9]{1,9})?" defaultValue={textValue(prices[k])}/></label>)}</div>}
  </>:<><BindingField value={binding} onChange={setBinding}/><RevisionPicker api={api} kind="profiles" label="Primary Profile" value={parent} onChange={setParent}/><p>Fixed Primary Strategy。Fallback / Failover 尚未提供。</p></>}
  <div className="button-row"><button className="button" type="submit">儲存 {editing?'新版本':'草稿'}</button></div>
- </fieldset><button className="button" type="button" disabled={action.busy} onClick={onClose}>關閉編輯</button><AIActionResult action={action}/>
+ </fieldset><button className="button" type="button" disabled={action.busy} onClick={onClose}>關閉編輯</button><AIActionResult action={action}/>{latest&&<><h4>重新讀取的目前 Revision</h4><AIFields data={latest}/><p>請比對原草稿，關閉編輯後重新讀取並建立新變更；不會覆寫。</p></>}
  </form>;
 }

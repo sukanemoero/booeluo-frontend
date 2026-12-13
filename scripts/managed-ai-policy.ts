@@ -2,7 +2,6 @@ import { aiKinds, validAIID, type AIKind, type AIResponse } from '../src/core/ma
 export type ManagedAIRoute={response:AIResponse;query:readonly string[];required:readonly string[];body:'none'|'json';limit:number;idempotency:boolean;maxBytes:number};
 const spec=(response:AIResponse,query:readonly string[]=[],required:readonly string[]=[],body:'none'|'json'='none',limit=100,idempotency=false,maxBytes=32768):ManagedAIRoute=>({response,query,required,body,limit,idempotency,maxBytes});
 const positive=(v:string)=>/^[1-9][0-9]{0,15}$/.test(v)&&Number.isSafeInteger(Number(v));
-const nonnegative=(v:string)=>v==='0'||positive(v);
 /** Only exact implemented method/path pairs. No wildcard proxy. */
 export function managedAIRoute(method:string,path:string):ManagedAIRoute|null{
  const parts=path.split('/');
@@ -54,7 +53,6 @@ export function validManagedAIQuery(route:ManagedAIRoute,query:string):boolean{
  if([...p.keys()].some(k=>!route.query.includes(k)||p.getAll(k).length!==1)||route.required.some(k=>!p.has(k)))return false;
  for(const [k,v] of p){
   if(k==='after'){if(!/^[a-z0-9][a-z0-9._-]{0,63}$/.test(v))return false;}
-  else if(k==='expected_generation'){if(!nonnegative(v))return false;}
   else if(!positive(v)||(k==='limit'&&Number(v)>route.limit))return false;
  }
  return true;

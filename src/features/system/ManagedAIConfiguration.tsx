@@ -47,7 +47,7 @@ function ConfigEditor({api,original,enabled,onSaved,onClose}:{api:ManagedAIAPI;o
  {!defaultOnly&&<><RevisionPicker api={api} kind="strategies" label="新增 Strategy" value={strategy} onChange={setStrategy}/><button className="button" type="button" disabled={!readRef(strategy)||config.strategies.some(s=>s.id===strategy.id)||config.strategies.length>=128} onClick={addStrategy}>加入候選 Strategy</button></>}
  <h4>Capability Defaults</h4><p>Profile 或 Strategy 必須精確指向候選配置。相容性、Priority 及 Auto First Eligible 的解析由後端執行。</p>
  {aiBindings.map(capability=>{
-  const b=config.bindings.find(x=>x.capability===capability)??{capability,auto_first_eligible:false};
+  const b:AIConfig['bindings'][number]=config.bindings.find(x=>x.capability===capability)??{capability,auto_first_eligible:false};
   return <details key={capability}><summary>{capability} · {b.default_profile?refKey(b.default_profile):b.default_strategy?refKey(b.default_strategy):b.auto_first_eligible?'Auto First Eligible':'未指定'}</summary><div className="managed-ai-form">
    <CandidateSelect label="Default Profile" refs={config.profiles.map(p=>p.profile)} value={b.default_profile} onChange={p=>changeBinding({capability,auto_first_eligible:b.auto_first_eligible,...(p?{default_profile:p}:{}),...(!p&&b.default_strategy?{default_strategy:b.default_strategy}:{})})}/>
    <CandidateSelect label="Default Strategy" refs={config.strategies} value={b.default_strategy} onChange={s=>changeBinding({capability,auto_first_eligible:b.auto_first_eligible,...(s?{default_strategy:s}:{}),...(!s&&b.default_profile?{default_profile:b.default_profile}:{})})}/>
@@ -88,7 +88,8 @@ export function BindingsPanel({api,enabled}:{api:ManagedAIAPI;enabled:boolean}){
 function Changes({draft,active}:{draft:AIObject;active:AIObject}){
  const a=aiObject(active.configuration);
  if(!a)return <p>Active Release 不明。</p>;
- return <><p>Draft r{String(draft.revision)} · Active r{String(a.revision)}；{draft.revision===a.revision?'目前 Revision 一致':'Revision 不同，請檢視候選與已發布內容。'}</p>
+ const differs=(['profiles','strategies','bindings'] as const).some(k=>JSON.stringify(draft[k])!==JSON.stringify(a[k]));
+ return <><p>Draft r{String(draft.revision)} · Active r{String(a.revision)}；{differs?'候選與已發布內容有差異':'候選與已發布內容未見差異（Release Revision 可不同）'}</p>
  {(['profiles','strategies','bindings'] as const).map(k=>JSON.stringify(draft[k])!==JSON.stringify(a[k])?<details key={k}><summary>{k} 差異</summary><h4>Active</h4><AIFields data={{[k]:a[k]??null}}/><h4>Draft</h4><AIFields data={{[k]:draft[k]??null}}/></details>:null)}</>;
 }
 export function ConfigurationsPanel({api,enabled}:{api:ManagedAIAPI;enabled:boolean}){

@@ -340,3 +340,54 @@ what has and has not been established.
 Admin reads: GET lifecycle status, asset lifecycle, JSON-only writeback export (explicit state, max 100). Admin writes: bodyless lifecycle scan and asset writeback plan, bounded JSON writeback run/reconcile (UI limit 1–50). The UI rechecks current writeback policy and sending permission. Scan reports preserve aborted/failed states. No direct Booru mutation, lifecycle confirmation or hard-delete endpoint is exposed.
 
 Admin evidence operations: POST asset observations (tag/caption, explicit revision) and bodyless POST snapshot rebuild with mandatory revision and writeback=false. Client GET post favorites is read-only and checked against the authorized Post instance. Personal favorites and hard delete remain unavailable.
+
+
+## Dynamic AI provider management
+
+Source baseline: backend `sukanemoero/booeluo`, branch
+`feat/dynamic-ai-provider-management`, commit
+`090e7147d4cd8ab445f4c2da981de72dfebd605476e055168750164e2bf71ed4`.
+Checked against `api/openapi.yaml`, `internal/core/airegistry`,
+`internal/modules/api/ai_*.go` and the managed admission/search handlers.
+This is a source-level contract; deployment and runtime acceptance are pending.
+
+All `/v1/ai/` routes below are admin routes through the same-origin gateway.
+POST/PATCH/PUT/DELETE require the existing local admin-write opt-in, including
+offline validation/resolve POSTs. GET requires the optional admin credential
+but does not require write opt-in. Unknown paths, methods, queries, duplicate
+parameters and unbounded bodies are rejected.
+
+| Method | Route | Request / evidence |
+|---|---|---|
+| GET/POST | `/v1/ai/{connections,models,profiles,strategies}` | after/limit; create {id,definition} |
+| GET/PATCH/DELETE | `/v1/ai/{kind}/{id}` | revision; replace definition with expected_revision; delete with expected_revision query and HTTP 204 |
+| GET | `/v1/ai/{kind}/{id}/revisions`, `/dependencies` | before/limit; dependency report and advisory deletable state |
+| GET/PUT/DELETE | `/v1/ai/connections/{id}/credential` | exact revision, write-only api_key and expected_generation, or revoke with revision/generation query |
+| POST | `/v1/ai/{kind}/{id}/test`, `/v1/ai/connections/{id}/discover` | exact expected_revision, mode, explicit external/paid consent, fixture and optional test_profile; Idempotency-Key |
+| GET | `/v1/ai/tests`, `/v1/ai/tests/{id}` | before/limit; durable status and settlement |
+| POST | `/v1/ai/tests/{id}/cancel` | no body; read actual resulting status |
+| GET/PATCH | `/v1/ai/bindings`, `/v1/ai/defaults` | canonical candidate snapshot; expected_revision; full candidate arrays or bindings-only |
+| POST | `/v1/ai/configurations/validate`, `/v1/ai/resolve` | draft_revision; revision/requirement/requested, no provider calls |
+| GET | `/v1/ai/configurations/history`, `/v1/ai/configurations/active` | history before/limit (max 20); active configuration and role observations |
+| POST | `/v1/ai/configurations/activate`, `/v1/ai/configurations/rollback` | source_revision and expected_active_revision; new release |
+| GET | `/v1/ai/readiness`, `/v1/ai/runtime`, `/v1/ai/runtime/clients`, `/v1/ai/usage` | local readiness, observed release, instance aggregates and native budget accounts (after/limit) |
+
+No credential readback, client-side resolver, private-collection inference
+fixture, second budget ledger, or direct provider transport is introduced.
+Gateway management JSON uses route-specific limits (8 KiB test/credential,
+32 KiB ordinary definitions, 128 KiB bindings/defaults) and bounded 2 MiB
+response field projections. Upstream messages and unknown fields are dropped.
+Malformed mutation responses are ambiguous, not automatic retry permission.
+
+A confirmed upload group sends one immutable UUID batch via the existing
+`batch` query parameter; per-file idempotency keys and receipt lookup are
+unchanged. The managed backend pins the exact plan document on first admission,
+not at browser confirmation. Search retains registered spaces and exact
+physical query profiles; the compatible server-reported default is preferred
+only when no explicit selection exists. The candidate set's own spaces and
+fingerprints are retained. Registered catalog entries are not readiness proof.
+The current job wire snapshot does not expose its stored configuration_revision;
+the UI only displays this field if an actual later response provides it.
+Resolver output does not return contract/space/scope, and history does not
+identify which candidate revisions were published; the UI does not fabricate
+those fields. Backend authorization and publication checks remain authoritative.

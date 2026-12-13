@@ -117,3 +117,16 @@ per-asset representation inventory, arbitrary selective Vision reprocessing,
 raw-image query upload and UI container control remain deferred. See
 [Decisions](decisions.md) for scope and [Verification](verification.md) for
 acceptance; do not infer readiness from this architecture description.
+
+
+## Managed AI feature boundary
+
+The System feature owns the managed AI control-plane port, resource editors,
+revision and dependency inspection, configuration and test flows. App
+composition injects the live adapter only in Live Mode. The core managed-ai
+contract contains typed definitions and credential-free field projection, no
+feature imports, transport or resolver. The local gateway owns explicit route
+admission and bounded projection before browser exposure. Credential inputs
+are uncontrolled, cleared on submission, and never part of the application
+configuration or persisted state. Upload batches and search/job provenance
+remain with their existing features; publication does not rewrite their state.

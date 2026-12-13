@@ -95,3 +95,17 @@ corepack yarn release:check
 The prerequisite gate checks for a generated lockfile, production output, a successful browser report and a successful privacy-build report. It does not validate that those artifacts correspond to the current Git commit. It checks local evidence prerequisites, not production security or a cryptographic proof that no file changed afterwards. Run checks on the final reviewed source and record its commit/hash. Do not reuse stale reports after code or dependency changes.
 
 Container acceptance remains separate: validate actual image tags/digests, non-root/read-only startup, file binds and recreation, Docker/Podman provider compatibility, health, deep links, CSP/private-path behavior and loopback publication. Host Nginx testing cannot substitute for that.
+
+
+## Managed AI acceptance (deferred by owner)
+
+The managed AI branch is an implementation candidate. When the owner resumes
+verification, use the pinned Yarn commands above and a disposable matching
+backend. Verify exact route/method/parameter bounds, admin read/write
+separation, 204 and PUT handling, credential response redaction, version
+conflicts and ambiguous readback, candidate/active/rollback distinction,
+test idempotency and consent, stale test and cancellation, empty registry
+storage-only behavior, immutable upload batches, registered versus executable
+search spaces, and historical job provenance. No production collection or
+unapproved paid test is part of this acceptance. These checks have not been
+executed in this round.
