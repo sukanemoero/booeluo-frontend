@@ -303,18 +303,34 @@ function UploadRowView({ item, live, receipt = false, selection, controls, actio
     : item.transfer === 'transfer_failed' && item.acceptance === 'not_accepted' ? '傳輸失敗' : label(item.transfer);
   const storageLabel = item.exactReused ? '圖片已存在' : label(item.ingestion);
   const jobLink = item.jobId ? <Link className="button small-button" href={'/jobs/' + encodeURIComponent(item.jobId)}>工作詳細</Link> : null;
-  const existingImage = item.exactReused && item.resolvedAssetId && item.resolvedRevision
-    ? <Link className="button small-button" href={`/asset/${item.resolvedAssetId}?revision=${item.resolvedRevision}`}>查看既有圖片</Link> : null;
-  const storedImage = item.post && item.ingestion === 'stored'
-    ? <Link className="button small-button" href={`/posts/${encodeURIComponent(item.post.instanceId)}/${encodeURIComponent(item.post.postId)}`}>查看圖片</Link> : null;
-  const primaryImage = existingImage ?? storedImage;
-  const secondaryImage = existingImage ? storedImage : null;
-  const secondaryLinks = primaryImage && (secondaryImage || jobLink) ? <>{secondaryImage}{jobLink}</> : null;
+  const existingImageHref = item.exactReused && item.resolvedAssetId && item.resolvedRevision
+    ? `/asset/${item.resolvedAssetId}?revision=${item.resolvedRevision}` : null;
+  const storedImageHref = item.post && item.ingestion === 'stored'
+    ? `/posts/${encodeURIComponent(item.post.instanceId)}/${encodeURIComponent(item.post.postId)}` : null;
+  const primaryImageHref = existingImageHref ?? storedImageHref;
+  const primaryImageLabel = existingImageHref ? '查看既有圖片' : '查看圖片';
+  // A thumbnail link uses the same authorized detail destination as the previous
+  // action. Never make an unverified, concealed or failed preview clickable.
+  const previewHref = visiblePreview ? primaryImageHref : null;
+  const fallbackImageAction = primaryImageHref && !previewHref
+    ? <Link className="button small-button" href={primaryImageHref}>{primaryImageLabel}</Link> : null;
+  const secondaryImage = existingImageHref && storedImageHref ? <Link className="button small-button" href={storedImageHref}>查看圖片</Link> : null;
+  const secondaryLinks = secondaryImage || (fallbackImageAction && jobLink)
+    ? <>{secondaryImage}{fallbackImageAction && jobLink}</> : null;
+  const previewTitle = concealed ? '依圖片分級偏好或生命週期遮蔽' : visiblePreview ? '後端授權縮圖' : item.ingestion === 'stored' ? '縮圖尚未取得' : '等待安全檢查及入庫';
+  const previewContent = visiblePreview
+    ? <img key={visiblePreview} className="queue-safe-preview" src={visiblePreview} alt="已儲存圖片" loading="lazy" decoding="async" onError={() => { if (visiblePreview === preview) setFailedPreview(visiblePreview); else setFailedFallback(visiblePreview); }} />
+    : <Icon name={item.ingestion === 'stored' ? 'check' : 'image'} />;
   const notice = uploadRowNotice(item);
   return <li className={'upload-item' + (receipt ? ' upload-receipt-item' : '') + (expanded ? ' is-expanded' : '')}>
     <div className="upload-row-main">
       {selection}
-      <div className="file-placeholder queue-preview" title={concealed?'依圖片分級偏好或生命週期遮蔽':visiblePreview ? '後端授權縮圖' : item.ingestion === 'stored' ? '縮圖尚未取得' : '等待安全檢查及入庫'}>{visiblePreview ? <img key={visiblePreview} className="queue-safe-preview" src={visiblePreview} alt="已儲存圖片" loading="lazy" decoding="async" onError={() => { if (visiblePreview === preview) setFailedPreview(visiblePreview); else setFailedFallback(visiblePreview); }} /> : <Icon name={item.ingestion === 'stored' ? 'check' : 'image'} />}</div>
+      <div className="upload-row-visual">
+        <button type="button" className="upload-details-toggle" aria-expanded={expanded} aria-controls={detailsId} aria-label={expanded ? '收合詳細' : '詳細資料'} title={expanded ? '收合詳細' : '展開詳細'} onClick={()=>setExpanded(value=>!value)}><Icon name="chevron"/></button>
+        {previewHref
+          ? <Link className="file-placeholder queue-preview upload-preview-link" href={previewHref} aria-label={primaryImageLabel} title={primaryImageLabel + '：' + item.name}>{previewContent}</Link>
+          : <div className="file-placeholder queue-preview" title={previewTitle}>{previewContent}</div>}
+      </div>
       <div className="upload-info">
         <strong className="upload-row-filename" title={item.name}>{item.name}</strong>
         <div className="upload-row-meta"><span>{item.size === null ? '檔案大小未提供' : formatBytes(item.size)}</span>
@@ -331,9 +347,8 @@ function UploadRowView({ item, live, receipt = false, selection, controls, actio
         <span>AI：{label(item.ai)}</span>
       </div>
       <div className="upload-row-actions" role="group" aria-label={item.name + ' 的操作'}>
-        {primaryImage ?? jobLink}
+        {fallbackImageAction ?? jobLink}
         {controls}
-        <button type="button" className="button small-button upload-details-toggle" aria-expanded={expanded} aria-controls={detailsId} onClick={()=>setExpanded(!expanded)}><Icon name="chevron"/>{expanded ? '收合詳細' : '詳細資料'}</button>
       </div>
     </div>
     <div className="upload-row-details" id={detailsId} hidden={!expanded}>

@@ -207,3 +207,16 @@ preview identity, default step visibility and rejection placeholders. These
 changes and the updated regression have not been built or executed against the
 new checkout in the authoring environment (GitHub DNS unavailable for local
 Git checkout); prior integration results do not certify this revision.
+
+### Upload row navigation refinement
+
+An icon-only, keyboard-accessible disclosure control now sits immediately to
+the left of the preview in both local and recovered rows (right chevron when
+collapsed, down when expanded). A visible authorized thumbnail uses the same
+existing Post/Asset detail destination as the previous image action. The
+redundant image button is removed when that thumbnail is available; otherwise
+the existing image action, if present, remains available. Placeholders are
+not clickable media. The same safety, rating, deletion and navigation guards
+remain in place. The existing intercepted upload regression additionally
+checks arrow placement, preview links, and navigation. Build and browser
+execution remain pending in this authoring environment.

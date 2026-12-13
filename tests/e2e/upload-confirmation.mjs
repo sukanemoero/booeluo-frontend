@@ -21,7 +21,12 @@ async function assertRowGeometry(rows, width, expectedLength) {
       && area.top >= outer.top - 1 && area.bottom <= outer.bottom + 1;
     const overlapping = (a, b) => a.right > b.left + 1 && b.right > a.left + 1 && a.bottom > b.top + 1 && b.bottom > a.top + 1;
     const controls = Array.from(main.querySelectorAll('.upload-row-actions .button'));
+    const visual = main.querySelector('.upload-row-visual').getBoundingClientRect();
+    const arrow = main.querySelector('.upload-details-toggle').getBoundingClientRect();
+    const preview = main.querySelector('.queue-preview').getBoundingClientRect();
     return {
+      arrowBesidePreview: inside(arrow, visual) && inside(preview, visual)
+        && arrow.right <= preview.left + 1 && arrow.bottom > preview.top && arrow.top < preview.bottom,
       name: title.textContent,
       height: Math.round(item.getBoundingClientRect().height),
       thumb: Math.round(main.querySelector('.queue-preview').getBoundingClientRect().width),
@@ -36,7 +41,7 @@ async function assertRowGeometry(rows, width, expectedLength) {
   assert.equal(boxes.length, expectedLength);
   for (const row of boxes) {
     const diagnostic = `${width}px: ${JSON.stringify(row)}`;
-    assert.ok(!row.clips && !row.overlaps && !row.outside, diagnostic);
+    assert.ok(!row.clips && !row.overlaps && !row.outside && row.arrowBesidePreview, diagnostic);
     assert.ok(row.thumb >= 56 && row.thumb <= 72, diagnostic);
     assert.ok(row.wrapped > 0 && row.wrapped <= 2, diagnostic);
     if (width >= 1024 && row.name.length < 100) assert.ok(row.height >= 80 && row.height <= 110, diagnostic);
@@ -150,7 +155,9 @@ try {
   await recoveredRows.filter({hasText:'rejected.png'}).getByRole('group', {name:'階段狀態'}).getByText('安全：已拒絕', {exact:true}).waitFor();
   await recoveredRows.filter({hasText:longFilename}).getByText('須完成儲存對帳才能移除', {exact:true}).waitFor();
   assert.equal(await recoveredRows.locator('img').count(),3);
+  assert.equal(await recoveredRows.locator('a.queue-preview').count(),3);
   assert.equal(await localRows.locator('img').count(),0);
+  assert.equal(await localRows.locator('a.queue-preview').count(),0);
   assert.ok(mediaReads.every(path => receipts.slice(0,3).some(r => path.includes(r.asset_id))));
 
   const output = '.artifacts/frontend-ux';
@@ -180,6 +187,11 @@ try {
   const coarse = processing.locator('.pipeline-main .process-track');
   const fine = processing.locator('.pipeline-steps .process-track');
   const preview = processing.locator('.queue-preview');
+  assert.equal(await trigger.textContent(),'');
+  assert.equal(await trigger.getAttribute('aria-expanded'),'false');
+  assert.equal(await preview.getAttribute('href'),'/posts/fixture/1');
+  assert.equal(await processing.locator('.upload-row-actions').getByRole('link',{name:'查看圖片',exact:true}).count(),0);
+  assert.equal(await processing.getByRole('link',{name:'工作詳細',exact:true}).count(),1);
   const readTracks = async () => ({
     coarse: await coarse.first().evaluate(el=>el.getBoundingClientRect().height),
     fine: await fine.first().evaluate(el=>el.getBoundingClientRect().height),
@@ -199,6 +211,8 @@ try {
   const imageSource = await processing.locator('img').getAttribute('src');
   await trigger.focus();
   await page.keyboard.press('Enter');
+  assert.equal(new URL(page.url()).pathname,'/upload','disclosure must not navigate');
+  assert.equal(await processing.locator('.upload-details-toggle').getAttribute('aria-expanded'),'true');
   const enlarged = await readTracks();
   assert.ok(enlarged.coarse > compact.coarse && enlarged.fine > compact.fine && enlarged.coarse > enlarged.fine);
   assert.ok(enlarged.thumb >= 160 && enlarged.thumb <= 240, JSON.stringify(enlarged));
@@ -228,6 +242,7 @@ try {
   const rejectedRow = recoveredRows.filter({hasText:'rejected.png'});
   await rejectedRow.getByRole('button',{name:'詳細資料',exact:true}).click();
   assert.equal(await rejectedRow.locator('img').count(),0,'expanded rejected upload must remain a placeholder');
+  assert.equal(await rejectedRow.locator('a.queue-preview').count(),0,'placeholder must not become a media link');
   await rejectedRow.getByRole('button',{name:'收合詳細'}).click();
   const longRow = recoveredRows.filter({hasText:longFilename});
   await longRow.getByRole('button',{name:'詳細資料',exact:true}).click();
@@ -273,6 +288,8 @@ try {
   assert.equal(await page.locator('.upload-item:not(.upload-receipt-item)').count(),0);
   assert.equal(uploads.length,sentCount,'local removal must not send another upload');
   assert.equal(await recoveredRows.count(),5,'local removal and clear must preserve receipts');
+  const storedPreview = recoveredRows.filter({hasText:'processing.png'}).locator('a.queue-preview');
+  await Promise.all([page.waitForURL(url=>url.pathname==='/posts/fixture/1'), storedPreview.click()]);
   assert.deepEqual(unexpectedWrites,[]);assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
   console.log('Upload confirmation and compact queue fixture passed.');
 } finally { await browser.close(); }

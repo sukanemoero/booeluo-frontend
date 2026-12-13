@@ -118,9 +118,13 @@
 .upload-row-main {
   display: grid;
   grid-template-areas: "select preview info status actions";
-  grid-template-columns: 20px 64px minmax(0, 1fr) clamp(210px, 16.5vw, 236px) clamp(176px, 14vw, 200px);
+  grid-template-columns: 20px 96px minmax(0, 1fr) clamp(210px, 16.5vw, 236px) clamp(144px, 12vw, 184px);
   align-items: center;
   gap: 8px 12px;
+}
+.upload-receipt-item .upload-row-main {
+  grid-template-areas: "preview info status actions";
+  grid-template-columns: 96px minmax(0, 1fr) clamp(210px, 16.5vw, 236px) clamp(144px, 12vw, 184px);
 }
 .upload-row-select {
   grid-area: select;
@@ -130,11 +134,20 @@
   height: 16px;
   accent-color: var(--good);
 }
-.upload-row-main .queue-preview {
+.upload-row-visual {
   grid-area: preview;
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.upload-row-main .queue-preview {
   width: 64px;
   height: 64px;
 }
+.upload-row-visual .upload-preview-link { cursor: pointer; }
+.upload-row-visual .upload-preview-link:hover { border-color: var(--focus); }
 .upload-row-main .upload-info {
   grid-area: info;
   gap: 3px;
@@ -228,7 +241,20 @@
   padding: 4px 7px;
   font-size: 13px;
 }
-.upload-details-toggle .icon { width: 13px; height: 13px; }
+.upload-details-toggle {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 36px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.upload-details-toggle:hover { background: var(--soft); color: var(--text); }
+.upload-details-toggle .icon { width: 16px; height: 16px; }
 .upload-details-toggle[aria-expanded="true"] .icon { transform: rotate(90deg); }
 .upload-row-main :is(button, a, input):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .upload-row-details {
@@ -242,12 +268,13 @@
 @media (max-width: 1000px) {
   .upload-row-main {
     grid-template-areas: "select preview info" "status status status" "actions actions actions";
-    grid-template-columns: 20px 60px minmax(0, 1fr);
+    grid-template-columns: 20px 90px minmax(0, 1fr);
   }
   .upload-receipt-item .upload-row-main {
     grid-template-areas: "preview info" "status status" "actions actions";
-    grid-template-columns: 60px minmax(0, 1fr);
+    grid-template-columns: 90px minmax(0, 1fr);
   }
+  .upload-row-visual { grid-template-columns: 24px minmax(0, 1fr); }
   .upload-row-main .queue-preview { width: 60px; height: 60px; }
   .upload-row-status { grid-template-columns: repeat(auto-fit, minmax(min(120px, 100%), 1fr)); }
   .upload-row-actions { justify-content: flex-start; }
@@ -255,6 +282,8 @@
 @media (max-width: 680px) {
   .upload-operation .upload-top-compact { grid-template-columns: minmax(0,1fr); }
   .upload-unified-queue .upload-item { padding-inline: 10px; }
+  .upload-row-main { column-gap: 8px; }
+  .upload-details-toggle { min-height: 40px; }
   .upload-row-actions .button, .upload-detail-links .button { min-height: 40px; }
 }
 
@@ -263,15 +292,19 @@
 .upload-unified-queue .upload-item.is-expanded { padding-block: 12px; }
 .upload-unified-queue .upload-item.is-expanded .upload-row-main {
   grid-template-areas: "select preview info" "select preview status" "select preview actions";
-  grid-template-columns: 20px min(30%, 208px) minmax(0, 1fr);
+  grid-template-columns: 20px min(35%, 240px) minmax(0, 1fr);
   align-items: start;
   gap: 10px 14px;
 }
 .upload-unified-queue .upload-receipt-item.is-expanded .upload-row-main {
   grid-template-areas: "preview info" "preview status" "preview actions";
-  grid-template-columns: min(30%, 208px) minmax(0, 1fr);
+  grid-template-columns: min(35%, 240px) minmax(0, 1fr);
 }
 .upload-item.is-expanded .upload-row-select { align-self: start; margin-top: 4px; }
+.upload-item.is-expanded .upload-row-visual {
+  align-self: start;
+  grid-template-columns: 26px minmax(0, 1fr);
+}
 .upload-unified-queue .upload-item.is-expanded .queue-preview {
   width: 100%;
   height: auto;
@@ -303,8 +336,13 @@
     grid-template-areas: "preview" "info" "status" "actions";
     grid-template-columns: minmax(0, 1fr);
   }
-  .upload-unified-queue .upload-item.is-expanded .queue-preview {
-    width: min(100%, 200px);
+  .upload-item.is-expanded .upload-row-visual {
+    grid-template-columns: 24px minmax(0, 1fr);
+    width: min(100%, 230px);
     justify-self: center;
+  }
+  .upload-unified-queue .upload-item.is-expanded .queue-preview {
+    width: 100%;
+    max-width: 200px;
   }
 }
