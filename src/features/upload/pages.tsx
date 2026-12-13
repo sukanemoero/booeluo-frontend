@@ -12,6 +12,7 @@ import { isUploadPlan, planSelectable, preferredUploadPlan, usesAI, uploadPlanVe
 import { useRequest } from '../../shared/use-request.ts';
 import { uploadTracks, processingTracks, safePreview, type Track } from './progress.ts';
 import { CollapsibleSection, CompactToolbar, PropertyList, SummaryStrip, TechnicalDetails, WrappingTabs } from '../../shared/ui/Information.tsx';
+import { useUploadRowMotion } from './row-motion.ts';
 import './submission.css';
 import type { ViewerRatingMode } from '../image-viewer/index.ts';
 import { deletionVisibility, type DeletionController } from '../library/index.ts';
@@ -287,7 +288,7 @@ function UploadRowDetails({ item, actionNotes, secondaryActions, receipt }: { it
 }
 
 function UploadRowView({ item, live, receipt = false, selection, controls, actionNotes = [], ratingDisplay, deletion }: { item: UploadDisplayItem; live: boolean; receipt?: boolean; selection?: ReactNode; controls?: ReactNode; actionNotes?: readonly RowNote[]; ratingDisplay:ViewerRatingMode; deletion:DeletionController|null }) {
-  const [expanded, setExpanded] = useState(false);
+  const { rowRef, expanded, moving, phase, detailsStyle, toggle } = useUploadRowMotion();
   const detailsId = useId();
   const [failedPreview, setFailedPreview] = useState<string | null>(null);
   const deleted=useDeletionRecords(deletion);
@@ -322,11 +323,11 @@ function UploadRowView({ item, live, receipt = false, selection, controls, actio
     ? <img key={visiblePreview} className="queue-safe-preview" src={visiblePreview} alt="已儲存圖片" loading="lazy" decoding="async" onError={() => { if (visiblePreview === preview) setFailedPreview(visiblePreview); else setFailedFallback(visiblePreview); }} />
     : <Icon name={item.ingestion === 'stored' ? 'check' : 'image'} />;
   const notice = uploadRowNotice(item);
-  return <li className={'upload-item' + (receipt ? ' upload-receipt-item' : '') + (expanded ? ' is-expanded' : '')}>
+  return <li ref={rowRef} data-motion-phase={phase} className={'upload-item' + (receipt ? ' upload-receipt-item' : '') + (expanded ? ' is-expanded' : '') + (moving ? ' is-transitioning' : '') + (phase === 'collapsing' ? ' is-collapsing' : '')}>
     <div className="upload-row-main">
       {selection}
       <div className="upload-row-visual">
-        <button type="button" className="upload-details-toggle" aria-expanded={expanded} aria-controls={detailsId} aria-label={expanded ? '收合詳細' : '詳細資料'} title={expanded ? '收合詳細' : '展開詳細'} onClick={()=>setExpanded(value=>!value)}><Icon name="chevron"/></button>
+        <button type="button" className="upload-details-toggle" aria-expanded={expanded} aria-controls={detailsId} aria-disabled={moving || undefined} aria-label={expanded ? '收合詳細' : '詳細資料'} title={expanded ? '收合詳細' : '展開詳細'} onClick={toggle}><Icon name="chevron"/></button>
         {previewHref
           ? <Link className="file-placeholder queue-preview upload-preview-link" href={previewHref} aria-label={primaryImageLabel} title={primaryImageLabel + '：' + item.name}>{previewContent}</Link>
           : <div className="file-placeholder queue-preview" title={previewTitle}>{previewContent}</div>}
@@ -351,8 +352,8 @@ function UploadRowView({ item, live, receipt = false, selection, controls, actio
         {controls}
       </div>
     </div>
-    <div className="upload-row-details" id={detailsId} hidden={!expanded}>
-      {expanded && <UploadRowDetails item={item} actionNotes={actionNotes} secondaryActions={secondaryLinks} receipt={receipt}/>}
+    <div className="upload-row-details" id={detailsId} hidden={phase === 'collapsed'} inert={phase === 'collapsing'} aria-hidden={phase === 'collapsing' || undefined} style={detailsStyle}>
+      {phase !== 'collapsed' && <UploadRowDetails item={item} actionNotes={actionNotes} secondaryActions={secondaryLinks} receipt={receipt}/>}
     </div>
   </li>;
 }

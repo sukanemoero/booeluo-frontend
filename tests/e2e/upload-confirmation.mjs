@@ -239,6 +239,8 @@ try {
   await processing.getByRole('button',{name:'收合詳細'}).click();
   assert.deepEqual(await readTracks(),compact,'collapse restores compact tracks and preview');
   assert.equal(await processing.locator('.upload-row-details').isVisible(),false);
+  assert.equal(await processing.getAttribute('data-motion-phase'),'collapsed','reduced motion settles without an animation lock');
+  assert.equal(await processing.locator('.upload-details-toggle').getAttribute('aria-disabled'),null);
   const rejectedRow = recoveredRows.filter({hasText:'rejected.png'});
   await rejectedRow.getByRole('button',{name:'詳細資料',exact:true}).click();
   assert.equal(await rejectedRow.locator('img').count(),0,'expanded rejected upload must remain a placeholder');
@@ -249,6 +251,61 @@ try {
   await longRow.getByRole('button',{name:'識別資料'}).click();
   await longRow.locator('.upload-row-details').getByText(longFilename,{exact:true}).waitFor();
   await longRow.getByRole('button',{name:'收合詳細'}).click();
+
+  // The main fixture above runs with reduced motion. Exercise real layout
+  // animation separately, including rapid input while a single row is locked.
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  const sampled = await processing.evaluate(async row => {
+    const arrow = row.querySelector('.upload-details-toggle');
+    const next = row.nextElementSibling;
+    const initial = row.getBoundingClientRect().height;
+    const nextTop = next.getBoundingClientRect().top - row.getBoundingClientRect().top;
+    arrow.click();
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    const heightAnimation = row.getAnimations().find(a=>a.effect?.getKeyframes().some(k=>k.height));
+    if (!heightAnimation) throw new Error('Missing measured row height animation');
+    const keyframes = heightAnimation.effect.getKeyframes();
+    const goal = parseFloat(keyframes.at(-1).height);
+    // Seek an actual intermediate frame, not a hardcoded CSS max-height.
+    heightAnimation.currentTime = 140;
+    const middle = row.getBoundingClientRect().height;
+    const followingDelta = next.getBoundingClientRect().top - row.getBoundingClientRect().top - nextTop;
+    const locked = arrow.getAttribute('aria-disabled') === 'true';
+    const otherUnlocked = next.querySelector('.upload-details-toggle').getAttribute('aria-disabled') !== 'true';
+    arrow.click(); // deliberately bypass Playwright's actionability wait
+    await new Promise(resolve=>requestAnimationFrame(resolve));
+    return { initial, middle, goal, followingDelta, locked, otherUnlocked, stillExpanded: arrow.getAttribute('aria-expanded') === 'true' };
+  });
+  assert.ok(sampled.middle > sampled.initial && sampled.middle < sampled.goal, JSON.stringify(sampled));
+  assert.ok(Math.abs(sampled.followingDelta - (sampled.middle - sampled.initial)) <= 2, JSON.stringify(sampled));
+  assert.ok(sampled.locked && sampled.otherUnlocked && sampled.stillExpanded, JSON.stringify(sampled));
+  await page.waitForFunction(()=>document.querySelector('.upload-item[data-motion-phase="expanded"]')!==null);
+  const closing = await processing.evaluate(async row => {
+    const arrow = row.querySelector('.upload-details-toggle');
+    arrow.click();
+    await new Promise(resolve=>requestAnimationFrame(resolve));
+    const details = row.querySelector('.upload-row-details');
+    const locked = arrow.getAttribute('aria-disabled') === 'true';
+    const inert = details.inert && details.getAttribute('aria-hidden') === 'true';
+    const phase = row.getAttribute('data-motion-phase');
+    const animation = row.getAnimations().find(a=>a.effect?.getKeyframes().some(k=>k.height));
+    if (!animation) throw new Error('Missing measured collapse animation');
+    const frames = animation.effect.getKeyframes();
+    const start = parseFloat(frames[0].height);
+    const goal = parseFloat(frames.at(-1).height);
+    animation.currentTime = 120;
+    const middle = row.getBoundingClientRect().height;
+    arrow.click();
+    await new Promise(resolve=>requestAnimationFrame(resolve));
+    return { locked, inert, phase, start, goal, middle, remainsCollapsed: arrow.getAttribute('aria-expanded') === 'false' };
+  });
+  assert.ok(closing.locked && closing.inert && closing.phase === 'collapsing' && closing.remainsCollapsed, JSON.stringify(closing));
+  assert.ok(closing.start > closing.middle && closing.middle > closing.goal, JSON.stringify(closing));
+  await page.waitForFunction(()=>!document.querySelector('.upload-item.is-transitioning'));
+  assert.equal(await processing.locator('.upload-row-details').isVisible(),false);
+  assert.equal(await processing.locator('.upload-details-toggle').getAttribute('aria-disabled'),null);
+  assert.deepEqual(await readTracks(),compact);
+  await page.emulateMedia({reducedMotion:'reduce'});
 
   await consent.check();
   const observeUpload = filename => page.waitForRequest(request => {

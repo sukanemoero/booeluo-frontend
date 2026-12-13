@@ -220,3 +220,20 @@ not clickable media. The same safety, rating, deletion and navigation guards
 remain in place. The existing intercepted upload regression additionally
 checks arrow placement, preview links, and navigation. Build and browser
 execution remain pending in this authoring environment.
+
+### Upload row expansion motion
+
+The upload feature now measures the before/after intrinsic row layouts and
+animates the actual height (280ms opening, 240ms closing). The existing
+thumbnail and progress graphics interpolate visually, the detail area fades
+in after 60ms and fades out while inert on collapse, and adjacent rows move
+in normal flow. The per-row 320ms synchronous lock ignores repeated input
+rather than delaying the first activation or queuing a reversal. Reduced
+motion settles immediately; content resize cancels stale visual geometry;
+unmount cleans up the animation, observer, and timer. No media cloning,
+transport, mutation, new dependency, or persisted state is introduced.
+The intercepted browser fixture now includes an intermediate-height and
+sibling-motion assertion, independent row locking, rapid reversal rejection,
+closing inertness, and reduced-motion settling. The authoring environment
+cannot resolve github.com for a local checkout, so these checks, build and
+browser acceptance remain unexecuted for this commit.
