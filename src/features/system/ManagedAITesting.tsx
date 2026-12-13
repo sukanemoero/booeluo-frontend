@@ -1,4 +1,4 @@
-import { useCallback,useEffect,useState } from 'react';
+import { useCallback,useEffect,useRef,useState } from 'react';
 import { aiBindings,aiKinds,type AIKind,type AIRef,type AIBinding,type AITestInput,type AITestMode,type AIObject } from '../../core/managed-ai.ts';
 import { Badge, Notice, type StatusTone } from '../../shared/ui/common.tsx';
 import { ResourceRow, SummaryStrip } from '../../shared/ui/Information.tsx';
@@ -55,12 +55,14 @@ function TestIntent({vm}:{vm:ReturnType<typeof testVM>}){
  return vm.discovery===true?'Model Discovery':vm.mode==='validate'?'靜態驗證':vm.mode==='probe'?'連線 Probe':vm.mode==='inference'?'Synthetic Fixture 推論':'模式未確認';
 }
 function TestDetail({api,id,enabled,onDiscover,onChange,onClose}:{api:ManagedAIAPI;id:number;enabled:boolean;onDiscover:(seed:AIObject)=>void;onChange:()=>void;onClose:()=>void}){
+ const heading=useRef<HTMLHeadingElement>(null);
+ useEffect(()=>{heading.current?.focus();},[id]);
  const state=useAIRequest(useCallback(signal=>api.getTest(id,{signal}),[api,id]));
  const action=useAIAction();
  const running=state.phase==='success'&&state.data.test_id===id&&['queued','running'].includes(String(state.data.status));
  useEffect(()=>{if(!running)return;const timer=window.setInterval(state.refresh,2500);return()=>window.clearInterval(timer);},[running,state.refresh]);
  return <AISection title={'測試紀錄 #'+id} refresh={()=>{action.reset();state.refresh();}}>
- <button type="button" className="button" onClick={onClose}>關閉詳情</button>
+ <div className="operations-toolbar"><h3 tabIndex={-1} ref={heading} className="managed-ai-detail-heading">指定測試 #{id}</h3><button type="button" className="button" onClick={onClose}>關閉詳情</button></div>
  <AIRead state={state}>{data=>{
   const vm=testVM(data);
   if(vm.id!==id||!vm.resource||!vm.mode)return <Notice>測試回應與指定紀錄不符或缺少精確資源，操作已停用。</Notice>;
@@ -87,18 +89,21 @@ function TestDetail({api,id,enabled,onDiscover,onChange,onClose}:{api:ManagedAIA
 }
 export function TestingCenter({api,enabled,onDiscover}:{api:ManagedAIAPI;enabled:boolean;onDiscover:(seed:AIObject)=>void}){
  const [cursor,setCursor]=useState<string|number|undefined>(),[selected,setSelected]=useState<number|null>(null);
+ const origin=useRef<HTMLButtonElement|null>(null),historyHeading=useRef<HTMLParagraphElement>(null),restoreFocus=useRef(false);
+ useEffect(()=>{if(selected!==null||!restoreFocus.current)return;restoreFocus.current=false;const trigger=origin.current;if(trigger?.isConnected&&!trigger.disabled)trigger.focus();else historyHeading.current?.focus();},[selected]);
+ const closeDetail=()=>{restoreFocus.current=selected!==null;setSelected(null);};
  const state=useAIRequest(useCallback(signal=>api.read('tests',cursor,{signal}),[api,cursor]));
  const available=enabled&&state.phase==='success';
  return <><Notice>Validate、Probe、Inference 與 Runtime Ready 不同。測試只在明確操作時送出；背景更新只讀取狀態。成本未知不等於免費。</Notice>
  <AISection title="建立測試"><TestForm api={api} enabled={available} onRecord={r=>{const id=numValue(r.test_id);if(id>0)setSelected(id);state.refresh();}}/></AISection>
  <div className={'managed-ai-split'+(selected!==null?' has-detail':'')}>
- <AISection title="測試歷史" refresh={state.refresh}><AIRead state={state}>{data=><AIPage data={data} cursor={cursor} setCursor={v=>{setCursor(v);setSelected(null);}} summary={row=>{
+ <AISection title="測試歷史" refresh={state.refresh}><p className="muted managed-ai-detail-heading" tabIndex={-1} ref={historyHeading}>選取紀錄檢視精確測試結果。</p><AIRead state={state}>{data=><AIPage data={data} cursor={cursor} setCursor={v=>{setCursor(v);setSelected(null);}} summary={row=>{
   const vm=testVM(row);
   return <>#{display(vm.id)} · <TestIntent vm={vm}/><div className="managed-ai-summary-line"><TestStatus status={vm.status} stale={vm.stale}/><span className="muted">{refLabel(vm.resource)} · {display(vm.created)}</span></div></>;
  }} choose={row=>{
   const vm=testVM(row);
-  return <button className="button" type="button" disabled={vm.id===null||vm.id<1||!vm.resource} aria-pressed={vm.id!==null&&selected===vm.id} onClick={()=>{if(vm.id!==null&&vm.id>0)setSelected(vm.id);}}>查看結果</button>;
+  return <button className="button" type="button" disabled={vm.id===null||vm.id<1||!vm.resource} aria-pressed={vm.id!==null&&selected===vm.id} onClick={e=>{if(vm.id!==null&&vm.id>0){origin.current=e.currentTarget;setSelected(vm.id);}}}>查看結果</button>;
  }}/>}</AIRead></AISection>
- {selected!==null&&<TestDetail key={selected} api={api} id={selected} enabled={available} onDiscover={onDiscover} onChange={state.refresh} onClose={()=>setSelected(null)}/>}
+ {selected!==null&&<TestDetail key={selected} api={api} id={selected} enabled={available} onDiscover={onDiscover} onChange={state.refresh} onClose={closeDetail}/>}
  </div></>;
 }
