@@ -1,3 +1,4 @@
+import { managedAIResponse } from './managed-ai-response.ts';
 import http from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
@@ -65,9 +66,13 @@ export function createLocalGateway(port: number, root: string, env: NodeJS.Proce
     if (token) headers.Authorization = 'Bearer ' + token;
     const upstream = http.request({ hostname: target.hostname, port: target.port || 80, method: req.method, path: raw, headers, timeout: route.response === 'events' ? 90000 : route.body === 'upload' ? 180000 : 30000 }, (reply) => {
       const status = reply.statusCode ?? 502;
+      if(route.managedAI&&status===204&&route.managedAI.response==='empty'){
+        reply.resume();res.writeHead(204,{'Cache-Control':'no-store'});res.end();return;
+      }
       const type = (reply.headers['content-type'] ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
       const allowedType = status < 400 && route.response === 'media' ? /^image\/(?:png|jpeg|gif|webp)$/.test(type) : status < 400 && route.response === 'events' ? type === 'text/event-stream' : type === 'application/json';
       if (status < 200 || (status >= 300 && status < 400) || !allowedType) { reply.destroy(); fail(res, 502, 'invalid_upstream_response'); return; }
+      if(route.managedAI){managedAIResponse(reply,res,route.managedAI.response,[client,admin]);return;}
       res.writeHead(status, {
         'Content-Type': type,
         'Cache-Control': route.response === 'media' && status < 400 ? 'private, no-cache' : 'no-store',

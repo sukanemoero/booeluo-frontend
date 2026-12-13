@@ -1,7 +1,9 @@
+import { managedAIRoute, validManagedAIQuery, type ManagedAIRoute } from './managed-ai-policy.ts';
 import type { IncomingMessage } from 'node:http';
 import { isUploadPlan, usesAI } from '../src/core/upload-plans.ts';
 import { isRefreshPlan } from '../src/core/analysis-refresh.ts';
 export type GatewayRoute = Readonly<{
+  managedAI?: ManagedAIRoute;
   access: 'public' | 'client' | 'admin';
   response: 'json' | 'media' | 'events';
   body: 'none' | 'json' | 'upload';
@@ -36,6 +38,8 @@ const snapshotRebuild = new RegExp('^/v1/assets/' + uuid + '/snapshot/rebuild$')
 const favoritedBy = new RegExp('^/v1/booru/posts/' + post + '/favorites$');
 const jobAction = new RegExp('^/v1/jobs/' + uuid + '/(?:retry|cancel)$');
 export function classifyGatewayRoute(method: string, pathname: string): GatewayRoute | null {
+  const managedAI=managedAIRoute(method,pathname);
+  if(managedAI)return {access:'admin',response:'json',body:managedAI.body,managedAI};
   if (method === 'GET' || method === 'HEAD') {
     if (pathname === '/health/live' || pathname === '/health/ready') return { access: 'public', response: 'json', body: 'none' };
     if (favoritedBy.test(pathname)) return {access:'client',response:'json',body:'none',operation:'ops-read'};
@@ -88,6 +92,21 @@ export function bodyPolicy(route: GatewayRoute, headers: IncomingMessage['header
   const reject = (status: number, code: string): BodyDecision => ({ ok: false, status, code });
   if (headers['transfer-encoding']) return reject(411, 'length_required');
   const rawLength = headers['content-length'];
+  if(route.managedAI){
+    const ai=route.managedAI;
+    if(!validManagedAIQuery(ai,query))return reject(400,'invalid_parameter');
+    if(ai.body==='none')return rawLength===undefined||rawLength==='0'?{ok:true,headers:{}}:reject(400,'unexpected_body');
+    if(typeof rawLength!=='string'||!/^[1-9][0-9]{0,8}$/.test(rawLength))return reject(411,'length_required');
+    if(Number(rawLength)>ai.maxBytes)return reject(413,'body_too_large');
+    if(headers['content-type']!=='application/json')return reject(415,'unsupported_media_type');
+    const out:Record<string,string>={'Content-Type':'application/json','Content-Length':rawLength};
+    if(ai.idempotency){
+      const key=headers['idempotency-key'];
+      if(typeof key!=='string'||!/^[A-Za-z0-9._-]{1,128}$/.test(key))return reject(400,'invalid_idempotency_key');
+      out['Idempotency-Key']=key;
+    }
+    return {ok:true,headers:out};
+  }
   if (route.operation && ['metadata','search','admin-write','transfer','ops-read','deletion-intent'].includes(route.operation) && query) return reject(400, 'invalid_parameter');
   if(route.operation==='snapshot-rebuild') {
     const params=new URLSearchParams(query),rev=params.get('revision');

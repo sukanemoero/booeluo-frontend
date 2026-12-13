@@ -14,6 +14,9 @@ export type WritableJsonClient = JsonClient & {
   patch(path: string, body: unknown, context?: RequestContext, options?: MutationOptions): Promise<unknown>;
   delete(path: string, context?: RequestContext, options?: MutationOptions): Promise<unknown>;
 };
+export type ManagedJsonClient = WritableJsonClient & {
+  put(path:string,body:unknown,context?:RequestContext,options?:MutationOptions):Promise<unknown>;
+};
 export function invalidResponse(): never { throw new AppError('unavailable', '後端回應格式不符。'); }
 export function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return invalidResponse();
@@ -30,7 +33,7 @@ export function uuid(value: unknown): string {
 }
 export function unsupported(): never { throw new AppError('unsupported', '目前版本不支援此操作。'); }
 export function apiPath(path: string, query?: Query): string {
-  if (!/^(?:\/v1\/[A-Za-z0-9/_-]+|\/health\/(?:live|ready))$/.test(path) || path.includes('//'))
+  if (!/^(?:\/v1\/[A-Za-z0-9/._-]+|\/health\/(?:live|ready))$/.test(path) || path.includes('//') || path.split('/').some(s=>s==='.'||s==='..'))
     throw new AppError('validation', '無效的 API 路徑。');
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query ?? {})) if (value !== undefined) params.set(key, String(value));
@@ -82,8 +85,8 @@ async function errorPayload(response: Response): Promise<unknown> {
   } catch { return undefined; }
   finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
 }
-export function createHttpClient(request: typeof fetch = fetch): WritableJsonClient {
-  async function call(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, query: Query | undefined, body: unknown, context?: RequestContext, idempotencyKey?: string): Promise<unknown> {
+export function createHttpClient(request: typeof fetch = fetch): ManagedJsonClient {
+  async function call(method: 'GET' | 'POST' | 'PATCH' | 'DELETE' | 'PUT', path: string, query: Query | undefined, body: unknown, context?: RequestContext, idempotencyKey?: string): Promise<unknown> {
     abortIfNeeded(context?.signal);
     const url = apiPath(path, query);
     const headers: Record<string, string> = { Accept: 'application/json' };
@@ -104,6 +107,7 @@ export function createHttpClient(request: typeof fetch = fetch): WritableJsonCli
     if (!response.ok) {
       throw responseError(response.status, await errorPayload(response), method !== 'GET' && response.status >= 500);
     }
+    if(response.status===204&&method==='DELETE'&&/^\/v1\/ai\/(connections|models|profiles|strategies)\/[a-z0-9._-]+$/.test(path))return null;
     if (response.headers.get('content-type')?.split(';')[0]?.trim() !== 'application/json') {
       if (method !== 'GET') throw new AppError('acceptance_unknown', '操作結果未知。');
       return invalidResponse();
@@ -118,6 +122,7 @@ export function createHttpClient(request: typeof fetch = fetch): WritableJsonCli
     get: (path, query, context) => call('GET', path, query, undefined, context),
     post: (path, body, context, options) => call('POST', path, options?.query, body, context, options?.idempotencyKey),
     patch: (path, body, context, options) => call('PATCH', path, options?.query, body, context, options?.idempotencyKey),
+    put: (path, body, context, options) => call('PUT', path, options?.query, body, context, options?.idempotencyKey),
     delete: (path, context, options) => call('DELETE', path, options?.query, undefined, context, options?.idempotencyKey),
   };
 }
