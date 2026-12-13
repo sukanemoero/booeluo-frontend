@@ -241,7 +241,7 @@ export class LiveUploadQueue implements UploadQueuePort {
   }
   private accepted(id: string, receipt: UploadReceipt): void {
     this.intents.delete(id); this.reconcile.delete(id);
-    this.store.patch(id, { transfer: 'transferred', acceptance: 'staged', security: 'unknown', ingestion: 'unknown', ai: receipt.plan === storagePlan ? 'disabled' : 'unknown', plan: receipt.plan, ...(receipt.batchId?{batchId:receipt.batchId}:{}), ...(typeof receipt.writebackOptOut === 'boolean' ? { writebackOptOut: receipt.writebackOptOut } : {}), writebackReason: receipt.writebackReason ?? null, jobId: receipt.jobId, assetId: receipt.assetId, exactReused: receipt.exactReused===true, resolvedAssetId: receipt.resolvedAssetId??null, resolvedRevision: receipt.resolvedRevision??null, externalTransfer: receipt.externalTransfer, reason: null, error: '', followState: 'pending' });
+    this.store.patch(id, { transfer: 'transferred', acceptance: 'staged', security: 'unknown', ingestion: 'unknown', ai: receipt.plan === storagePlan ? 'disabled' : 'unknown', plan: receipt.plan, ...(receipt.batchId?{batchId:receipt.batchId}:{}), ...(typeof receipt.writebackOptOut === 'boolean' ? { writebackOptOut: receipt.writebackOptOut } : {}), writebackReason: receipt.writebackReason ?? null, jobId: receipt.jobId, assetId: receipt.assetId, receiptRevision: receipt.revision, exactReused: receipt.exactReused===true, resolvedAssetId: receipt.resolvedAssetId??null, resolvedRevision: receipt.resolvedRevision??null, externalTransfer: receipt.externalTransfer, reason: null, error: '', followState: 'pending' });
     this.schedulePoll(0);
   }
   /** Read snapshots only, with bounded concurrency; no re-upload or AI retry. */
