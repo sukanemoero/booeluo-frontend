@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { memo, useCallback, useDeferredValue, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { t } from '../../shared/text.ts';
 import { Badge, EmptyState, formatBytes, Notice, PageHeader, Loading, OfflineState } from '../../shared/ui/common.tsx';
 import { Icon } from '../../shared/ui/Icon.tsx';
@@ -48,6 +48,9 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
   const approvalInput = useRef<HTMLInputElement>(null);
   const live = queue.mode === 'live';
   const [notice, setNotice] = useState(''); const [filter, setFilter] = useState<QueueFilter>('all');
+  // Keep selection urgent. React may interrupt expensive list rendering for a
+  // newer filter; there is no fixed delay or queue of outdated tab actions.
+  const deferredFilter = useDeferredValue(filter);
   const [historyOpen, setHistoryOpen] = useState(true);
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const [cancelTargets, setCancelTargets] = useState<readonly string[] | null>(null);
@@ -80,7 +83,13 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
     setNotice(`${t.selected} ${result.added}; ${t.omitted} ${files.length - result.added}`);
     if (live) setApproval(null);
   }
-  const visible = snapshot.items.filter(item => matchesQueueFilter(item, filter));
+  const selectRow = useCallback((id: string, checked: boolean) => setSelected(old => {
+    const next = new Set(old);
+    if (checked) next.add(id); else next.delete(id);
+    return next;
+  }), []);
+  const cancelRow = useCallback((id: string) => setCancelTargets([id]), []);
+  const retryRow = useCallback((id: string) => setRetryTargets([id]), []);
   const canStart = live ? draftIds.length > 0 && !!queue.confirm && planAllowed : !snapshot.paused && snapshot.items.some((item) => ['local_queued','blocked'].includes(item.transfer));
   const cancelableItems = snapshot.items.filter(item => cancelReason(queue, item) === null);
   const selectedCancelable = cancelableItems.filter(item => selected.has(item.id));
@@ -120,7 +129,7 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
             <p className="muted small">未勾選代表沿用全域政策，不保證會寫回；選擇不寫回不影響 AI 分析。</p>
           </>}
           <p className="muted small">確認後固定本批方案及授權；不代表後端已受理。</p>
-          <TechnicalDetails title="方案識別與限制" summary={plan}><p className="small">上傳暫不支援標籤與來源修改。Managed AI 在首個 Admission 準備時固定整批 Execution Plan；重試沿用原 Batch，不切換最新配置。</p><p className="small">{uploadPlanVersions.map(v=>`${planNames[v]}: ${v}`).join(' · ')}</p><p className="small muted">方案可用性由後端目錄、安全與預算政策決定。</p></TechnicalDetails>
+          <TechnicalDetails animated title="方案識別與限制" summary={plan}><p className="small">上傳暫不支援標籤與來源修改。Managed AI 在首個 Admission 準備時固定整批 Execution Plan；重試沿用原 Batch，不切換最新配置。</p><p className="small">{uploadPlanVersions.map(v=>`${planNames[v]}: ${v}`).join(' · ')}</p><p className="small muted">方案可用性由後端目錄、安全與預算政策決定。</p></TechnicalDetails>
         </> : analysisEnabled && <label className="checkbox-label"><input type="checkbox" checked={analyze} onChange={(e) => setAnalyze(e.target.checked)} />{t.aiOption}</label>}
       </section>
     </div>
@@ -156,22 +165,42 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
       {cancelTargets && <section className="operations-confirm" aria-label="確認取消"><p>取消選定的 {cancelTargets.length} 個項目，不會刪除已儲存圖片。未支援或已結束的工作會略過；受理不明時只查證、不重傳。</p><div className="button-row"><button className="button primary" onClick={executeCancel}>確認取消</button><button className="button" onClick={()=>setCancelTargets(null)}>返回</button></div></section>}
       {retryTargets && <section className="operations-confirm" aria-label="確認重試"><p>重試 {retryTargets.length} 個本機傳輸；沿用原方案、核准及識別碼，先查受理收據。</p><div className="button-row"><button className="button primary" onClick={()=>{for(const id of retryTargets)queue.retry(id);setRetryTargets(null);}}>確認重試</button><button className="button" onClick={()=>setRetryTargets(null)}>返回</button></div></section>}
       {live && snapshot.items.length > 0 && <div className="upload-batch"><SummaryStrip label="本批上傳摘要" items={[{id:'drafts',label:'待確認',value:draftIds.length},{id:'transferring',label:'傳輸中',value:transferring},{id:'accepted',label:'已受理',value:accepted},{id:'stored',label:'已儲存',value:stored},{id:'issues',label:'需注意',value:snapshot.items.filter(issue).length}]}/><small className="muted">已受理、已儲存與 AI 完成是不同狀態；不合併成虛構的總進度。</small></div>}
-      <div className="queue-subheader"><WrappingTabs label="佇列篩選" items={queueFilters} selected={filter} onSelect={setFilter}/>
+      <div className="queue-subheader"><WrappingTabs animated label="佇列篩選" items={queueFilters} selected={filter} onSelect={setFilter}/>
         {live && <button type="button" className="button small-button" aria-expanded={historyOpen} aria-controls="upload-history-section" onClick={()=>setHistoryOpen(v=>!v)}>{historyOpen?'收合後端收據':'展開後端收據'}</button>}
       </div>
       {live && <PipelineLegend/>}
       {!live && <p className="small" aria-live="polite">{notice}</p>}
-      {!live && visible.length === 0 ? <EmptyState icon="upload" title={t.queueEmpty} description={t.queueNote} /> :
-        <ul className="upload-items">
-          {visible.map((item) => <UploadRow key={item.id} item={item} queue={queue} ratingDisplay={ratingDisplay} deletion={deletion} selected={selected.has(item.id)} onSelect={checked=>setSelected(old=>{const next=new Set(old);if(checked)next.add(item.id);else next.delete(item.id);return next;})} onCancel={()=>setCancelTargets([item.id])} onRetry={()=>setRetryTargets([item.id])} />)}
-          {live && visible.length===0 && <li className="upload-source-note muted small">目前篩選沒有本機項目。</li>}
-          {live && historyOpen && <ReceiptHistory api={api} items={snapshot.items} readJob={readReceiptJob} filter={filter} ratingDisplay={ratingDisplay} deletion={deletion}/>}
-        </ul>}
+      <div className="upload-filter-results" aria-busy={filter !== deferredFilter}>
+        <UploadQueueRows snapshot={snapshot} queue={queue} api={api} filter={deferredFilter} historyOpen={historyOpen}
+          readReceiptJob={readReceiptJob} ratingDisplay={ratingDisplay} deletion={deletion} selected={selected}
+          onSelect={selectRow} onCancel={cancelRow} onRetry={retryRow}/>
+      </div>
+      <span className="sr-only" role="status">{filter !== deferredFilter ? '正在更新篩選結果' : ''}</span>
       <div className="panel-footer muted small">{live ? '重新整理會失去未受理的本機檔案；已受理工作可由收據及任務頁找回。清除列表不會刪除圖片。' : t.queueNote}</div>
     </section>
     <Notice>{t.safetyNote}</Notice>
   </>;
 }
+/** Memoized boundary lets urgent tab changes skip rendering the old list.
+ * Always pass the actual queue snapshot so live changes and pause/cancel
+ * capabilities remain authoritative even when the filter render is deferred. */
+const UploadQueueRows = memo(function UploadQueueRows({ snapshot, queue, api, filter, historyOpen, readReceiptJob, ratingDisplay, deletion, selected, onSelect, onCancel, onRetry }: {
+  snapshot: ReturnType<UploadQueuePort['getSnapshot']>; queue: UploadQueuePort; api: UploadAPI;
+  filter: QueueFilter; historyOpen: boolean; readReceiptJob: ReadReceiptJob | undefined;
+  ratingDisplay: ViewerRatingMode; deletion: DeletionController | null; selected: ReadonlySet<string>;
+  onSelect: (id: string, checked: boolean) => void; onCancel: (id: string) => void; onRetry: (id: string) => void;
+}) {
+  const live = queue.mode === 'live';
+  const visible = snapshot.items.filter(item => matchesQueueFilter(item, filter));
+  if (!live && !visible.length) return <EmptyState icon="upload" title={t.queueEmpty} description={t.queueNote}/>;
+  return <ul className="upload-items">
+    {visible.map(item => <UploadRow key={item.id} item={item} queue={queue} ratingDisplay={ratingDisplay} deletion={deletion}
+      selected={selected.has(item.id)} onSelect={checked=>onSelect(item.id, checked)} onCancel={()=>onCancel(item.id)} onRetry={()=>onRetry(item.id)}/>)}
+    {live && !visible.length && <li className="upload-source-note muted small">目前篩選沒有本機項目。</li>}
+    {live && historyOpen && <ReceiptHistory api={api} items={snapshot.items} readJob={readReceiptJob} filter={filter} ratingDisplay={ratingDisplay} deletion={deletion}/>}
+  </ul>;
+});
+
 const trackLabels = { waiting: '等待', active: '進行中', done: '完成', warning: '需注意', failed: '失敗', disabled: '已停用或取消', unknown: '尚未確認' };
 function TrackBar({ track }: { track: Track }) {
   const description = `${track.label}：${label(track.raw)}${track.percent === undefined ? '' : ` · ${track.percent}%`}`;
@@ -250,11 +279,11 @@ function UploadRowDetails({ item, actionNotes, secondaryActions, receipt }: { it
   const steps = processingTracks(item);
   return <>
     {secondaryActions && <div className="upload-detail-links">{secondaryActions}</div>}
-    <CollapsibleSection title="處理步驟" defaultOpen>
+    <CollapsibleSection animated title="處理步驟" defaultOpen>
       {item.followState === 'unavailable' && <p className="muted small">以下為上次取得的步驟狀態。</p>}
       {steps.length > 0 ? <PropertyList items={steps.map(track => [track.label, <span className="upload-step-state"><span className={`legend-swatch track-${track.state}`} aria-hidden="true"/>{label(track.raw)}</span>] as const)}/> : <p>尚無已觀測的後端步驟。</p>}
     </CollapsibleSection>
-    <CollapsibleSection title="識別資料">
+    <CollapsibleSection animated title="識別資料">
       <PropertyList items={[
         ['檔名', item.name], ['收據查證鍵', item.idempotencyKey], ['批次', item.batchId ?? '未提供'],
         ['工作', item.jobId ?? '未提供'], ['Asset', item.assetId ?? '未提供'],
@@ -262,7 +291,7 @@ function UploadRowDetails({ item, actionNotes, secondaryActions, receipt }: { it
         ...(item.resolvedAssetId ? [['既有 Asset', item.resolvedAssetId], ['既有內容版本', item.resolvedRevision ?? '未提供']] as const : []),
       ]}/>
     </CollapsibleSection>
-    <CollapsibleSection title="執行來源">
+    <CollapsibleSection animated title="執行來源">
       <PropertyList items={[
         ['處理方案識別碼', item.plan ?? '未固定'],
         ['外傳授權結果', item.externalTransfer === 'approved' ? '已核准' : item.externalTransfer === 'failed' ? '未成立' : '未回報'],
@@ -276,7 +305,7 @@ function UploadRowDetails({ item, actionNotes, secondaryActions, receipt }: { it
         }),
       ]}/>
     </CollapsibleSection>
-    <CollapsibleSection title="診斷與操作限制">
+    <CollapsibleSection animated title="診斷與操作限制">
       <PropertyList items={[
         ['傳輸', label(item.transfer)], ['後端受理', label(item.acceptance)],
         ['後端狀態', item.followState === 'observed' ? '已讀取' : item.followState === 'pending' ? '正在確認' : item.followState === 'unavailable' ? '暫時無法更新' : '未取得'],

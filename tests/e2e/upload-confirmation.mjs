@@ -289,9 +289,34 @@ try {
   await longRow.locator('.upload-row-details').getByText(longFilename,{exact:true}).waitFor();
   await longRow.getByRole('button',{name:'收合詳細'}).click();
 
+  // The tab selection itself is urgent; only the shared frame interpolates.
+  // Rapid clicks must never be rejected or replayed after an animation delay.
+  const filterTabs = page.getByRole('group',{name:'佇列篩選'});
+  const tabIndicator = filterTabs.locator('.information-tab-indicator');
+  const results = page.locator('.upload-filter-results');
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await filterTabs.getByRole('button',{name:'待確認',exact:true}).click();
+  assert.equal(await filterTabs.getByRole('button',{name:'待確認',exact:true}).getAttribute('aria-pressed'),'true');
+  await filterTabs.getByRole('button',{name:'需注意',exact:true}).click();
+  assert.equal(await filterTabs.getByRole('button',{name:'需注意',exact:true}).getAttribute('aria-pressed'),'true');
+  await filterTabs.getByRole('button',{name:'全部',exact:true}).click();
+  assert.equal(await filterTabs.getByRole('button',{name:'全部',exact:true}).getAttribute('aria-pressed'),'true');
+  assert.equal(await filterTabs.locator('button[aria-disabled="true"], button:disabled').count(),0);
+  assert.equal(await tabIndicator.count(),1);
+  await page.waitForFunction(()=>document.querySelector('.upload-filter-results')?.getAttribute('aria-busy')==='false');
+  await page.waitForFunction(()=>{
+    const group=document.querySelector('.information-tabs[aria-label="佇列篩選"]');
+    const button=group?.querySelector('button[aria-pressed="true"]');
+    const frame=group?.querySelector('.information-tab-indicator');
+    if(!button||!frame)return false;
+    const a=button.getBoundingClientRect(), b=frame.getBoundingClientRect();
+    return Math.abs(a.x-b.x)<1.5 && Math.abs(a.y-b.y)<1.5 && Math.abs(a.width-b.width)<1.5 && Math.abs(a.height-b.height)<1.5;
+  });
+  assert.equal(await results.locator('.upload-item').count(),7);
+  assert.equal(await tabIndicator.evaluate(el=>getComputedStyle(el).pointerEvents),'none');
+
   // The main fixture above runs with reduced motion. Exercise real layout
   // animation separately, including rapid input while a single row is locked.
-  await page.emulateMedia({reducedMotion:'no-preference'});
   const sampled = await processing.evaluate(async row => {
     const arrow = row.querySelector('.upload-details-toggle');
     const next = row.nextElementSibling;
@@ -317,6 +342,30 @@ try {
   assert.ok(Math.abs(sampled.followingDelta - (sampled.middle - sampled.initial)) <= 2, JSON.stringify(sampled));
   assert.ok(sampled.locked && sampled.otherUnlocked && sampled.stillExpanded, JSON.stringify(sampled));
   await page.waitForFunction(()=>document.querySelector('.upload-item[data-motion-phase="expanded"]')!==null);
+  // Inner disclosures grow in normal flow, lock only their own toggle and
+  // keep their collapsing content inert until the transition settles.
+  const innerToggle = processing.getByRole('button',{name:'識別資料',exact:true});
+  const inner = innerToggle.locator('..');
+  await innerToggle.click();
+  const disclosureOpening = await inner.evaluate(async section=>{
+    const motion=section.querySelector('.information-disclosure-motion');
+    const arrow=section.querySelector('.information-disclosure-button');
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    const animation=motion.getAnimations().find(a=>a.transitionProperty==='grid-template-rows');
+    if(!animation)throw new Error('Missing inner disclosure height transition');
+    animation.currentTime=140;
+    const middle=motion.getBoundingClientRect().height;
+    const target=motion.querySelector('.information-disclosure-body').getBoundingClientRect().height;
+    arrow.click();
+    await new Promise(resolve=>requestAnimationFrame(resolve));
+    return {middle,target,open:arrow.getAttribute('aria-expanded')==='true',locked:arrow.getAttribute('aria-disabled')==='true'};
+  });
+  assert.ok(disclosureOpening.middle>0 && disclosureOpening.middle<disclosureOpening.target && disclosureOpening.open && disclosureOpening.locked,JSON.stringify(disclosureOpening));
+  await page.waitForFunction(()=>!document.querySelector('.information-disclosure-motion[data-moving="true"]'));
+  await innerToggle.click();
+  assert.equal(await inner.locator('.information-disclosure-body').evaluate(el=>el.inert),true);
+  await page.waitForFunction(()=>!document.querySelector('.information-disclosure-motion[data-moving="true"]'));
+  assert.equal(await inner.locator('.information-disclosure-body').isVisible(),false);
   const closing = await processing.evaluate(async row => {
     const arrow = row.querySelector('.upload-details-toggle');
     arrow.click();
@@ -343,6 +392,7 @@ try {
   assert.equal(await processing.locator('.upload-details-toggle').getAttribute('aria-disabled'),null);
   assert.deepEqual(await readTracks(),compact);
   await page.emulateMedia({reducedMotion:'reduce'});
+  assert.equal(await tabIndicator.evaluate(el=>getComputedStyle(el).transitionDuration),'0s');
 
   await consent.check();
   const observeUpload = filename => page.waitForRequest(request => {

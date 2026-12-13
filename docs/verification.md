@@ -254,3 +254,26 @@ intercepted regression assertions cover aligned columns, rail geometry,
 transparent-area selection, keyboard toggling, and receipt exclusion.
 Build and browser execution have not been performed in this authoring
 environment; visual acceptance remains pending.
+
+
+### Upload disclosure and filter motion
+
+The upload detail and plan disclosure sections opt into the shared intrinsic
+height animation: 280ms open, 240ms close, 160ms chevron rotation, delayed
+detail reveal and a 320ms per-disclosure input guard. Closing content is inert;
+the reduced-motion path remains immediate. Other uses of the shared component
+remain unchanged unless they explicitly opt in.
+
+Upload filter tabs opt into a single noninteractive sliding selection frame
+(200ms transition with 40ms visual-only delay). Selection and enabled tab
+activation remain urgent and interruptible: there is no click cooldown, timer
+or queued navigation. A memoized list boundary uses React's deferred filter
+value to let newer clicks preempt obsolete list renders; live queue snapshots,
+selection permissions and receipt queries are unchanged. The list reports
+pending reconciliation of the visual filter via aria-busy, without delaying
+or disabling user input. Reduced motion snaps the frame to the selected tab.
+
+Extended the intercepted browser fixture for rapid tab changes, frame
+alignment, inner disclosure interpolation and lock/inert behavior. Full
+repository build and browser execution remain pending because github.com
+cannot be resolved for a local checkout in the authoring environment.

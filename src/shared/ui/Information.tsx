@@ -1,5 +1,6 @@
-import { createContext, useContext, useId, useState, type ReactNode } from 'react';
+import { createContext, useContext, useId, useRef, useState, type ReactNode } from 'react';
 import { Icon } from './Icon.tsx';
+import { useDisclosureMotion, useTabIndicator } from './information-motion.ts';
 import { chooseDisclosure, disclosureOpen, type DisclosureChoices, type InformationDensity } from './information-state.ts';
 
 type DensityContext = { density: InformationDensity; setDensity: (density: InformationDensity) => void };
@@ -17,17 +18,27 @@ type DisclosureProps = {
   summary?: ReactNode;
   children: ReactNode;
   defaultOpen?: boolean;
+  animated?: boolean;
 };
 
 /** Titles and summaries are display-only content, not interactive controls. */
-function Disclosure({ title, summary, children, open, onOpen }: DisclosureProps & { open: boolean; onOpen: (open: boolean) => void }) {
+function Disclosure({ title, summary, children, open, onOpen, animated = false }: DisclosureProps & { open: boolean; onOpen: (open: boolean) => void }) {
   const id = useId();
-  return <div className="information-disclosure">
-    <button type="button" className="information-disclosure-button" aria-expanded={open} aria-controls={id} onClick={() => onOpen(!open)}>
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const { moving, run } = useDisclosureMotion(animated);
+  const body = <div ref={bodyRef} className="information-disclosure-body" id={id} hidden={!open && !moving} inert={!open} aria-hidden={!open || undefined}>{children}</div>;
+  return <div className={'information-disclosure' + (animated ? ' is-animated' : '')}>
+    <button ref={buttonRef} type="button" className="information-disclosure-button" aria-expanded={open} aria-controls={id} aria-disabled={moving || undefined} onClick={() => run(() => {
+      if (open && bodyRef.current?.contains(document.activeElement)) buttonRef.current?.focus({ preventScroll: true });
+      onOpen(!open);
+    })}>
       <Icon name="chevron" />
       <span className="information-disclosure-label"><span className="information-disclosure-title">{title}</span>{summary != null && <span className="information-disclosure-summary">{summary}</span>}</span>
     </button>
-    <div className="information-disclosure-body" id={id} hidden={!open}>{children}</div>
+    {animated ? <div className="information-disclosure-motion" data-open={open} data-moving={moving}>
+      <div className="information-disclosure-clip">{body}</div>
+    </div> : body}
   </div>;
 }
 
@@ -91,10 +102,12 @@ export function CompactToolbar({ label, children }: { label: string; children: R
 export type ViewTab<T extends string = string> = { id: T; label: string; disabledReason?: string };
 /** A controlled view-selector button group, not an ARIA tab widget.
  * Keep selection, availability and view contents in the owning feature. */
-export function WrappingTabs<T extends string>({ label, items, selected, onSelect }: {
-  label: string; items: readonly ViewTab<T>[]; selected: T; onSelect: (id: T) => void;
+export function WrappingTabs<T extends string>({ label, items, selected, onSelect, animated = false }: {
+  label: string; items: readonly ViewTab<T>[]; selected: T; onSelect: (id: T) => void; animated?: boolean;
 }) {
-  return <div className="information-tabs" role="group" aria-label={label}>
+  const { rootRef, indicatorRef } = useTabIndicator(animated, selected, items);
+  return <div ref={rootRef} className={'information-tabs' + (animated ? ' is-animated' : '')} role="group" aria-label={label}>
+    {animated && <span ref={indicatorRef} className="information-tab-indicator" aria-hidden="true"/>}
     {items.map(item => <button key={item.id} type="button" aria-pressed={selected === item.id} disabled={item.disabledReason != null}
       onClick={() => { if (item.disabledReason == null) onSelect(item.id); }}>
       {item.label}{item.disabledReason != null && <span className="information-tab-reason">{item.disabledReason}</span>}
