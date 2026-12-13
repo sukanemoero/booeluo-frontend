@@ -6,8 +6,13 @@ import { Icon, type IconName } from './Icon.tsx';
 export function PageHeader({ eyebrow, title, description, action }: { eyebrow: string; title: string; description: string; action?: ReactNode }) {
   return <header className="page-header"><div><p className="eyebrow">{eyebrow}</p><h1>{title}</h1><p className="muted page-description">{description}</p></div>{action}</header>;
 }
-export function Badge({ children, tone = 'neutral' }: { children: ReactNode; tone?: 'neutral' | 'offline' | 'good' | 'warning' }) {
-  return <span className={`badge badge-${tone}`}><span className="status-dot" />{children}</span>;
+export type StatusTone = 'neutral' | 'offline' | 'good' | 'warning' | 'active' | 'error' | 'disabled' | 'unknown';
+export function Badge({ children, tone = 'neutral' }: { children: ReactNode; tone?: StatusTone }) {
+  return <span className={`badge badge-${tone}`}><span className="status-dot" aria-hidden="true" />{children}</span>;
+}
+/** Presentation only: the caller supplies both the observed state and its readable label. */
+export function StatusIndicator({ tone, label }: { tone: StatusTone; label: string }) {
+  return <Badge tone={tone}>{label}</Badge>;
 }
 export function EmptyState({ icon = 'image', title = t.noData, description = t.noDataHelp, action }: { icon?: IconName; title?: string; description?: string; action?: ReactNode }) {
   return <div className="empty-state"><span className="empty-icon"><Icon name={icon} /></span><h2>{title}</h2><p>{description}</p>{action}</div>;
