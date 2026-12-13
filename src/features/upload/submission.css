@@ -109,10 +109,110 @@
 .upload-operation .upload-options { padding: 8px 12px; min-width: 0; }
 .upload-operation .upload-submit-bar { padding: 10px 12px; border-top: 1px solid var(--border); border-bottom: 0; }
 .upload-unified-queue .upload-source-note { padding: 10px 16px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; border-top: 1px solid var(--border); }
-.upload-row-status { display: grid; gap: 4px; min-width: 0; }
-.upload-row-status small { color: var(--muted); overflow-wrap: anywhere; }
-.upload-unified-queue .upload-info dl { overflow-wrap: anywhere; }
+/* Shared by local rows and recovered receipts. Keep dimensions intrinsic so
+   long filenames, translations, and multiple actions can wrap without clipping. */
+.upload-unified-queue .upload-item {
+  display: block;
+  padding: 8px 14px;
+}
+.upload-row-main {
+  display: grid;
+  grid-template-areas: "select preview info status actions";
+  grid-template-columns: 20px 64px minmax(0, 1fr) clamp(210px, 16.5vw, 236px) clamp(176px, 14vw, 200px);
+  align-items: center;
+  gap: 8px 12px;
+}
+.upload-row-select {
+  grid-area: select;
+  justify-self: center;
+  margin: 0;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--good);
+}
+.upload-row-main .queue-preview {
+  grid-area: preview;
+  width: 64px;
+  height: 64px;
+}
+.upload-row-main .upload-info {
+  grid-area: info;
+  gap: 3px;
+  line-height: 1.35;
+}
+.upload-info .upload-row-filename {
+  font-size: 14px;
+  font-weight: 600;
+  white-space: normal;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.upload-row-meta, .upload-row-notice {
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.upload-row-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+}
+.upload-row-main .pipeline-main { margin-top: 2px; }
+.upload-row-main .process-tooltip {
+  min-width: 0;
+  width: max-content;
+  max-width: min(220px, 52vw);
+  overflow-wrap: anywhere;
+}
+.upload-row-main .process-track:nth-child(n + 3) .process-tooltip { left: auto; right: 0; }
+.upload-row-status {
+  grid-area: status;
+  display: grid;
+  grid-template-columns: minmax(0, 1.18fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 6px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.upload-row-primary-status .badge { font-size: inherit; line-height: 1.3; padding: 3px 6px; }
+.upload-row-actions, .upload-detail-links { display: flex; flex-wrap: wrap; gap: 4px; }
+.upload-row-actions { grid-area: actions; justify-content: flex-end; min-width: 0; }
+.upload-row-actions .button, .upload-detail-links .button {
+  min-height: 32px;
+  padding: 4px 7px;
+  font-size: 13px;
+}
+.upload-details-toggle .icon { width: 13px; height: 13px; }
+.upload-details-toggle[aria-expanded="true"] .icon { transform: rotate(90deg); }
+.upload-row-main :is(button, a, input):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.upload-row-details {
+  margin: 6px 0 0;
+  padding: 6px 0 0;
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.upload-row-details p { margin: 0 0 4px; }
+.upload-row-details .information-disclosure-button { padding-block: 6px; }
+@media (max-width: 1000px) {
+  .upload-row-main {
+    grid-template-areas: "select preview info" "status status status" "actions actions actions";
+    grid-template-columns: 20px 60px minmax(0, 1fr);
+  }
+  .upload-receipt-item .upload-row-main {
+    grid-template-areas: "preview info" "status status" "actions actions";
+    grid-template-columns: 60px minmax(0, 1fr);
+  }
+  .upload-row-main .queue-preview { width: 60px; height: 60px; }
+  .upload-row-status { grid-template-columns: repeat(auto-fit, minmax(min(120px, 100%), 1fr)); }
+  .upload-row-actions { justify-content: flex-start; }
+}
 @media (max-width: 680px) {
   .upload-operation .upload-top-compact { grid-template-columns: minmax(0,1fr); }
-  .upload-unified-queue .upload-row-status { grid-column: 2 / -1; }
+  .upload-unified-queue .upload-item { padding-inline: 10px; }
+  .upload-row-actions .button, .upload-detail-links .button { min-height: 40px; }
 }

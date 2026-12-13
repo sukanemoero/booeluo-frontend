@@ -5,16 +5,88 @@ import { mkdir } from 'node:fs/promises';
 const origin = new URL(process.env.BOOELUO_E2E_BASE_URL ?? 'http://127.0.0.1:3000');
 if (!['127.0.0.1','localhost'].includes(origin.hostname) || origin.protocol !== 'http:') throw new Error('Isolated local preview required.');
 const browser = await chromium.launch({headless:true,...(process.env.BOOELUO_BROWSER_EXECUTABLE?{executablePath:process.env.BOOELUO_BROWSER_EXECUTABLE}:{})});
+async function assertRowGeometry(rows, width, expectedLength) {
+  const boxes = await rows.evaluateAll((items) => items.map(item => {
+    const main = item.querySelector('.upload-row-main');
+    const mainBox = main.getBoundingClientRect();
+    const areas = Array.from(main.children, el => el.getBoundingClientRect());
+    const title = main.querySelector('.upload-row-filename');
+    const range = document.createRange();
+    range.selectNodeContents(title);
+    const titleBox = title.getBoundingClientRect();
+    const text = Array.from(range.getClientRects()).filter(box => box.top < titleBox.bottom - 1);
+    const wrapped = new Set(text.map(box => Math.round(box.top))).size;
+    const titleTruncated = title.scrollHeight > title.clientHeight + 1;
+    const inside = (area, outer) => area.left >= outer.left - 1 && area.right <= outer.right + 1
+      && area.top >= outer.top - 1 && area.bottom <= outer.bottom + 1;
+    const overlapping = (a, b) => a.right > b.left + 1 && b.right > a.left + 1 && a.bottom > b.top + 1 && b.bottom > a.top + 1;
+    const controls = Array.from(main.querySelectorAll('.upload-row-actions .button'));
+    return {
+      name: title.textContent,
+      height: Math.round(item.getBoundingClientRect().height),
+      thumb: Math.round(main.querySelector('.queue-preview').getBoundingClientRect().width),
+      wrapped,
+      clips: (titleTruncated && title.textContent.length <= 100)
+        || !text.every(box => box.right <= titleBox.right + 1 && box.left >= titleBox.left - 1)
+        || controls.some(el => el.scrollWidth > el.clientWidth + 1),
+      overlaps: areas.some((box, index) => areas.slice(index + 1).some(other => overlapping(box, other))),
+      outside: !areas.every(box => inside(box, mainBox)) || mainBox.right > innerWidth,
+    };
+  }));
+  assert.equal(boxes.length, expectedLength);
+  for (const row of boxes) {
+    const diagnostic = `${width}px: ${JSON.stringify(row)}`;
+    assert.ok(!row.clips && !row.overlaps && !row.outside, diagnostic);
+    assert.ok(row.thumb >= 56 && row.thumb <= 72, diagnostic);
+    assert.ok(row.wrapped > 0 && row.wrapped <= 2, diagnostic);
+    if (width >= 1024 && row.name.length < 100) assert.ok(row.height >= 80 && row.height <= 110, diagnostic);
+    if (width <= 390) assert.ok(row.height <= 245, diagnostic);
+  }
+  return boxes.map(({ name, height }) => ({ name, height }));
+}
+
 try {
   const context = await browser.newContext({viewport:{width:1440,height:1000},reducedMotion:'reduce',serviceWorkers:'block'});
   const config = await (await context.request.get(new URL('/runtime-config.json',origin).href)).json();
   assert.equal(config.dataSource.mode,'offline');
   const page=await context.newPage();
-  const uploads=[], external=[], unexpectedWrites=[], errors=[];
+  const uploads=[], external=[], unexpectedWrites=[], errors=[], mediaReads=[];
+  let finishUploads;
+  const waitForTransferObservation = new Promise(resolve => { finishUploads = resolve; });
   page.on('pageerror',e=>errors.push(e.message));
   const ai='p2-semantic-v6', storage='p1-storage-v2';
   const catalog={enabled:true,capabilities:[],default_plan:storage,plans:[{version:storage,ai:false,available:true},{version:ai,ai:true,available:true}]};
-  await page.route('**/*',route=>{
+  const uuid = number => `00000000-0000-4000-8000-${String(number).padStart(12,'0')}`;
+  const longFilename = 'synthetic-' + 'LongFilenameWithoutSpaces'.repeat(5) + '.png';
+  const observations = [
+    { filename: 'processing.png', job: 'running', ai: 'running', security: 'passed', storage: 'stored' },
+    { filename: 'retry.png', job: 'retry_wait', ai: 'retry_wait', security: 'passed', storage: 'stored' },
+    { filename: 'completed.png', job: 'succeeded', ai: 'succeeded', security: 'passed', storage: 'stored' },
+    { filename: 'rejected.png', job: 'failed', ai: 'disabled', security: 'rejected', storage: 'failed' },
+    { filename: longFilename, job: 'failed', ai: 'blocked', security: 'passed', storage: 'needs_reconciliation' },
+  ];
+  const receipts = observations.map((row, index) => ({
+    idempotency_key: `fixture-receipt-${index}`, job_id: uuid(index+1), asset_id: uuid(index+11),
+    asset_revision: 1, plan_version: ai, state: row.job, batch: 'fixture-batch',
+    original_filename: row.filename, input: { size_bytes: 987654 },
+  }));
+  const jobs = new Map(receipts.map((receipt, index) => {
+    const row = observations[index];
+    const verified = row.security === 'passed' && row.storage === 'stored';
+    const steps = [{ id: uuid(index+21), name: 'vision', state: row.job, attempt: 1,
+      ...(row.job === 'retry_wait' ? { blocked: { reason: 'waiting_for_provider_capacity' } } : {}),
+      ...(row.job === 'running' ? { execution: { attempt: 1, phase: 'provider_http_exchange', worker_role: 'worker-vision', provider_request_count: 1 } } : {}),
+    }];
+    return [`/v1/jobs/${receipt.job_id}`, {
+      id: receipt.job_id, asset: { id: receipt.asset_id, revision: 1 }, plan_version: ai, state: row.job, last_event_seq: 3, steps,
+      dimensions: { security: { state: row.security, preview_available: verified }, ai: row.ai, ingestion: row.storage },
+      storage: verified ? { state: 'stored', booru_instance: 'fixture', post_id: index+1 }
+        : { state: row.storage === 'needs_reconciliation' ? 'uncertain' : row.storage },
+      progress: { completed: 1, known: 2, expansion_final: true },
+    }];
+  }));
+  const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3iUAAAAASUVORK5CYII=', 'base64');
+  await page.route('**/*',async route=>{
     const request=route.request(),url=new URL(request.url()),p=url.pathname;
     if(url.origin!==origin.origin){external.push(url.origin);return route.abort();}
     const json=(body,status=200)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(body)});
@@ -22,9 +94,15 @@ try {
     if(p==='/v1/system/ai')return json(catalog);
     if(p==='/v1/uploads'&&request.method()==='POST'){
       uploads.push(Object.fromEntries(url.searchParams));
+      await waitForTransferObservation;
       return json({error:{code:'forbidden',message:'Fixture blocks storage'}},403);
     }
-    if(p==='/v1/uploads')return json({receipts:[],next_cursor:null});
+    if(p==='/v1/uploads')return json({receipts: url.searchParams.has('idempotency_key') ? [] : receipts,next_cursor:null});
+    if(jobs.has(p))return json(jobs.get(p));
+    if(p.endsWith('/media/preview')){
+      mediaReads.push(p);
+      return route.fulfill({contentType:'image/png',body:pixel});
+    }
     if(p.startsWith('/v1/')||p.startsWith('/health/')){
       if(request.method()!=='GET')unexpectedWrites.push(p);
       return json({error:{code:'unavailable'}},503);
@@ -52,7 +130,9 @@ try {
   await group.getByText(/請先確認本批圖片及衍生資料可外傳/).waitFor();
   assert.equal(await consent.evaluate(el=>el===document.activeElement),true);
   assert.equal(uploads.length,0);
-  assert.equal(await page.locator('.upload-item').count(),1);
+  const localRows = page.locator('.upload-item:not(.upload-receipt-item)');
+  const recoveredRows = page.locator('.upload-receipt-item');
+  assert.equal(await localRows.count(),1);
   await consent.check();
   await add('two.png');
   assert.equal(await page.locator('.global-upload').count(), 0, 'queue shortcut must not cover its own workspace controls');
@@ -62,30 +142,103 @@ try {
   assert.equal(await consent.count(),0);
   await plan.selectOption(ai);
   assert.equal(await consent.isChecked(),false);
-  for(const width of [768,390,320]){
+  await recoveredRows.filter({hasText:'processing.png'}).getByRole('group', {name:'階段狀態'}).getByText('AI：處理中', {exact:true}).waitFor();
+  await recoveredRows.filter({hasText:'processing.png'}).getByRole('group', {name:'階段狀態'}).getByText('儲存：已儲存', {exact:true}).waitFor();
+  await recoveredRows.filter({hasText:'retry.png'}).getByText('等待 Provider 容量', {exact:true}).waitFor();
+  await recoveredRows.filter({hasText:'completed.png'}).getByRole('group', {name:'階段狀態'}).getByText('工作：已完成', {exact:true}).waitFor();
+  await recoveredRows.filter({hasText:'rejected.png'}).getByRole('group', {name:'階段狀態'}).getByText('安全：已拒絕', {exact:true}).waitFor();
+  await recoveredRows.filter({hasText:longFilename}).getByText('須完成儲存對帳才能移除', {exact:true}).waitFor();
+  assert.equal(await recoveredRows.locator('img').count(),3);
+  assert.equal(await localRows.locator('img').count(),0);
+  assert.ok(mediaReads.every(path => receipts.slice(0,3).some(r => path.includes(r.asset_id))));
+
+  const output = '.artifacts/frontend-ux';
+  await mkdir(output, { recursive: true });
+  const queue = page.locator('.upload-unified-queue');
+  const dimensions = {};
+  for (const width of [1440,1024,768,390,320]) {
     await page.setViewportSize({width,height:900});
     assert.ok(await group.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'submit group must not overflow');
     assert.ok(await consent.isVisible());
     assert.ok(await submit.isVisible());
+    dimensions[width] = (await assertRowGeometry(page.locator('.upload-item'), width, 7)).map(box => box.height);
+    if (width === 1440) await queue.screenshot({ path: output + '/upload-queue-desktop.png' });
+    if (width === 320) {
+      await page.emulateMedia({colorScheme:'dark'});
+      await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+      await assertRowGeometry(page.locator('.upload-item'), width, 7);
+      await queue.screenshot({ path: output + '/upload-queue-mobile-dark.png' });
+      await page.emulateMedia({colorScheme:'light'});
+    }
   }
+  console.log('Collapsed queue row heights:', JSON.stringify(dimensions));
+
+  const processing = recoveredRows.filter({hasText:'processing.png'});
+  const trigger = processing.getByRole('button',{name:'詳細資料',exact:true});
+  assert.equal(await processing.getByRole('button',{name:'處理步驟'}).count(),0);
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  await processing.getByRole('button',{name:'處理步驟'}).click();
+  await processing.locator('.information-disclosure-body:visible').getByText(/視覺分析 · HTTP 傳送/).waitFor();
+  await processing.getByRole('button',{name:'識別資料'}).click();
+  await processing.getByText(receipts[0].idempotency_key,{exact:true}).waitFor();
+  await processing.getByRole('button',{name:'執行來源'}).click();
+  await processing.getByText(/嘗試 1 · worker-vision/).waitFor();
+  await processing.getByRole('button',{name:'診斷與操作限制'}).click();
+  await processing.getByText(/收據僅供查閱/).waitFor();
+  assert.equal(await page.locator('.upload-details-toggle[aria-expanded="true"]').count(),1);
+  assert.equal(await processing.getByRole('link', {name:'查看圖片'}).getAttribute('href'),'/posts/fixture/1');
+  assert.equal(await processing.getByRole('link', {name:'工作詳細'}).getAttribute('href'),`/jobs/${receipts[0].job_id}`);
+  assert.ok(await processing.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'expanded row must fit at 320px');
+  await page.setViewportSize({width:320,height:1750});
+  await processing.screenshot({ path: output + '/upload-queue-expanded-mobile.png' });
   await page.setViewportSize({width:1440,height:1000});
-  const output = '.artifacts/frontend-ux';
-  await mkdir(output, { recursive: true });
-  await page.screenshot({ path: output + '/upload-confirmation.png', fullPage: true });
+  await processing.screenshot({ path: output + '/upload-queue-expanded-desktop.png' });
+  await processing.getByRole('button',{name:'收合詳細'}).click();
+  const longRow = recoveredRows.filter({hasText:longFilename});
+  await longRow.getByRole('button',{name:'詳細資料',exact:true}).click();
+  await longRow.getByRole('button',{name:'識別資料'}).click();
+  await longRow.locator('.upload-row-details').getByText(longFilename,{exact:true}).waitFor();
+  await longRow.getByRole('button',{name:'收合詳細'}).click();
+
   await consent.check();
-  await Promise.all([page.waitForRequest(r=>r.method()==='POST'&&new URL(r.url()).pathname==='/v1/uploads'),submit.click()]);
+  const observeUpload = filename => page.waitForRequest(request => {
+    const url = new URL(request.url());
+    return request.method() === 'POST' && url.pathname === '/v1/uploads' && url.searchParams.get('filename') === filename;
+  });
+  await Promise.all([observeUpload('one.png'), observeUpload('two.png'), submit.click()]);
   await group.getByText('已確認送出 2 個項目。',{exact:true}).waitFor();
-  assert.ok(uploads.length>=1);
+  await localRows.filter({hasText:'傳輸中'}).nth(1).waitFor();
+  await assertRowGeometry(localRows, 1440, 2);
+  assert.equal(await localRows.locator('img').count(),0);
+  assert.equal(await localRows.getByRole('button',{name:'取消',exact:true}).count(),2);
+  assert.equal(await localRows.getByRole('button',{name:/^移除 /}).count(),0);
+  await queue.screenshot({ path: output + '/upload-queue-transferring.png' });
+  await page.setViewportSize({width:320,height:900});
+  await assertRowGeometry(localRows, 320, 2);
+  await page.setViewportSize({width:1440,height:1000});
+  const transferring = localRows.first();
+  await transferring.getByRole('button',{name:'詳細資料',exact:true}).click();
+  await transferring.getByRole('button',{name:'診斷與操作限制'}).click();
+  await transferring.getByText('檔案仍在傳輸中，請先取消。',{exact:true}).waitFor();
+  await transferring.getByRole('button',{name:'收合詳細'}).click();
+  assert.equal(uploads.length,2);
   assert.ok(uploads.every(u=>u.plan===ai&&u.external_transfer==='approve'));
   assert.equal(await consent.isChecked(),false);
+  finishUploads();
   const failed=page.locator('.upload-item:not(.upload-receipt-item)').filter({hasText:'傳輸失敗'});
   await failed.nth(1).waitFor();
+  await assertRowGeometry(localRows, 1440, 2);
+  await page.setViewportSize({width:320,height:900});
+  await assertRowGeometry(localRows, 320, 2);
+  await page.setViewportSize({width:1440,height:1000});
   const sentCount=uploads.length;
   await failed.first().getByRole('button',{name:/移除 .*\.png/}).click();
   assert.equal(await failed.count(),1);
   await page.getByRole('button',{name:'清除已結束／失敗項目',exact:true}).click();
   assert.equal(await page.locator('.upload-item:not(.upload-receipt-item)').count(),0);
   assert.equal(uploads.length,sentCount,'local removal must not send another upload');
+  assert.equal(await recoveredRows.count(),5,'local removal and clear must preserve receipts');
   assert.deepEqual(unexpectedWrites,[]);assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
-  console.log('Upload confirmation fixture passed: adjacency, deferred consent validation, focus, batch reset, plan reset and responsive layout.');
+  console.log('Upload confirmation and compact queue fixture passed.');
 } finally { await browser.close(); }
