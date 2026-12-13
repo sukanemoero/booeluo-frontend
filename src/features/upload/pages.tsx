@@ -13,6 +13,9 @@ import { useRequest } from '../../shared/use-request.ts';
 import { uploadTracks, processingTracks, safePreview, type Track } from './progress.ts';
 import { CompactToolbar, SummaryStrip, TechnicalDetails, WrappingTabs } from '../../shared/ui/Information.tsx';
 import './submission.css';
+import type { ViewerRatingMode } from '../image-viewer/index.ts';
+import { deletionVisibility, type DeletionController } from '../library/index.ts';
+import { useDeletionRecords } from '../library/ui.ts';
 const labels: Record<string, string> = { awaiting_confirmation: '待確認送出', local_queued: '等待上傳', paused: '已暫停', blocked: '受阻', client_rejected: '本機規則拒絕', canceled: '已取消', transferring: '傳輸中', transferred: '已受理', transfer_failed: '傳輸未確認', unknown: '尚未確認', not_accepted: '未受理', acceptance_unknown: '受理結果未知', staged: '已受理', not_checked: '尚未檢查', pending: '等待處理', scanning: '掃描中', validating: '驗證中', passed: '已通過', rejected: '已拒絕', not_started: '尚未開始', queued: '排隊中', running: '處理中', retry_wait: '等待重試', needs_reconciliation: '待對帳', duplicate: '圖片已存在', stored: '已儲存', failed: '失敗', disabled: '已停用', partial: '部分完成', succeeded: '已完成', superseded: '已取代', cancel_requested: '取消確認中' };
 const label = (value: string) => labels[value] ?? value;
 const issue = (item: UploadDisplayItem) => item.acceptance === 'acceptance_unknown' || item.storageUncertain === true || ['receipt_unknown','job_unknown','job_blocked','rejected'].includes(item.cancellation ?? '') || ['blocked','client_rejected','transfer_failed'].includes(item.transfer) || ['blocked','rejected'].includes(item.security) || ['failed','needs_reconciliation'].includes(item.ingestion) || ['failed','blocked','partial'].includes(item.ai) || item.jobState === 'failed' || item.outcome === 'partial' || item.followState === 'unavailable';
@@ -34,7 +37,7 @@ const planNames: Readonly<Record<UploadPlan, string>> = { 'p1-storage-v2': '僅�
 const cancelReason = (queue: UploadQueuePort, item: QueueItem): string | null => queue.cancellationReason ? queue.cancellationReason(item.id) : '取消功能尚未提供。';
 const retryable = (item: QueueItem) => !item.cancellation && ['blocked','transfer_failed'].includes(item.transfer);
 const cancelLabels: Record<string,string> = { receipt_pending:'查證受理中',receipt_unknown:'受理結果仍未知',job_waiting:'等待取消工作',job_sending:'提出取消中',job_pending:'已提出取消，等待後端',job_unknown:'取消結果未知',job_blocked:'工作取消受阻',confirmed:'已確認取消',finished:'工作已結束',rejected:'取消請求被拒絕' };
-export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = null, readReceiptJob }: { api: UploadAPI; queue: UploadQueuePort; config: UploadConfig; analysisEnabled: boolean; planCatalog?: UploadPlanCatalog | null; readReceiptJob?: ReadReceiptJob }) {
+export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = null, readReceiptJob, ratingDisplay='show', deletion=null }: { api: UploadAPI; queue: UploadQueuePort; config: UploadConfig; analysisEnabled: boolean; planCatalog?: UploadPlanCatalog | null; readReceiptJob?: ReadReceiptJob; ratingDisplay?:ViewerRatingMode; deletion?:DeletionController|null }) {
   const snapshot = useSyncExternalStore(queue.subscribe, queue.getSnapshot);
   const [tags, setTags] = useState(''); const [source, setSource] = useState('');
   const [analyze, setAnalyze] = useState(false); // Offline metadata only.
@@ -77,7 +80,7 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
     if (live) setApproval(null);
   }
   const visible = snapshot.items.filter(item => matchesQueueFilter(item, filter));
-  const canStart = live ? draftIds.length > 0 && !!queue.confirm : !snapshot.paused && snapshot.items.some((item) => ['local_queued','blocked'].includes(item.transfer));
+  const canStart = live ? draftIds.length > 0 && !!queue.confirm && planAllowed : !snapshot.paused && snapshot.items.some((item) => ['local_queued','blocked'].includes(item.transfer));
   const cancelableItems = snapshot.items.filter(item => cancelReason(queue, item) === null);
   const retryItems = snapshot.items.filter(retryable);
   function executeCancel() {
@@ -158,9 +161,9 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
       {!live && <p className="small" aria-live="polite">{notice}</p>}
       {!live && visible.length === 0 ? <EmptyState icon="upload" title={t.queueEmpty} description={t.queueNote} /> :
         <ul className="upload-items">
-          {visible.map((item) => <UploadRow key={item.id} item={item} queue={queue} selected={selected.has(item.id)} onSelect={checked=>setSelected(old=>{const next=new Set(old);if(checked)next.add(item.id);else next.delete(item.id);return next;})} onCancel={()=>setCancelTargets([item.id])} onRetry={()=>setRetryTargets([item.id])} />)}
+          {visible.map((item) => <UploadRow key={item.id} item={item} queue={queue} ratingDisplay={ratingDisplay} deletion={deletion} selected={selected.has(item.id)} onSelect={checked=>setSelected(old=>{const next=new Set(old);if(checked)next.add(item.id);else next.delete(item.id);return next;})} onCancel={()=>setCancelTargets([item.id])} onRetry={()=>setRetryTargets([item.id])} />)}
           {live && visible.length===0 && <li className="upload-source-note muted small">目前篩選沒有本機項目。</li>}
-          {live && historyOpen && <ReceiptHistory api={api} items={snapshot.items} readJob={readReceiptJob} filter={filter}/>}
+          {live && historyOpen && <ReceiptHistory api={api} items={snapshot.items} readJob={readReceiptJob} filter={filter} ratingDisplay={ratingDisplay} deletion={deletion}/>}
         </ul>}
       <div className="panel-footer muted small">{live ? '重新整理會失去未受理的本機檔案；已受理工作可由收據及任務頁找回。清除列表不會刪除圖片。' : t.queueNote}</div>
     </section>
@@ -185,10 +188,10 @@ function UploadProgress({ item }: { item: UploadDisplayItem }) {
 function PipelineLegend() {
   return <details className="pipeline-legend"><summary>進度圖例</summary><div className="pipeline-legend-items">{Object.entries(trackLabels).map(([state, text]) => <span key={state}><span className={`legend-swatch track-${state}`} />{text}</span>)}</div><p className="muted small">第一列依序為傳輸、受理、安全檢查、儲存、AI 分析。第二列是後端實際工作步驟；指向或聚焦各線段可查看名稱。只有傳輸使用真實百分比。</p></details>;
 }
-function UploadRow({ item, queue, selected, onSelect, onCancel, onRetry }: { item: QueueItem; queue: UploadQueuePort; selected: boolean; onSelect: (checked:boolean)=>void; onCancel: ()=>void; onRetry: ()=>void }) {
+function UploadRow({ item, queue, selected, onSelect, onCancel, onRetry, ratingDisplay, deletion }: { item: QueueItem; queue: UploadQueuePort; selected: boolean; onSelect: (checked:boolean)=>void; onCancel: ()=>void; onRetry: ()=>void; ratingDisplay:ViewerRatingMode; deletion:DeletionController|null }) {
   const unavailable = cancelReason(queue,item);
   const removal = queueRemovalReason(item);
-  return <UploadRowView item={item} live={queue.mode === 'live'} selection={<label className="checkbox-label"><input type="checkbox" aria-label={'選取 '+item.name} checked={selected && !unavailable} disabled={!!unavailable} onChange={e=>onSelect(e.target.checked)}/></label>} controls={<>
+  return <UploadRowView item={item} live={queue.mode === 'live'} ratingDisplay={ratingDisplay} deletion={deletion} selection={<label className="checkbox-label"><input type="checkbox" aria-label={'選取 '+item.name} checked={selected && !unavailable} disabled={!!unavailable} onChange={e=>onSelect(e.target.checked)}/></label>} controls={<>
       {retryable(item) && <button className="icon-button" disabled={queue.getSnapshot().paused} aria-label={t.retry+' '+item.name} onClick={onRetry}><Icon name="refresh" /></button>}
       <button className="button small-button" disabled={!!unavailable} onClick={onCancel}>{t.cancel}</button>
       {unavailable && <small className="muted">{unavailable}</small>}
@@ -198,16 +201,19 @@ function UploadRow({ item, queue, selected, onSelect, onCancel, onRetry }: { ite
     </>}/>;
 }
 
-function UploadRowView({ item, live, receipt = false, selection, controls }: { item: UploadDisplayItem; live: boolean; receipt?: boolean; selection?: ReactNode; controls?: ReactNode }) {
+function UploadRowView({ item, live, receipt = false, selection, controls, ratingDisplay, deletion }: { item: UploadDisplayItem; live: boolean; receipt?: boolean; selection?: ReactNode; controls?: ReactNode; ratingDisplay:ViewerRatingMode; deletion:DeletionController|null }) {
   const [failedPreview, setFailedPreview] = useState<string | null>(null);
-  const preview = safePreview(item);
-  const fallback = item.security === 'passed' && item.ingestion === 'stored' && item.followState === 'observed' && item.post && /^[1-9][0-9]{0,15}$/.test(item.post.postId) ? `/v1/booru/posts/${item.post.postId}/media/preview` : null;
+  const deleted=useDeletionRecords(deletion);
+  // Upload job projections do not include a trusted content rating.
+  const concealed=ratingDisplay!=='show'||deletionVisibility(deleted,item.post,item.assetId)!=='visible';
+  const preview = concealed?null:safePreview(item);
+  const fallback = !concealed && item.security === 'passed' && item.ingestion === 'stored' && item.followState === 'observed' && item.post && /^[1-9][0-9]{0,15}$/.test(item.post.postId) ? `/v1/booru/posts/${item.post.postId}/media/preview` : null;
   const [failedFallback, setFailedFallback] = useState<string | null>(null);
   const visiblePreview = preview && preview !== failedPreview ? preview : fallback && fallback !== failedFallback && fallback !== failedPreview ? fallback : null;
   const tone = item.transfer === 'blocked' && !live ? 'offline' : issue(item) ? 'warning' : (item.ingestion === 'stored'||item.exactReused) ? 'good' : 'neutral';
   return <li className={'upload-item' + (receipt ? ' upload-receipt-item' : '')}>
     {selection}
-    <div className="file-placeholder queue-preview" title={visiblePreview ? '後端授權縮圖' : item.ingestion === 'stored' ? '縮圖尚未取得' : '等待安全檢查及入庫'}>{visiblePreview ? <img key={visiblePreview} className="queue-safe-preview" src={visiblePreview} alt="已儲存圖片" loading="lazy" decoding="async" onError={() => { if (visiblePreview === preview) setFailedPreview(visiblePreview); else setFailedFallback(visiblePreview); }} /> : <Icon name={item.ingestion === 'stored' ? 'check' : 'image'} />}</div>
+    <div className="file-placeholder queue-preview" title={concealed?'依圖片分級偏好或生命週期遮蔽':visiblePreview ? '後端授權縮圖' : item.ingestion === 'stored' ? '縮圖尚未取得' : '等待安全檢查及入庫'}>{visiblePreview ? <img key={visiblePreview} className="queue-safe-preview" src={visiblePreview} alt="已儲存圖片" loading="lazy" decoding="async" onError={() => { if (visiblePreview === preview) setFailedPreview(visiblePreview); else setFailedFallback(visiblePreview); }} /> : <Icon name={item.ingestion === 'stored' ? 'check' : 'image'} />}</div>
     <div className="upload-info"><strong title={item.name}>{item.name}</strong><span className="muted small">{item.size === null ? '檔案大小未提供' : formatBytes(item.size)}{item.reason ? ` · ${item.reason === 'offline' ? '離線' : item.reason}` : ''}</span>
       {live ? <UploadProgress item={item} /> : <span className="small muted">{label(item.acceptance)} / {t.notChecked} / {t.notStored}</span>}
       {item.plan && <span className="muted small">{isUploadPlan(item.plan)?planNames[item.plan]:item.plan}{item.writebackOptOut ? ' · 要求不自動寫回' : ''}{item.writebackReason ? ` · 受理：${item.writebackReason}` : ''}</span>}
@@ -235,7 +241,7 @@ export function UploadPanel({ queue }: { queue: UploadQueuePort }) {
   if (snapshot.items.length === 0) return null;
   return <Link className="global-upload" href="/upload"><span className="global-upload-icon"><Icon name="upload" /></span><span><strong>{t.queue}<span className="count-chip">{snapshot.items.length}</span></strong><small>{queue.mode === 'live' ? `${snapshot.items.filter((i) => i.transfer === 'transferring').length} 傳輸中 · ${snapshot.items.filter((i) => i.ingestion === 'stored').length} 已儲存` : t.notAccepted + ' · ' + t.notStored}</small></span><Icon name="chevron" /></Link>;
 }
-function ReceiptHistory({ api, items, readJob, filter }: { api: UploadAPI; items: readonly QueueItem[]; readJob: ReadReceiptJob | undefined; filter: QueueFilter }) {
+function ReceiptHistory({ api, items, readJob, filter, ratingDisplay, deletion }: { api: UploadAPI; items: readonly QueueItem[]; readJob: ReadReceiptJob | undefined; filter: QueueFilter; ratingDisplay:ViewerRatingMode; deletion:DeletionController|null }) {
   const [cursor, setCursor] = useState<string | null>(null);
   const result = useRequest(useCallback((signal: AbortSignal) => api.listReceipts({ limit: 50, ...(cursor ? { cursor } : {}) }, { signal }), [api, cursor]));
   const receipts = result.phase === 'success' ? result.data.items : null;
@@ -279,7 +285,7 @@ function ReceiptHistory({ api, items, readJob, filter }: { api: UploadAPI; items
     <li id="upload-history-section" className="upload-source-note"><span className="small muted">後端受理收據 · 與本機佇列獨立，已匹配的項目不重複列出。</span><button type="button" className="button small-button" onClick={result.refresh}>重新查詢收據</button></li>
     {result.phase==='loading'?<li><Loading/></li>:result.phase==='error'?<li><OfflineState error={result.error} retry={result.refresh} compact/></li>:<>
       {rows.length===0&&<li className="upload-source-note muted small">本頁沒有其他符合篩選的收據。</li>}
-      {rows.map(item=><UploadRowView key={'receipt:'+item.idempotencyKey} item={item} live receipt/>)}
+      {rows.map(item=><UploadRowView key={'receipt:'+item.idempotencyKey} item={item} live receipt ratingDisplay={ratingDisplay} deletion={deletion}/>)}
       <li className="panel-footer button-row"><button type="button" className="button small-button" disabled={!cursor} onClick={()=>setCursor(null)}>第一頁</button><button type="button" className="button small-button" disabled={!result.data.nextCursor} onClick={()=>setCursor(result.data.nextCursor)}>下一頁</button><span className="small muted">本頁 {result.data.items.length} 筆收據 · 顯示 {rows.length} 筆其他項目</span></li>
     </>}
   </>;
