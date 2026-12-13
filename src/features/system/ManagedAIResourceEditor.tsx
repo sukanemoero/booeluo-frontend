@@ -1,9 +1,8 @@
 import { useCallback,useEffect,useState } from 'react';
 import type { FormEvent } from 'react';
 import { aiBindings,aiItems,aiObject,vectorBindings,validAIID,type AIBinding,type AIDefinition,type AIKind,type AIObject,type AIRef,type AIPrices,type AIConnection,type AIAdapterOptions } from '../../core/managed-ai.ts';
-import { useRequest } from '../../shared/use-request.ts';
 import { AppError } from '../../core/errors.ts';
-import { AIActionResult,AIFields,AIProperties,AIWriteReason,BindingField,RefFields,readRef,textValue,numValue,useAIAction } from './managed-ai-ui.tsx';
+import { AIActionResult,AIFields,AIProperties,AIWriteReason,BindingField,RefFields,readRef,textValue,numValue,useAIAction, useAIRequest } from './managed-ai-ui.tsx';
 import type { ManagedAIAPI } from './managed-ai.ts';
 import { display, resourceVM } from './managed-ai-view-model.ts';
 
@@ -11,7 +10,7 @@ const singular={connections:'connection',models:'model',profiles:'profile',strat
 const emptyRef={id:'',revision:0};
 export function RevisionPicker({api,kind,label,value,onChange}:{api:ManagedAIAPI;kind:AIKind;label:string;value:AIRef;onChange:(r:AIRef)=>void}){
  const [after,setAfter]=useState<string|undefined>();
- const list=useRequest(useCallback(signal=>api.list(kind,after,{signal}),[api,kind,after]));
+ const list=useAIRequest(useCallback(signal=>api.list(kind,after,{signal}),[api,kind,after]));
  return <div><RefFields label={label+'（精確版本）'} value={value} onChange={onChange}/><label>從已儲存 {kind} 選擇
  <select value="" onChange={e=>{const row=list.phase==='success'?aiItems(list.data.items).find(r=>r.id===e.target.value):undefined;const ref=readRef(row);if(ref)onChange(ref);}}>
  <option value="">手動輸入，或選擇最新 Revision</option>{list.phase==='success'&&aiItems(list.data.items).map(r=><option value={String(r.id)} key={String(r.id)}>{String(r.id)} · r{String(r.revision)}</option>)}</select></label>
