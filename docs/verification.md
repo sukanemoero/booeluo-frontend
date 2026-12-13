@@ -143,3 +143,52 @@ provider inference acceptance. Backend commit `4ea1a19ad273` adds opt-in startup
 bootstrap, one-command initial import/publication and consolidated AI status.
 Those new flows still require pinned build and live verification. No new
 frontend API, provider transport or browser deployment control is introduced.
+
+## Frontend UX integration — 2026-12-13
+
+All four frontend work packages were merged, in order, into the local
+`integration/frontend-ux` branch from
+`7da3c41e4df385834431a350a57aaf31abc02f75f1c85f70753d54d8bcf5b5b5`.
+Each feature branch contained the same Foundation commit. The merges did not
+conflict. No branch was pushed or advanced during this verification.
+
+| Work package | Source tip | Merge |
+|---|---|---|
+| Foundation | `c30d99e4ddddb2e885f570f8a34ca84ca0c5f6839028d88d8772dcfcc91797ec` | `356c5e913221aa5c5d69b4d7195e95efc03cc5d69936305007e6aa94180d9865` |
+| Processing | `69ba5afcb1f23ec9764bf2f28b9b7eb302ea42c25e0351a582ab10bd09ecf472` | `8fbeba5b7916d6d1e4e5b6e25a3c97cf0a46ba8b3da80660e1d7e11f6c100b41` |
+| Monitor | `1eefc53da87a7bebbd2b922918d7f301fb76f2a7b0a6a8f50687a40c1f60cb84` | `d4d8f41db14921610c57d611962a0a25bb592ba2d6f4ecfa6a05af6119ebf0d2` |
+| Managed AI | `8db61d05c4e529a1926956e2cc0a348c43b819155bb0127058290db39bfeeb80` | `69b1bd4146af200ad5da6c6f2531780e91bca12ec89845f1d0f3fa46a532860e` |
+
+Tested source:
+`3c90fade6fb5bbd13962f551ab79b7a51d3ea1c7b648b3d14952930fdc3eb652`.
+The subsequent verification commit changes documentation only.
+Integration fixes covered 320px header overflow, Viewer history restoration,
+Graph/Atlas/Review deep links, the upload selector label and redundant queue
+shortcut, and health probe cancellation while the app is hidden or the browser
+is offline. Initial failures from older search and workspace fixtures were
+corrected without weakening consent or permission checks.
+
+| Gate | Outcome |
+|---|---|
+| `corepack yarn install --immutable` | Passed; lockfile unchanged |
+| `corepack yarn typecheck:core`, `corepack yarn check` | Passed; config, boundaries, complete typecheck, 223 unit tests and build |
+| `corepack yarn test:build-privacy` | Passed; 20 emitted browser files checked |
+| `corepack yarn test:browser:install` | Passed using Playwright's Linux fallback build |
+| `corepack yarn test:e2e`, `corepack yarn test:e2e:content-rating` | Passed against explicit Offline Mode preview |
+| `corepack yarn node tests/e2e/{inspector,operations,search,upload-confirmation,frontend-ux}.mjs` (run individually) | All five passed using intercepted synthetic responses |
+| `corepack yarn release:check` | Passed; local evidence prerequisites only |
+
+Toolchain: Node 24.18.0, Yarn 4.19.0, React/React DOM 19.2.8, TypeScript
+5.9.3, Vite 7.3.8, Playwright 1.57.0, Chromium 143.0.7499.4. Vite reported
+that Upload's UI entry has both static and dynamic imports; the warning did
+not prevent build or privacy checks. Screenshots were reviewed from the local,
+untracked `.artifacts/frontend-ux/` directory. See [Testing](testing.md) to
+reproduce the fixtures.
+
+Source cross-checks used the backend's OpenAPI and handlers on backend
+`dev` at `c29fd1d3fb28a9ebd55768ccb60b23e98d373552a82bfb93395910fb58313165`
+for jobs, health and Review, and `feat/dynamic-ai-provider-management` at
+`e0f4d80188e4ee01a05653e92d627f58e15a469bacf5c3ed9f8cec0be59b6b65` for
+managed releases and usage. Backend `dev` does not have those managed AI
+routes. A disposable matching backend was not started; Live Mode,
+provider inference, real admin actions and container acceptance were not run.
