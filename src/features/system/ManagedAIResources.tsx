@@ -11,6 +11,12 @@ import type { ManagedAIAPI } from './managed-ai.ts';
 type Section='head'|'revisions'|'dependencies'|'credential'|'test';
 const sectionLabels:Record<Section,string>={head:'定義與設定',revisions:'歷史版本',dependencies:'依賴與刪除',credential:'憑證',test:'測試'};
 function sameRef(a:AIRef|null,b:AIRef):boolean{return a?.id===b.id&&a.revision===b.revision;}
+function CredentialSummary({api,resource}:{api:ManagedAIAPI;resource:AIRef}){
+ const state=useAIRequest(useCallback(signal=>api.inspect('connections',resource.id,'credential',resource.revision,undefined,{signal}),[api,resource.id,resource.revision]));
+ return <div className="managed-ai-subsection"><div className="operations-toolbar"><h3>憑證摘要</h3><button type="button" className="button" onClick={state.refresh}>重新讀取</button></div>
+ <AIRead state={state}>{data=>sameRef(exactRef(data.connection),resource)?<ResourceRow primary={data.revoked===true?'已撤銷':data.configured===true?'已配置':data.configured===false?'未配置':'未確認'} secondary={'Credential Generation '+display(observedCount(data.generation))} status={<Badge tone={data.revoked===true?'warning':data.configured===true?'good':'neutral'}>僅中繼資料</Badge>}/>:<p>憑證回應與選取版本不符。</p>}</AIRead>
+ </div>;
+}
 function CredentialPanel({api,resource,enabled,auth}:{api:ManagedAIAPI;resource:AIRef;enabled:boolean;auth:string}){
  const state=useAIRequest(useCallback(signal=>api.inspect('connections',resource.id,'credential',resource.revision,undefined,{signal}),[api,resource.id,resource.revision]));
  const action=useAIAction();
@@ -70,7 +76,7 @@ function ResourceTest({api,kind,resource,enabled}:{api:ManagedAIAPI;kind:AIKind;
 }
 function ResourceDefinition({vm,data}:{vm:ResourceVM;data:AIObject}){
  return <>
- <AIProperties items={vm.fields.map(([label,value])=>[label,typeof value==='string'&&['資源 ID','Model ID','上游模型版本','核准端點','向量空間','Primary Profile','模型（精確版本）','連線'].includes(label)?<AICopy label={label} value={value}/>:display(value)] as const)}/>
+ <AIProperties items={vm.fields.map(([label,value])=>[label,typeof value==='string'&&['資源 ID','Model ID','上游模型版本','設定端點','向量空間','Primary Profile','模型（精確版本）','連線'].includes(label)?<AICopy label={label} value={value}/>:display(value)] as const)}/>
  <AIFields data={data}/>
  </>;
 }
@@ -89,7 +95,7 @@ function ResourceDetail({api,kind,data,vm,headRef,enabled,onChoose,onChanged,onR
  <AIWriteReason enabled={writable}/>
  {!latest&&<p>歷史版本定義唯讀，不會覆寫。</p>}
  {kind==='connections'&&<p className="muted">選擇「憑證」可查閱此精確版本的 Credential Generation 與配置狀態，不會載入 API Key。</p>}
- {editing&&latest?<ResourceEditor key={String(data.revision)} api={api} kind={kind} draft={data} enabled={writable} onClose={()=>setEditing(false)} onSaved={()=>{setEditing(false);onChanged();}}/>:<ResourceDefinition vm={vm} data={data}/>}
+ {editing&&latest?<ResourceEditor key={String(data.revision)} api={api} kind={kind} draft={data} enabled={writable} onClose={()=>setEditing(false)} onSaved={()=>{setEditing(false);onChanged();}}/>:<><ResourceDefinition vm={vm} data={data}/>{kind==='connections'&&<CredentialSummary api={api} resource={resource}/>}</>}
  </>}
  </>;
 }
@@ -127,13 +133,23 @@ function CreatePanel({api,kind,seed,enabled,onClose,onSaved}:{api:ManagedAIAPI;k
 export function ResourcePanel({api,kind,enabled,seed,onSeedUsed}:{api:ManagedAIAPI;kind:AIKind;enabled:boolean;seed:AIObject|null;onSeedUsed:()=>void}){
  const [cursor,setCursor]=useState<string|undefined>(),[query,setQuery]=useState(''),[selected,setSelected]=useState<string|null>(null),[creating,setCreating]=useState(!!seed);
  const origin=useRef<HTMLButtonElement|null>(null),createButton=useRef<HTMLButtonElement>(null);
+ const listHeading=useRef<HTMLParagraphElement>(null),restoreFocus=useRef(false);
  const state=useAIRequest(useCallback(signal=>api.list(kind,cursor,{signal}),[api,kind,cursor]));
  const writable=enabled&&state.phase==='success';
- const close=()=>{setCreating(false);setSelected(null);onSeedUsed();(origin.current?.isConnected?origin.current:createButton.current)?.focus();};
+ useEffect(()=>{
+  if(creating||selected||!restoreFocus.current)return;
+  restoreFocus.current=false;
+  const source=origin.current;
+  if(source?.isConnected&&!source.disabled)source.focus();
+  else if(createButton.current&&!createButton.current.disabled)createButton.current.focus();
+  else listHeading.current?.focus();
+ },[creating,selected]);
+ const close=()=>{restoreFocus.current=creating||selected!==null;setCreating(false);setSelected(null);onSeedUsed();};
  const selectPage=(next:string|undefined)=>{setCursor(next);close();};
  return <div className={'managed-ai-split'+(creating||selected?' has-detail':'')}>
  <AISection title={kindLabels[kind]+'清單'} refresh={state.refresh}>
  <AIWriteReason enabled={writable}/>
+ <p tabIndex={-1} ref={listHeading} className="muted managed-ai-detail-heading">草稿資源 · 選取項目檢視精確版本</p>
  <div className="operations-toolbar"><label>搜尋目前頁面<input type="search" value={query} onChange={e=>setQuery(e.target.value)}/></label><button ref={createButton} className="button" type="button" disabled={!writable||creating} onClick={e=>{origin.current=e.currentTarget;setSelected(null);setCreating(true);}}>建立資源</button></div>
  <AIRead state={state}>{data=>{
  const rows=aiItems(data.items).map(raw=>({raw,vm:resourceVM(kind,raw)}));
