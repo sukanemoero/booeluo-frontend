@@ -100,8 +100,8 @@ export function BindingsPanel({api,enabled}:{api:ManagedAIAPI;enabled:boolean}){
  {config&&<ResolvePreview key={String(config.revision)} api={api} revision={config.revision} enabled={enabled}/>}</>;
 }
 function Changes({draft,active}:{draft:AIObject;active:AIObject}){
- const a=activeVM(active).configuration,d=configurationVM(draft);
- if(!a||!d)return <p>精確配置差異未確認，請重新讀取。</p>;
+ const observed=activeVM(active),a=observed.configuration,d=configurationVM(draft);
+ if(!a||!d||observed.draftRevision!==d.revision)return <p>精確配置差異未確認，兩次回報的 Draft Revision 可能不同；請重新讀取。</p>;
  const changes=configurationChanges(a,d);
  return <><p>Draft r{d.revision} · {a.revision===0?'尚未發布 Active Release':'Active r'+a.revision}。{changes.length?changes.length+' 項候選內容差異。':'候選與已發布內容未見差異（Release Revision 可不同）。'}</p>
  {changes.length>0&&<div className="managed-ai-table-scroll" role="region" tabIndex={0} aria-label="精確配置差異（可水平捲動）"><table className="managed-ai-table"><thead><tr><th scope="col">資源 / 變更</th><th scope="col">Active</th><th scope="col">Draft</th></tr></thead><tbody>{changes.map(c=><tr key={c.group+':'+c.id}><th scope="row">{c.group} · {c.id}<div><Badge tone={c.before===null?'good':c.after===null?'warning':'active'}>{c.before===null?'新增':c.after===null?'移除':'變更'}</Badge></div></th><td>{c.before??'無此項目'}</td><td>{c.after??'無此項目'}</td></tr>)}</tbody></table></div>}
@@ -114,15 +114,17 @@ export function ConfigurationsPanel({api,enabled}:{api:ManagedAIAPI;enabled:bool
  const history=useAIRequest(useCallback(signal=>api.read('history',cursor,{signal}),[api,cursor]));
  const action=useAIAction();
  const draftConfig=draft.phase==='success'?configurationVM(draft.data):null;
- const activeConfig=active.phase==='success'?activeVM(active.data).configuration:null;
+ const activeObservation=active.phase==='success'?activeVM(active.data):null;
+ const activeConfig=activeObservation?.configuration??null;
  const draftRev=draftConfig?.revision??-1;
  const activeRev=activeConfig?.revision??-1;
- const can=enabled&&draftRev>=0&&activeRev>=0&&!action.busy&&!action.stale;
+ const consistent=activeObservation!==null&&activeObservation.draftRevision===draftRev;
+ const can=enabled&&draftRev>=0&&activeRev>=0&&consistent&&!action.busy&&!action.stale;
  const refresh=()=>{action.reset();setValidated(null);setRollback(null);draft.refresh();active.refresh();history.refresh();};
  return <><Notice>靜態驗證通過、發布成功、Runtime Ready 與 Inference Verified 是不同狀態。Rollback 建立新 Active Release，不修改舊 Job。</Notice>
  <AISection title="Active Release" refresh={refresh}><AIRead state={active}>{data=><><ReleaseSummary data={data}/>{activeConfig&&activeConfig.revision>0&&<details><summary>已發布的精確配置</summary><ConfigurationContents config={activeConfig}/></details>}<AIFields data={data}/></>}</AIRead></AISection>
  <AISection title="Draft 與變更"><AIRead state={draft}>{data=><>{draftConfig?<><ConfigurationCounts config={draftConfig}/>{active.phase==='success'&&<Changes draft={data} active={active.data}/>}<details><summary>候選精確配置</summary><ConfigurationContents config={draftConfig}/></details></>:<p>配置內容不完整，管理操作已停用。</p>}<AIFields data={data}/></>}</AIRead>
- <AIWriteReason enabled={can}/><div className="button-row">
+ <AIWriteReason enabled={can}/>{active.phase==='success'&&draft.phase==='success'&&!consistent&&<p className="muted">Active 與 Draft 回報不一致，發布及 Rollback 已停用；請重新讀取。</p>}<div className="button-row">
  <button type="button" className="button" disabled={!can||draftRev<1} onClick={()=>void action.run('執行指定 Draft 的靜態驗證？',async()=>{const result=await api.validate(draftRev,true);setValidated(result.valid===true&&result.revision===draftRev?draftRev:null);return result;})}>驗證 Draft</button>
  <button type="button" className="button" disabled={!can||draftRev<1||validated!==draftRev||draftRev===activeRev} onClick={()=>void action.run('將已驗證 Draft r'+draftRev+' 發布為新的 Active Release？',()=>api.publish('activate',draftRev,activeRev,true),()=>{setValidated(null);draft.refresh();active.refresh();history.refresh();})}>發布 Active Release</button>
  </div><p role="status">{validated!==null&&validated===draftRev?'Draft r'+validated+' 靜態驗證通過。':'尚未取得目前 Draft 的靜態驗證結果。'} 發布需要精確 Expected Active Revision；後端仍檢查 Runtime Gate。</p>
