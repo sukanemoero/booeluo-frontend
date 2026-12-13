@@ -143,3 +143,13 @@ provider inference acceptance. Backend commit `4ea1a19ad273` adds opt-in startup
 bootstrap, one-command initial import/publication and consolidated AI status.
 Those new flows still require pinned build and live verification. No new
 frontend API, provider transport or browser deployment control is introduced.
+
+### Invocation-scoped initial import
+
+Backend commit `e0f4d80188e4` moves first-release import intent to
+`IMPORT_AI=1` on install-plan/install/up/ai-up (default 0). Backend
+regression cases cover ignored dotenv, invalid mode/value, first startup,
+active-release retention, core recovery and rejection on ordinary updates.
+They were added, not executed by the editing agent. No frontend code or API
+schema change is required. Check matching backend runtime and plan
+availability independently after any deployment.

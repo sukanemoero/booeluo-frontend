@@ -121,13 +121,22 @@ backend YAML. Authenticated providers need the protected master key
 (`make ai-managed-key-init` and the documented
 `BOOELUO_AI_MASTER_KEY_FILE`). Do not regenerate an existing key. The backend
 documents `make up` for the complete existing library or `make ai-up` for
-AI-only startup; both include the static precheck. Optional
-`BOOELUO_AI_IMPORT_ON_INIT=true` imports and publishes the first legacy YAML
-configuration after role startup. Direct `make ai-import` does the same on a
-running managed stack; no review ID is required by default. Existing active
-releases bypass legacy files. See the backend lifecycle guide; apply only
+AI-only startup; both include the static precheck. Request a first v2 YAML
+import and publication explicitly with `make ai-up IMPORT_AI=1` (or
+`make up IMPORT_AI=1`); on a fresh library pass `IMPORT_AI=1` to both
+`install-plan` and `install INSTALL_CONFIRM=1`. It is an invocation-local
+Make option, not dotenv. Remove the obsolete `BOOELUO_AI_IMPORT_ON_INIT`
+setting. Direct `make ai-import` does the same on a running managed stack;
+no review ID is required by default. Existing active releases bypass legacy
+files. Ordinary startup, redeploy, upgrade and restart do not import. See the backend lifecycle guide; apply only
 after reviewing the selected config, migrations and backup.
 Do not switch a production collection or unfinished legacy jobs blindly.
+For compatible code changes, review/select the new Git revision separately,
+then use backend `make redeploy` and `make verify`. A cross-version/schema
+upgrade requires verified backup, migration review, drain/settlement and
+`make upgrade UPGRADE_CONFIRM=1`. Neither command fetches Git or syncs YAML.
+Later Managed provider configuration edits use the admin Registry and
+explicit candidate release; credential writes use generation CAS.
 
 In the independent frontend checkout:
 
@@ -137,6 +146,12 @@ git switch feat/dynamic-ai-provider-management
 git pull --ff-only origin feat/dynamic-ai-provider-management
 corepack yarn install --immutable
 ```
+
+For subsequent frontend updates, stop the local dev server, review the
+intended branch/revision, `git pull --ff-only`, repeat the immutable dependency
+install, and restart the server using the same local config and secret-file
+references. Backend migration remains a separate backend operation; do not
+overwrite local files or expose keys. No frontend deploy action is implied.
 
 Select the existing local Live Mode YAML (or copy the example to a local file
 if none exists). It must contain the actual loopback Processing API URL and

@@ -397,8 +397,10 @@ those fields. Backend authorization and publication checks remain authoritative.
 Backend commits `7ee945a1a560` and `4ea1a19ad273` implement an operator-only
 initial import and publication flow. `make ai-import` validates and publishes
 only the initial release; optional preview/review ID and draft-only mode
-remain available. Opt-in `BOOELUO_AI_IMPORT_ON_INIT=true` integrates first
-import with backend startup; existing active releases are retained.
+remain available. Backend commit `e0f4d80188e4` replaces the persistent
+bootstrap flag with invocation-only `IMPORT_AI=1` for install/up/ai-up.
+The old dotenv flag is ignored. Existing active releases are retained;
+ordinary updates and restarts do not import or sync YAML.
 No browser import route, credential readback or provider YAML proxy is added.
 Connection transport limits and the typed profile `adapter` options are
 explicitly projected by the local gateway. The editor displays and preserves
