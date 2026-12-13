@@ -30,6 +30,8 @@ export type Job = Readonly<{
   post: PostRef | null;
   assetId: string;
   plan: string;
+  /** Optional wire evidence; never inferred from the current active release. */
+  configurationRevision?: number | null;
   state: JobState;
   revision: number;
   cursor: string;

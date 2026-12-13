@@ -9,6 +9,8 @@ export type { UploadPlan } from '../../core/upload-plans.ts';
 /** Receipt is proof of durable acceptance only. Security and storage come from the job. */
 export type UploadReceipt = Readonly<{
   idempotencyKey: string;
+  /** Server-observed batch, when included in the receipt. */
+  batchId?: string | null;
   jobId: string;
   assetId: string;
   revision: number;
@@ -27,6 +29,8 @@ export type UploadReceipt = Readonly<{
 }>;
 export type UploadIntent = Readonly<{
   idempotencyKey: string;
+  /** Immutable confirmation group; the managed backend pins its plan on first admission. */
+  batchId?: string;
   file: Blob;
   originalFilename?: string;
   contentType: 'image/png' | 'image/jpeg';

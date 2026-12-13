@@ -51,6 +51,7 @@ export function AnalysisWorkspace({data,full=false,management,ratingDisplay='sho
   const concealed=viewerConcealed({rating:data.snapshot?.content?.nsfw??null,requireRating:true},ratingDisplay);
   const inspector=<div className="image-inspector inspector-stack" data-testid="analysis-inspector">
     <div className="inspector-heading"><span><Badge>{current?'目前 Revision':'歷史 Revision'}</Badge> <span className="small">r{rev} · {a.lifecycle}</span></span>{data.snapshot&&<span className="small muted">Snapshot v{data.snapshot.version}</span>}</div>
+    <p className="muted small">已提交的分析、Snapshot 及 Observation 依原 Asset Revision 和執行 Profile 追溯，不因 AI Configuration 更新而重新解釋。新 Refresh 由後端決定可用方案。</p>
     {!current&&<p role="note">歷史 Revision：目前媒體不視為此歷史版本的圖片，Refresh 已停用。</p>}
     {data.errors.map((e,i)=><p role="status" key={i}>{e}</p>)}
     {a.post&&<Link className="text-link" href={`/posts/${encodeURIComponent(a.post.instanceId)}/${a.post.postId}`}>目前關聯的 Booru Post #{a.post.postId}</Link>}

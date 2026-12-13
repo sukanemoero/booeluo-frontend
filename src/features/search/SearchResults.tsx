@@ -87,6 +87,7 @@ export function SearchResults({ result, busy, assetViewer = null, ratingDisplay 
           ] as const : []),
         ]} />
         {adaptive?.channels.map(c => <p className="small" key={c.role}>{c.role} · {c.spaceId ?? 'local'} · weight {rawNumber(c.weight)}</p>)}
+        {result.spaceUses?.map((s,i)=><CollapsibleSection key={`${s.spaceId}:${i}`} title={`Execution Space · ${s.origin}`} summary={s.spaceId}><PropertyList items={[[ 'Space',s.spaceId ],['Fingerprint',s.fingerprint??'未回報'],['Query Execution Profile',s.queryProfileId??'未回報'],['Metric',s.metric??'未回報'],['Scopes',s.scopes.join(', ')||'未回報']]}/></CollapsibleSection>)}
         {result.reranks.map(r => <CollapsibleSection key={r.id} title={`Rerank · ${r.status}`} summary={`${r.profile ?? '—'} · ${r.error ?? ''}`}>
           <p className="small">Run {r.id}</p>{r.scores.map(s => <p className="small" key={s.candidateId}>{s.candidateId} · rank {s.rank} · {rawNumber(s.score)}</p>)}
         </CollapsibleSection>)}

@@ -100,7 +100,7 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
             <label className="checkbox-label"><input type="checkbox" checked={writebackOptOut} onChange={(e) => setWritebackOptOut(e.target.checked)} />本批不允許自動寫回 AI 標籤</label>
             <p className="muted small">未勾選代表沿用全域政策，不保證會寫回；選擇不寫回不影響 AI 分析。</p>
           </>}
-          <p className="muted small">上傳時暫不支援標籤與來源修改。先加入待確認佇列，確認送出時才固定方案及授權。</p>
+          <p className="muted small">上傳時暫不支援標籤與來源修改。確認送出時固定方案、授權及共同 Batch ID；新版 Managed AI 後端由第一個受理請求固定整批 Execution Plan。重試沿用原 Batch，並不選擇最新配置。</p>
           <TechnicalDetails title="方案識別與限制" summary={plan}><p className="small">{uploadPlanVersions.map(v=>`${planNames[v]}: ${v}`).join(' · ')}</p><p className="small muted">方案可用性由後端目錄、安全與預算政策決定。</p></TechnicalDetails>
         </> : analysisEnabled && <label className="checkbox-label"><input type="checkbox" checked={analyze} onChange={(e) => setAnalyze(e.target.checked)} />{t.aiOption}</label>}
         <p className="muted small">{t.safetyNote}</p>
@@ -192,6 +192,7 @@ function UploadRowView({ item, live, receipt = false, selection, controls }: { i
     <div className="upload-info"><strong title={item.name}>{item.name}</strong><span className="muted small">{item.size === null ? '檔案大小未提供' : formatBytes(item.size)}{item.reason ? ` · ${item.reason === 'offline' ? '離線' : item.reason}` : ''}</span>
       {live ? <UploadProgress item={item} /> : <span className="small muted">{label(item.acceptance)} / {t.notChecked} / {t.notStored}</span>}
       {item.plan && <span className="muted small">{item.plan}{item.writebackOptOut ? ' · 要求不自動寫回' : ''}{item.writebackReason ? ` · 受理：${item.writebackReason}` : ''}</span>}
+      {item.batchId&&<span className="small muted" title={item.batchId}>Batch：{item.batchId.slice(0,8)}</span>}
       {item.jobState && <span className="small muted">{receipt && item.followState !== 'observed' ? '上次記錄：' : '工作：'}{label(item.jobState)}{item.followState === 'pending' ? ' · 正在確認' : ''}</span>}
       {item.progress && <span className="small muted">已終止步驟 {item.progress.completed} / {item.progress.known}{item.progress.expansionFinal ? '' : '（仍可能展開）'}</span>}
       {item.outcome === 'partial' && <span className="small">部分成功：{item.missingEvidence?.join(', ') || '部分證據缺失'}</span>}

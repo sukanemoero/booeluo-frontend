@@ -17,6 +17,7 @@ export function mapJob(value: unknown): Job {
   if (seq < 0) return invalidResponse();
   return {
     id: uuid(v.id), assetId: uuid(asset.id), plan: string(v.plan_version), post, state: jobState(v.state), revision: integer(asset.revision), cursor: String(seq),
+    ...(typeof v.configuration_revision==='number'&&Number.isSafeInteger(v.configuration_revision)&&v.configuration_revision>0?{configurationRevision:v.configuration_revision}:{}),
     imageStored: storageState === null ? null : storageState === 'stored', storageState,
     securityState: nullableText(security?.state), aiState: nullableText(dimensions?.ai),
     ingestionState: storage?.exact_reused === true ? 'duplicate' : nullableText(dimensions?.ingestion), previewAvailable: security?.preview_available === true,

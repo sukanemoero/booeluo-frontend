@@ -92,7 +92,7 @@ export function JobDetailPage({api,events,id,maintenance=null,adminWrites=async(
       </section>
       <section className="panel panel-body" hidden={tab!=='events'}><h2>事件通知</h2><p>串流：{streamLabels[view.stream]} · 最新確認快照 seq {job.cursor}</p><p className="muted small">最近最多 40 筆本頁接收的通知；時間為瀏覽器接收時間，並非後端執行時間。SSE 只通知重新讀取快照，不是完整執行日誌。</p>{view.recentEvents.length?<ol className="operations-list">{[...view.recentEvents].reverse().map((event,i)=><li key={`${event.seq}:${event.kind}:${event.receivedAt}:${i}`}><strong>#{event.seq} · {event.kind==='changed'?'快照更新通知':event.kind==='resync_required'?'需要重新同步':'串流結束通知'}</strong><p className="muted small">{event.receivedAt}</p></li>)}</ol>:<p>本頁尚未接收到事件通知。</p>}</section>
       <section className="panel panel-body" hidden={tab!=='technical'}><h2>任務詳細資料</h2><PropertyList items={[
-        ['Job ID',job.id],['Asset ID',job.assetId],['Execution plan',job.plan],['Revision',job.revision],['State',job.state],['Outcome',job.outcome??'未提供'],['安全掃描',job.securityState??'未取得'],['永久儲存',job.storageState??'未取得'],['AI',job.aiState??'未取得'],['Event seq',job.cursor],['自動寫回受理政策',`${job.writebackOptOut===true?'本次不寫回':job.writebackOptOut===false?'沿用全域政策':'未提供'}${job.writebackReason?` · ${job.writebackReason}`:''}（非寫回結果）`],['診斷資料',job.diagnosticsStatus??'未提供'],
+        ['Job ID',job.id],['Asset ID',job.assetId],['Execution plan',job.plan],['Configuration Revision',job.configurationRevision??'後端未回報'],['Asset Revision',job.revision],['State',job.state],['Outcome',job.outcome??'未提供'],['安全掃描',job.securityState??'未取得'],['永久儲存',job.storageState??'未取得'],['AI',job.aiState??'未取得'],['Event seq',job.cursor],['自動寫回受理政策',`${job.writebackOptOut===true?'本次不寫回':job.writebackOptOut===false?'沿用全域政策':'未提供'}${job.writebackReason?` · ${job.writebackReason}`:''}（非寫回結果）`],['診斷資料',job.diagnosticsStatus??'未提供'],
       ]}/>{job.aiCapabilities&&<TechnicalDetails title="AI 處理能力"><PropertyList items={Object.entries(job.aiCapabilities)}/></TechnicalDetails>}{job.branches&&<TechnicalDetails title="動態分支紀錄" summary={`${job.branches.length} 筆`}><PropertyList items={job.branches.map(b=>[b.step,`${b.outcome} · ${b.childCount} children${b.childrenOptional?' · optional':''}`] as const)}/></TechnicalDetails>}</section>
     </>}
   </div>;
@@ -120,7 +120,7 @@ function StepDetails({step,active}:{step:JobStep;active:boolean}){
     <p className="small">{e?`${active?'目前觀測階段':'最後觀測階段'}：${e.phase?phaseLabel(e.phase):'未知'}${e.progress?` · ${e.progress.completed}/${e.progress.total} items`:''}`:'未取得此 Attempt 的執行診斷。'}</p>
     {e?.provider&&(e.provider.errorCode||e.provider.costStatus)&&<p className="small">Provider：{e.provider.errorCode??'未提供錯誤代碼'} · 成本 {e.provider.costStatus??'未提供'}</p>}
     <TechnicalDetails title="執行診斷"><PropertyList items={[
-      ['Step ID',step.id??'未提供'],['Parent Step ID',step.parentStepId??'未提供'],['Dispatch generation',step.dispatchGeneration??'未提供'],['Profile',step.profileId??'未提供'],['State',step.state],
+      ['Step ID',step.id??'未提供'],['Parent Step ID',step.parentStepId??'未提供'],['Dispatch generation',step.dispatchGeneration??'未提供'],['Bound Execution Profile',step.profileId??'未提供'],['State',step.state],
       ...(e?[
         ['Worker role',e.workerRole??'未提供'],['First checkpoint',e.firstCheckpointAt??'未提供'],['Phase observed at',e.phaseObservedAt??'未提供'],['Phase event seq',e.phaseEventSeq??'未提供'],['Recorded provider requests',e.providerRequestCount],
       ] as const:[]),

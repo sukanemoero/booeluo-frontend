@@ -11,6 +11,7 @@ export function mapReceipt(value: unknown): UploadReceipt {
     idempotencyKey: string(r.idempotency_key), jobId: uuid(r.job_id), assetId: uuid(r.asset_id), revision: integer(r.asset_revision),
     plan: string(r.plan_version), state: string(r.state), storageState: r.storage_state == null ? null : string(r.storage_state),
     externalTransfer: null,
+    ...(typeof r.batch==='string'&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(r.batch)?{batchId:r.batch}:{}),
     originalFilename: r.original_filename == null ? null : string(r.original_filename),
     sizeBytes: typeof size === 'number' && Number.isSafeInteger(size) && size >= 0 ? size : null,
     exactReused: r.exact_reused === true,
@@ -27,8 +28,9 @@ export function createLiveUploadAPI(http: HttpClient, transport: UploadTransport
       if (!isUploadPlan(intent.plan)) throw new AppError('validation', '此處理方案不在安全清單內。');
       if (usesAI(intent.plan) && !intent.externalTransferApproved)
         throw new AppError('forbidden', 'AI 圖片外傳尚未核准。');
+      if(intent.batchId!==undefined&&!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(intent.batchId))throw new AppError('validation','無效的 Batch ID。');
       const response = await transport.send('/v1/uploads',
-        { filename: safeUploadFilename(intent.originalFilename), plan: intent.plan, external_transfer: usesAI(intent.plan) && intent.externalTransferApproved ? 'approve' : undefined, writeback: intent.writebackOptOut === true ? 'false' : undefined },
+        { filename: safeUploadFilename(intent.originalFilename), batch:intent.batchId, plan: intent.plan, external_transfer: usesAI(intent.plan) && intent.externalTransferApproved ? 'approve' : undefined, writeback: intent.writebackOptOut === true ? 'false' : undefined },
         intent.file, intent.contentType, intent.idempotencyKey, onProgress, context);
       try {
         const r = record(response); const asset = record(r.asset);

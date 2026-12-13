@@ -61,15 +61,17 @@ export class LiveUploadQueue implements UploadQueuePort {
     if (!isUploadPlan(plan) || !planSelectable(catalog, plan, analysisEnabled)) return { confirmed: 0, reason: 'plan_required' };
     if (usesAI(plan) && metadata.externalTransferApproved !== true) return { confirmed: 0, reason: 'approval_required' };
     const writebackOptOut = usesAI(plan) && metadata.writebackOptOut === true;
+    // One immutable confirmation group, not one per file or attempt.
+    const batchId=crypto.randomUUID();
     for (const item of drafts) {
       const draft = this.drafts.get(item.id)!;
-      this.intents.set(item.id, Object.freeze({ ...draft, idempotencyKey: item.idempotencyKey, plan,
+      this.intents.set(item.id, Object.freeze({ ...draft, idempotencyKey: item.idempotencyKey, plan, batchId,
         externalTransferApproved: usesAI(plan) && metadata.externalTransferApproved === true, writebackOptOut }));
       this.drafts.delete(item.id);
     }
     this.store.publish(snapshot.items.map(item => selected.has(item.id)
       ? Object.freeze({ ...item, transfer: snapshot.paused ? 'paused' as const : 'local_queued' as const,
-          plan, writebackOptOut, ai: usesAI(plan) ? 'not_started' as const : 'disabled' as const })
+          plan, batchId, writebackOptOut, ai: usesAI(plan) ? 'not_started' as const : 'disabled' as const })
       : item));
     this.start();
     return { confirmed: drafts.length, reason: null };
@@ -161,7 +163,7 @@ export class LiveUploadQueue implements UploadQueuePort {
         const intent = this.intents.get(id);
         const receipt = await this.api.lookupReceipt(item.idempotencyKey, { signal: ctrl.signal });
         if (!valid()) return;
-        if (!receipt || !intent || receipt.idempotencyKey !== item.idempotencyKey || receipt.plan !== intent.plan) {
+        if (!receipt || !intent || receipt.idempotencyKey !== item.idempotencyKey || receipt.plan !== intent.plan || (receipt.batchId!=null && receipt.batchId!==intent.batchId)) {
           // A missing receipt can race a late durable commit. Do not infer
           // non-acceptance from a single lookup and never resend canceled bytes.
           this.store.patch(id, { acceptance: 'acceptance_unknown', transfer: 'transfer_failed', cancellation: 'receipt_unknown', cancellationMessage: '尚未確認受理結果；可重新查詢收據，不會重傳。' });
@@ -239,7 +241,7 @@ export class LiveUploadQueue implements UploadQueuePort {
   }
   private accepted(id: string, receipt: UploadReceipt): void {
     this.intents.delete(id); this.reconcile.delete(id);
-    this.store.patch(id, { transfer: 'transferred', acceptance: 'staged', security: 'unknown', ingestion: 'unknown', ai: receipt.plan === storagePlan ? 'disabled' : 'unknown', plan: receipt.plan, ...(typeof receipt.writebackOptOut === 'boolean' ? { writebackOptOut: receipt.writebackOptOut } : {}), writebackReason: receipt.writebackReason ?? null, jobId: receipt.jobId, assetId: receipt.assetId, exactReused: receipt.exactReused===true, resolvedAssetId: receipt.resolvedAssetId??null, resolvedRevision: receipt.resolvedRevision??null, externalTransfer: receipt.externalTransfer, reason: null, error: '', followState: 'pending' });
+    this.store.patch(id, { transfer: 'transferred', acceptance: 'staged', security: 'unknown', ingestion: 'unknown', ai: receipt.plan === storagePlan ? 'disabled' : 'unknown', plan: receipt.plan, ...(receipt.batchId?{batchId:receipt.batchId}:{}), ...(typeof receipt.writebackOptOut === 'boolean' ? { writebackOptOut: receipt.writebackOptOut } : {}), writebackReason: receipt.writebackReason ?? null, jobId: receipt.jobId, assetId: receipt.assetId, exactReused: receipt.exactReused===true, resolvedAssetId: receipt.resolvedAssetId??null, resolvedRevision: receipt.resolvedRevision??null, externalTransfer: receipt.externalTransfer, reason: null, error: '', followState: 'pending' });
     this.schedulePoll(0);
   }
   /** Read snapshots only, with bounded concurrency; no re-upload or AI retry. */
@@ -285,7 +287,7 @@ export class LiveUploadQueue implements UploadQueuePort {
       if (this.reconcile.has(id)) {
         const receipt = await this.api.lookupReceipt(intent.idempotencyKey, { signal: ctrl.signal });
         if (receipt) {
-          if (receipt.plan !== intent.plan) throw new AppError('acceptance_unknown', '原受理方案與請求不符，請在收據及任務頁確認；不會重送。');
+          if (receipt.plan !== intent.plan || (receipt.batchId!=null && receipt.batchId!==intent.batchId)) throw new AppError('acceptance_unknown', '原受理方案與請求不符，請在收據及任務頁確認；不會重送。');
           if (!this.disposed) this.accepted(id, receipt); return;
         }
       }
