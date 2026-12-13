@@ -1,9 +1,8 @@
 import type { CapabilityCatalog,CapabilityEvidence } from '../../core/capabilities.ts';
 import { useCallback,useState } from 'react';
 import { aiKinds,type AIKind,type AIObject } from '../../core/managed-ai.ts';
-import { useRequest } from '../../shared/use-request.ts';
 import { Notice } from '../../shared/ui/common.tsx';
-import { AISection,AIWriteReason } from './managed-ai-ui.tsx';
+import { AISection,AIWriteReason, useAIRequest } from './managed-ai-ui.tsx';
 import { CompactToolbar, WrappingTabs } from '../../shared/ui/Information.tsx';
 import { ResourcePanel } from './ManagedAIResources.tsx';
 import { BindingsPanel,ConfigurationsPanel } from './ManagedAIConfiguration.tsx';
@@ -30,7 +29,7 @@ const groups:readonly {label:string;items:readonly Tab[]}[]=[
  {label:'執行與費用',items:['Runtime','Usage & Budget']},
 ];
 function Online({api,operations,tab,setTab,seed,setSeed,catalog}:{api:ManagedAIAPI;operations:OperationsAPI|null;tab:Tab;setTab:(v:Tab)=>void;seed:AIObject|null;setSeed:(v:AIObject|null)=>void;catalog:CapabilityCatalog|null}){
- const access=useRequest(useCallback(signal=>api.canWrite({signal}),[api]));
+ const access=useAIRequest(useCallback(signal=>api.canWrite({signal}),[api]));
  const evidence:CapabilityEvidence=access.phase==='success'?access.data?{state:'ready',reason:'service_observed'}:{state:'blocked',reason:'permission_denied'}:{state:'unavailable',reason:'dependency_not_observed'};
  const enabled=catalog?.resolve({mode:'live',evidence:{'managed-ai-write':evidence}})['system.ai-management.write']?.canInvoke===true;
  const kind=tab.toLowerCase() as AIKind;
