@@ -1,9 +1,8 @@
 import { useCallback,useEffect,useState } from 'react';
 import { aiBindings,aiKinds,type AIKind,type AIRef,type AIBinding,type AITestInput,type AITestMode,type AIObject } from '../../core/managed-ai.ts';
-import { useRequest } from '../../shared/use-request.ts';
 import { Badge, Notice, type StatusTone } from '../../shared/ui/common.tsx';
 import { ResourceRow, SummaryStrip } from '../../shared/ui/Information.tsx';
-import { AICopy,AIActionResult,AIFields,AIPage,AIProperties,AIRead,AISection,AIWriteReason,BindingField,numValue,readRef,useAIAction } from './managed-ai-ui.tsx';
+import { AICopy,AIActionResult,AIFields,AIPage,AIProperties,AIRead,AISection,AIWriteReason,BindingField,numValue,readRef,useAIAction, useAIRequest } from './managed-ai-ui.tsx';
 import { RevisionPicker } from './ManagedAIResourceEditor.tsx';
 import type { ManagedAIAPI } from './managed-ai.ts';
 import { display, refLabel, testVM, yesNo } from './managed-ai-view-model.ts';
@@ -56,7 +55,7 @@ function TestIntent({vm}:{vm:ReturnType<typeof testVM>}){
  return vm.discovery===true?'Model Discovery':vm.mode==='validate'?'靜態驗證':vm.mode==='probe'?'連線 Probe':vm.mode==='inference'?'Synthetic Fixture 推論':'模式未確認';
 }
 function TestDetail({api,id,enabled,onDiscover,onChange,onClose}:{api:ManagedAIAPI;id:number;enabled:boolean;onDiscover:(seed:AIObject)=>void;onChange:()=>void;onClose:()=>void}){
- const state=useRequest(useCallback(signal=>api.getTest(id,{signal}),[api,id]));
+ const state=useAIRequest(useCallback(signal=>api.getTest(id,{signal}),[api,id]));
  const action=useAIAction();
  const running=state.phase==='success'&&state.data.test_id===id&&['queued','running'].includes(String(state.data.status));
  useEffect(()=>{if(!running)return;const timer=window.setInterval(state.refresh,2500);return()=>window.clearInterval(timer);},[running,state.refresh]);
@@ -88,7 +87,7 @@ function TestDetail({api,id,enabled,onDiscover,onChange,onClose}:{api:ManagedAIA
 }
 export function TestingCenter({api,enabled,onDiscover}:{api:ManagedAIAPI;enabled:boolean;onDiscover:(seed:AIObject)=>void}){
  const [cursor,setCursor]=useState<string|number|undefined>(),[selected,setSelected]=useState<number|null>(null);
- const state=useRequest(useCallback(signal=>api.read('tests',cursor,{signal}),[api,cursor]));
+ const state=useAIRequest(useCallback(signal=>api.read('tests',cursor,{signal}),[api,cursor]));
  const available=enabled&&state.phase==='success';
  return <><Notice>Validate、Probe、Inference 與 Runtime Ready 不同。測試只在明確操作時送出；背景更新只讀取狀態。成本未知不等於免費。</Notice>
  <AISection title="建立測試"><TestForm api={api} enabled={available} onRecord={r=>{const id=numValue(r.test_id);if(id>0)setSelected(id);state.refresh();}}/></AISection>
