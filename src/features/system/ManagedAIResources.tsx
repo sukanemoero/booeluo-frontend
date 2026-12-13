@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { aiItems, aiObject, type AIKind, type AIObject, type AIRef } from '../../core/managed-ai.ts';
-import { useRequest } from '../../shared/use-request.ts';
 import { Badge, Notice } from '../../shared/ui/common.tsx';
 import { ResourceRow, WrappingTabs } from '../../shared/ui/Information.tsx';
-import { AICopy, AIActionResult, AIFields, AIPage, AIProperties, AIRead, AISection, AIWriteReason, textValue, useAIAction } from './managed-ai-ui.tsx';
+import { AICopy, AIActionResult, AIFields, AIPage, AIProperties, AIRead, AISection, AIWriteReason, textValue, useAIAction, useAIRequest } from './managed-ai-ui.tsx';
 import { display, exactRef, kindLabels, observedBool, observedCount, observedText, refLabel, resourceVM, yesNo, type ResourceVM } from './managed-ai-view-model.ts';
 import { ResourceEditor } from './ManagedAIResourceEditor.tsx';
 import { TestForm } from './ManagedAITesting.tsx';
@@ -13,7 +12,7 @@ type Section='head'|'revisions'|'dependencies'|'credential'|'test';
 const sectionLabels:Record<Section,string>={head:'定義與設定',revisions:'歷史版本',dependencies:'依賴與刪除',credential:'憑證',test:'測試'};
 function sameRef(a:AIRef|null,b:AIRef):boolean{return a?.id===b.id&&a.revision===b.revision;}
 function CredentialPanel({api,resource,enabled,auth}:{api:ManagedAIAPI;resource:AIRef;enabled:boolean;auth:string}){
- const state=useRequest(useCallback(signal=>api.inspect('connections',resource.id,'credential',resource.revision,undefined,{signal}),[api,resource.id,resource.revision]));
+ const state=useAIRequest(useCallback(signal=>api.inspect('connections',resource.id,'credential',resource.revision,undefined,{signal}),[api,resource.id,resource.revision]));
  const action=useAIAction();
  const generation=state.phase==='success'?observedCount(state.data.generation):null;
  const writable=enabled&&generation!==null&&!action.busy&&!action.stale&&state.phase==='success'&&sameRef(exactRef(state.data.connection),resource)&&typeof state.data.configured==='boolean'&&typeof state.data.revoked==='boolean';
@@ -41,7 +40,7 @@ function CredentialPanel({api,resource,enabled,auth}:{api:ManagedAIAPI;resource:
 }
 function RevisionHistory({api,kind,resource,onChoose}:{api:ManagedAIAPI;kind:AIKind;resource:AIRef;onChoose:(rev:AIRef)=>void}){
  const [cursor,setCursor]=useState<string|number|undefined>();
- const state=useRequest(useCallback(signal=>api.inspect(kind,resource.id,'revisions',undefined,typeof cursor==='number'?cursor:undefined,{signal}),[api,kind,resource.id,cursor]));
+ const state=useAIRequest(useCallback(signal=>api.inspect(kind,resource.id,'revisions',undefined,typeof cursor==='number'?cursor:undefined,{signal}),[api,kind,resource.id,cursor]));
  return <AISection title="版本紀錄" refresh={state.refresh}><AIRead state={state}>{data=><AIPage data={data} cursor={cursor} setCursor={setCursor} summary={row=>{
   const vm=resourceVM(kind,row);
   return vm&&vm.ref.id===resource.id?<>{refLabel(vm.ref)}<span className="muted"> · {display(vm.updatedAt)}</span></>:<>版本資料不完整</>;
@@ -51,7 +50,7 @@ function RevisionHistory({api,kind,resource,onChoose}:{api:ManagedAIAPI;kind:AIK
  }}/>}</AIRead></AISection>;
 }
 function Dependencies({api,kind,resource,enabled,onRemoved}:{api:ManagedAIAPI;kind:AIKind;resource:AIRef;enabled:boolean;onRemoved:()=>void}){
- const state=useRequest(useCallback(signal=>api.inspect(kind,resource.id,'dependencies',undefined,undefined,{signal}),[api,kind,resource.id]));
+ const state=useAIRequest(useCallback(signal=>api.inspect(kind,resource.id,'dependencies',undefined,undefined,{signal}),[api,kind,resource.id]));
  const action=useAIAction();
  return <AISection title="依賴檢查" refresh={()=>{action.reset();state.refresh();}}><AIRead state={state}>{data=><>
  <AIProperties items={[
@@ -66,7 +65,7 @@ function Dependencies({api,kind,resource,enabled,onRemoved}:{api:ManagedAIAPI;ki
  </>}</AIRead><AIActionResult action={action}/></AISection>;
 }
 function ResourceTest({api,kind,resource,enabled}:{api:ManagedAIAPI;kind:AIKind;resource:AIRef;enabled:boolean}){
- const support=useRequest(useCallback(signal=>api.read('tests',undefined,{signal}),[api]));
+ const support=useAIRequest(useCallback(signal=>api.read('tests',undefined,{signal}),[api]));
  return <AISection title="指定資源測試" refresh={support.refresh}><TestForm api={api} initialKind={kind} initialRef={resource} enabled={enabled&&support.phase==='success'}/>{support.phase==='error'&&<p>測試 API 無法使用；操作已停用。</p>}<p>已受理的測試可在測試中心查閱與取消。</p></AISection>;
 }
 function ResourceDefinition({vm,data}:{vm:ResourceVM;data:AIObject}){
@@ -95,7 +94,7 @@ function ResourceDetail({api,kind,data,vm,headRef,enabled,onChoose,onChanged,onR
  </>;
 }
 function HistoricalResource({api,kind,selected,headRef,enabled,onChoose,onChanged,onRemoved}:{api:ManagedAIAPI;kind:AIKind;selected:AIRef;headRef:AIRef|null;enabled:boolean;onChoose:(ref:AIRef)=>void;onChanged:()=>void;onRemoved:()=>void}){
- const version=useRequest(useCallback(signal=>api.inspect(kind,selected.id,'head',selected.revision,undefined,{signal}),[api,kind,selected.id,selected.revision]));
+ const version=useAIRequest(useCallback(signal=>api.inspect(kind,selected.id,'head',selected.revision,undefined,{signal}),[api,kind,selected.id,selected.revision]));
  return <AIRead state={version}>{data=>{
   const vm=resourceVM(kind,data);
   return vm&&sameRef(vm.ref,selected)?<ResourceDetail key={vm.ref.revision} api={api} kind={kind} data={data} vm={vm} headRef={headRef} enabled={enabled} onChoose={onChoose} onChanged={()=>{version.refresh();onChanged();}} onRemoved={onRemoved}/>:<Notice>回應與指定的資源或版本不符，管理操作已停用。</Notice>;
@@ -104,7 +103,7 @@ function HistoricalResource({api,kind,selected,headRef,enabled,onChoose,onChange
 function ResourceInspector({api,kind,id,enabled,onChanged,onRemoved,onClose}:{api:ManagedAIAPI;kind:AIKind;id:string;enabled:boolean;onChanged:()=>void;onRemoved:()=>void;onClose:()=>void}){
  const [selected,setSelected]=useState<AIRef|null>(null),[refreshKey,setRefreshKey]=useState(0);
  const heading=useRef<HTMLHeadingElement>(null);
- const head=useRequest(useCallback(signal=>api.inspect(kind,id,'head',undefined,undefined,{signal}),[api,kind,id]));
+ const head=useAIRequest(useCallback(signal=>api.inspect(kind,id,'head',undefined,undefined,{signal}),[api,kind,id]));
  const headVM=head.phase==='success'?resourceVM(kind,head.data):null;
  const headRef=headVM?.ref.id===id?headVM.ref:null;
  useEffect(()=>{heading.current?.focus();},[id,selected?.revision]);
@@ -128,7 +127,7 @@ function CreatePanel({api,kind,seed,enabled,onClose,onSaved}:{api:ManagedAIAPI;k
 export function ResourcePanel({api,kind,enabled,seed,onSeedUsed}:{api:ManagedAIAPI;kind:AIKind;enabled:boolean;seed:AIObject|null;onSeedUsed:()=>void}){
  const [cursor,setCursor]=useState<string|undefined>(),[query,setQuery]=useState(''),[selected,setSelected]=useState<string|null>(null),[creating,setCreating]=useState(!!seed);
  const origin=useRef<HTMLButtonElement|null>(null),createButton=useRef<HTMLButtonElement>(null);
- const state=useRequest(useCallback(signal=>api.list(kind,cursor,{signal}),[api,kind,cursor]));
+ const state=useAIRequest(useCallback(signal=>api.list(kind,cursor,{signal}),[api,kind,cursor]));
  const writable=enabled&&state.phase==='success';
  const close=()=>{setCreating(false);setSelected(null);onSeedUsed();(origin.current?.isConnected?origin.current:createButton.current)?.focus();};
  const selectPage=(next:string|undefined)=>{setCursor(next);close();};
