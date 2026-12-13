@@ -1,8 +1,8 @@
-import { useRef,useState } from 'react';
+import { useCallback,useRef,useState } from 'react';
 import type { ReactNode } from 'react';
 import { safeError } from '../../core/errors.ts';
 import { aiObject,aiItems,aiID,aiBindings,type AIObject,type AIValue,type AIRef,type AIBinding } from '../../core/managed-ai.ts';
-import type { RequestState } from '../../shared/use-request.ts';
+import { useRequest,type RequestState } from '../../shared/use-request.ts';
 import { Loading,OfflineState } from '../../shared/ui/common.tsx';
 import { CopyableValue, PropertyList, ResourceRow, CompactToolbar } from '../../shared/ui/Information.tsx';
 import { display, observedBool, observedCount, observedText, refLabel, exactRef, resourceVM, configurationVM, testVM, yesNo } from './managed-ai-view-model.ts';
@@ -20,7 +20,8 @@ function RawFields({data}:{data:AIObject}){
 }
 /** Only for already allowlisted ManagedAIAPI response data; never raw HTTP or form inputs. */
 export function AIFields({data}:{data:AIObject}){
- return <details className="managed-ai-diagnostics"><summary>技術診斷（已授權欄位）</summary><RawFields data={data}/></details>;
+ const [open,setOpen]=useState(false);
+ return <details className="managed-ai-diagnostics" onToggle={e=>setOpen(e.currentTarget.open)}><summary>技術診斷（已授權欄位）</summary>{open&&<RawFields data={data}/>}</details>;
 }
 export function AIProperties({items}:{items:readonly (readonly [string,ReactNode])[]}){
  return <PropertyList items={items}/>;
@@ -30,6 +31,19 @@ export function AICopy({label,value}:{label:string;value:string|null}){
 }
 export function AISection({title,refresh,children}:{title:string;refresh?:()=>void;children:ReactNode}){
  return <section className="panel panel-body managed-ai-section"><CompactToolbar label={title}><h2>{title}</h2>{refresh&&<button type="button" className="button" onClick={refresh}>重新讀取</button>}</CompactToolbar>{children}</section>;
+}
+/** Reuse the abortable request hook, but never enable an operation from
+ * a previous loader/cursor/generation during the render before its effect runs. */
+export function useAIRequest<T>(load:(signal:AbortSignal)=>Promise<T>):RequestState<T>&{refresh:()=>void}{
+ const [generation,setGeneration]=useState(0);
+ const tagged=useCallback(async(signal:AbortSignal)=>({value:await load(signal),load,generation}),[load,generation]);
+ const state=useRequest(tagged);
+ const refresh=useCallback(()=>setGeneration(n=>n+1),[]);
+ if(state.phase==='success'){
+  if(state.data.load!==load||state.data.generation!==generation)return {phase:'loading',data:null,error:null,refresh};
+  return {phase:'success',data:state.data.value,error:null,refresh};
+ }
+ return {...state,refresh};
 }
 export function AIRead<T>({state,children}:{state:RequestState<T>&{refresh:()=>void};children:(data:T)=>ReactNode}){
  return state.phase==='loading'?<Loading/>:state.phase==='error'?<OfflineState compact error={state.error} retry={state.refresh}/>:<>{children(state.data)}</>;
