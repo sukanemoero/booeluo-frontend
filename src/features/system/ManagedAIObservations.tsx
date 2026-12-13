@@ -1,9 +1,8 @@
 import { useCallback, useState, type ReactNode } from 'react';
 import { aiItems, type AIObject } from '../../core/managed-ai.ts';
-import { useRequest } from '../../shared/use-request.ts';
 import { Badge, Notice } from '../../shared/ui/common.tsx';
 import { ResourceRow, SummaryStrip } from '../../shared/ui/Information.tsx';
-import { AICopy, AIFields, AIProperties, AIRead, AISection } from './managed-ai-ui.tsx';
+import { AICopy, AIFields, AIProperties, AIRead, AISection, useAIRequest } from './managed-ai-ui.tsx';
 import { activeVM, budgetVM, configurationChanges, configurationVM, display, observedCount, readinessVM, roleVM, yesNo, type RoleVM } from './managed-ai-view-model.ts';
 import type { ManagedAIAPI } from './managed-ai.ts';
 import type { OperationsAPI } from './operations.ts';
@@ -50,9 +49,9 @@ function ReadinessSummary({data,full=false}:{data:AIObject;full?:boolean}){
  </>;
 }
 export function OverviewPanel({api,onNavigate}:{api:ManagedAIAPI;onNavigate:(tab:OverviewTarget)=>void}){
- const active=useRequest(useCallback(signal=>api.read('active',undefined,{signal}),[api]));
- const draft=useRequest(useCallback(signal=>api.read('bindings',undefined,{signal}),[api]));
- const ready=useRequest(useCallback(signal=>api.read('readiness',undefined,{signal}),[api]));
+ const active=useAIRequest(useCallback(signal=>api.read('active',undefined,{signal}),[api]));
+ const draft=useAIRequest(useCallback(signal=>api.read('bindings',undefined,{signal}),[api]));
+ const ready=useAIRequest(useCallback(signal=>api.read('readiness',undefined,{signal}),[api]));
  return <>
  <AISection title="配置概況" refresh={()=>{active.refresh();draft.refresh();}}>
   <AIRead state={active}>{data=><><ReleaseSummary data={data}/>
@@ -89,7 +88,7 @@ function LazyDetails({title,children}:{title:string;children:()=>ReactNode}){
  return <details className="managed-ai-subsection" onToggle={e=>setOpen(e.currentTarget.open)}><summary>{title}</summary>{open&&children()}</details>;
 }
 function DeploymentSummary({api}:{api:OperationsAPI}){
- const state=useRequest(useCallback(signal=>api.readAI({signal}),[api]));
+ const state=useAIRequest(useCallback(signal=>api.readAI({signal}),[api]));
  return <><button type="button" className="button" onClick={state.refresh}>重新讀取方案與搜尋預設</button>
  <AIRead state={state}>{data=><>
  <p>觀測時間：{display(data.generatedAt)}</p>
@@ -100,9 +99,9 @@ function DeploymentSummary({api}:{api:OperationsAPI}){
  </>}</AIRead></>;
 }
 export function RuntimePanel({api,operations}:{api:ManagedAIAPI;operations:OperationsAPI|null}){
- const runtime=useRequest(useCallback(signal=>api.read('runtime',undefined,{signal}),[api]));
- const readiness=useRequest(useCallback(signal=>api.read('readiness',undefined,{signal}),[api]));
- const clients=useRequest(useCallback(signal=>api.read('clients',undefined,{signal}),[api]));
+ const runtime=useAIRequest(useCallback(signal=>api.read('runtime',undefined,{signal}),[api]));
+ const readiness=useAIRequest(useCallback(signal=>api.read('readiness',undefined,{signal}),[api]));
+ const clients=useAIRequest(useCallback(signal=>api.read('clients',undefined,{signal}),[api]));
  return <>
  <Notice>角色觀測、Release 版本相符與 Capability Ready 皆不是 Provider 推論驗證；不推測未回報的 Client 狀態或心跳健康。</Notice>
  <AISection title="執行角色與 Release" refresh={runtime.refresh}><AIRead state={runtime}>{data=>{
@@ -141,7 +140,7 @@ function BudgetAccount({raw}:{raw:AIObject}){
 }
 function NativeBudget({api}:{api:ManagedAIAPI}){
  const [cursor,setCursor]=useState<string|number|undefined>();
- const state=useRequest(useCallback(signal=>api.read('usage',cursor,{signal}),[api,cursor]));
+ const state=useAIRequest(useCallback(signal=>api.read('usage',cursor,{signal}),[api,cursor]));
  return <AISection title="原生預算帳戶" refresh={state.refresh}>
  <AIRead state={state}>{data=><>
   {aiItems(data.items).length?<ul className="managed-ai-rows">{aiItems(data.items).map((row,i)=><li key={String(row.account)+':'+i}><BudgetAccount raw={row}/></li>)}</ul>:<p>此頁沒有回報預算帳戶。</p>}
@@ -160,7 +159,7 @@ function UsageSummary({data}:{data:Usage}){
  ]}/>;
 }
 function UsageStats({api,window}:{api:OperationsAPI;window:UsageWindow}){
- const state=useRequest(useCallback(signal=>api.readUsage(window,{signal}),[api,window]));
+ const state=useAIRequest(useCallback(signal=>api.readUsage(window,{signal}),[api,window]));
  return <>
  <button type="button" className="button" onClick={state.refresh}>重新讀取統計</button>
  <AIRead state={state}>{data=><>
@@ -178,7 +177,7 @@ function UsageStats({api,window}:{api:OperationsAPI;window:UsageWindow}){
  </>;
 }
 function VectorSpaces({api}:{api:OperationsAPI}){
- const state=useRequest(useCallback(signal=>api.readSpaces({signal}),[api]));
+ const state=useAIRequest(useCallback(signal=>api.readSpaces({signal}),[api]));
  return <><button type="button" className="button" onClick={state.refresh}>重新讀取向量空間</button>
  <AIRead state={state}>{data=><>
  <p>註冊空間與 Profile 成員並非目前可推論或每張圖片已有有效向量的證明。</p>
