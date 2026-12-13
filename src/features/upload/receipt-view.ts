@@ -13,7 +13,7 @@ export function receiptDisplay(receipt: UploadReceipt): UploadDisplayItem {
     id: receipt.idempotencyKey, idempotencyKey: receipt.idempotencyKey, name, size: receipt.sizeBytes ?? null,
     transfer: 'transferred', acceptance: 'staged', security: 'unknown', ingestion: 'unknown',
     ai: receipt.plan === storagePlan ? 'disabled' : 'unknown', reason: null, tags: '', source: '',
-    jobId: receipt.jobId, assetId: receipt.assetId, plan: receipt.plan, jobState: receipt.state, ...(receipt.batchId?{batchId:receipt.batchId}:{}),
+    jobId: receipt.jobId, assetId: receipt.assetId, receiptRevision: receipt.revision, plan: receipt.plan, jobState: receipt.state, ...(receipt.batchId?{batchId:receipt.batchId}:{}),
     exactReused: receipt.exactReused === true, resolvedAssetId: receipt.resolvedAssetId ?? null,
     resolvedRevision: receipt.resolvedRevision ?? null, followState: 'pending',
   };
@@ -21,7 +21,7 @@ export function receiptDisplay(receipt: UploadReceipt): UploadDisplayItem {
 
 export function matchingLocalReceipt(receipt: UploadReceipt, items: readonly QueueItem[]): QueueItem | undefined {
   return items.find(item => item.acceptance === 'staged' && item.idempotencyKey === receipt.idempotencyKey &&
-    item.jobId === receipt.jobId && item.assetId === receipt.assetId && item.plan === receipt.plan && (receipt.batchId==null||item.batchId===receipt.batchId));
+    item.jobId === receipt.jobId && item.assetId === receipt.assetId && (item.receiptRevision===undefined||item.receiptRevision===receipt.revision) && item.plan === receipt.plan && (receipt.batchId==null||item.batchId===receipt.batchId));
 }
 
 export function receiptJobDisplay(receipt: UploadReceipt, job: Awaited<ReturnType<ReadReceiptJob>>): UploadDisplayItem | null {

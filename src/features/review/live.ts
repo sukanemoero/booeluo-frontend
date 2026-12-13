@@ -6,7 +6,7 @@ import type { MutationOutcome } from '../../core/contracts.ts';
 export function mapReviewItem(value: unknown): ReviewItem {
   const r = record(value), kind = string(r.kind), state = string(r.state);
   if ((kind !== 'entity_merge' && kind !== 'entity_link') || (state !== 'open' && state !== 'approved' && state !== 'rejected')) return invalidResponse();
-  return { id: uuid(r.id), kind, state, nodeA: r.node_a ? uuid(r.node_a) : '', nodeB: r.node_b ? uuid(r.node_b) : '', createdAt: string(r.created_at), payload: record(r.payload) };
+  return { id: uuid(r.id), kind, state, nodeA: r.node_a ? uuid(r.node_a) : '', nodeB: r.node_b ? uuid(r.node_b) : '', createdAt: string(r.created_at), ...(Object.hasOwn(r,'asset_id')?{assetId:r.asset_id?uuid(r.asset_id):null}:{}), ...(Object.hasOwn(r,'revision')?{revision:typeof r.revision==='number'&&Number.isSafeInteger(r.revision)&&r.revision>0?r.revision:null}:{}), ...(Object.hasOwn(r,'decided_at')?{decidedAt:typeof r.decided_at==='string'&&Number.isFinite(Date.parse(r.decided_at))?r.decided_at:null}:{}), payload: record(r.payload) };
 }
 function mapChange(value: unknown): EntityChange { const r = record(value); return { entityId: uuid(r.node_id), changeId: uuid(r.history_id) }; }
 async function mutation<T>(id: string, invoke: () => Promise<T>): Promise<MutationOutcome<T>> {

@@ -1,0 +1,31 @@
+# Frontend UX — Processing handoff
+
+Base: `refactor/frontend-ux-foundation` at `c30d99e4ddddb2e885f570f8a34ca84ca0c5f6839028d88d8772dcfcc91797ec`.
+Target: `refactor/frontend-ux-processing`. Backend contract inspected: `sukanemoero/booeluo` dev at `c29fd1d3fb28a9ebd55768ccb60b23e98d373552a82bfb93395910fb58313165`.
+
+## Source changes
+
+- Upload Center: compact file selection and plan/consent action area; single visible queue with local and paged receipt rows, identity-based deduplication, shared filters, separate transport/security/storage/AI evidence, existing confirmation and cancellation paths. Local-only selection/clear/retry controls remain separate from read-only historical receipts. Historical receipt-only jobs link to Jobs for authorized job actions.
+- Job Manager: current-page groups by Asset ID and exact content revision, original backend cursor and state filter, optional Asset ID filter, bounded concurrent snapshot enrichment, explicit states and timestamps, security/stored/current-revision-gated media, shared viewer, technical IDs and step diagnostics. The backend summary list lacks detailed storage/step data; never claim missing fields are successful or group across unloaded pages. No new backend endpoint or provider request.
+- Review Center: selected candidate comparison, explicitly loaded bounded graph evidence, actual review asset/revision source image when readable, original evidence in disclosure, separate entity-management view. Confirm exact open item/evidence with a new read before deciding. Unknown mutation outcomes remain locked until an explicit terminal readback; no automatic resend. Node IDs without a content revision are not guessed into media URLs.
+- App composition: passes existing asset viewer, content rating and deletion visibility to the affected routes. No gateway, backend, dependency, global CSS or shared Foundation edits in this work package.
+
+## Validation handoff
+
+Tests were **not executed** in this delivery, by request. Added `tests/unit/frontend-ux-processing.test.ts` for the pure presentation/identity rules. This is source-level implementation, not a passed build or live-acceptance report.
+
+Use the pinned Yarn toolchain on the integrated candidate:
+
+```bash
+corepack yarn install --immutable
+corepack yarn check
+corepack yarn test:build-privacy
+```
+
+Then run isolated browser/fixture and live acceptance. In particular:
+- Upload: selection without reading bytes, missing consent focus, plan unavailable/changed, exact batch confirmation, pause/resume, cancellation/receipt races, failed clear, receipt-only history pagination, deduplication and stale-read/preview failure. Update existing E2E selectors for the unified receipt UI and filter controls; preserve all original behavioral assertions.
+- Jobs: page/filter changes, same asset with different revisions, concurrent read bound, unavailable or forbidden details, old cursor, missing timestamps, safe image eligibility, concealment and deletion, viewer open/close/back and keyboard navigation, retry/cancel/readback, SSE, failure history and maintenance. Ensure no model call from any read.
+- Review: partial/forbidden graph evidence, unknown or changed candidates, exact note bounds, admin-write opt-in and recheck, approve/reject once, ambiguous outcomes, terminal readback, merge/split, missing revisions and concealed media.
+- Verify mobile, dark/light, keyboard/focus and zero unintended mutations. Review source and live endpoint compatibility; do not substitute mocked success for deployment verification.
+
+Merge order: common Foundation into the integration candidate first, then Processing and Monitor. Do not merge or deploy before the authorized integration review. This document deliberately lives in a separate path to avoid documentation merge conflicts.

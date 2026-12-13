@@ -6,6 +6,9 @@ export type JobStep = Readonly<{
   name: string;
   state: JobState;
   attempts: number;
+  startedAt?: string | null;
+  finishedAt?: string | null;
+  dueAt?: string | null;
   dispatchGeneration: number | null;
   capacityDeferrals: number | null;
   retryBudgetUsed: number | null;
@@ -35,6 +38,11 @@ export type Job = Readonly<{
   state: JobState;
   revision: number;
   cursor: string;
+  /** Wire timestamps; absent in older deployments. */
+  createdAt?: string | null;
+  updatedAt?: string | null;
+  finishedAt?: string | null;
+  cancelRequestedAt?: string | null;
   imageStored: boolean | null;
   storageState: string | null;
   securityState: string | null;

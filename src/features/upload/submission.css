@@ -99,3 +99,20 @@
 @media (forced-colors: active) {
   .upload-submit-consent.is-approved { border-color: Highlight; }
 }
+
+/* Compact operation and one queue; no changes to the shared layout. */
+.upload-operation { overflow: hidden; }
+.upload-operation .upload-top-compact { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 12px; margin: 0; padding: 12px; }
+.upload-operation .dropzone { min-height: 0; padding: 14px; gap: 8px; }
+.upload-operation .dropzone h2 { display: flex; align-items: center; gap: 8px; font-size: 1rem; margin: 0; }
+.upload-operation .dropzone p { margin: 0; font-size: .85rem; }
+.upload-operation .upload-options { padding: 8px 12px; min-width: 0; }
+.upload-operation .upload-submit-bar { padding: 10px 12px; border-top: 1px solid var(--border); border-bottom: 0; }
+.upload-unified-queue .upload-source-note { padding: 10px 16px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; border-top: 1px solid var(--border); }
+.upload-row-status { display: grid; gap: 4px; min-width: 0; }
+.upload-row-status small { color: var(--muted); overflow-wrap: anywhere; }
+.upload-unified-queue .upload-info dl { overflow-wrap: anywhere; }
+@media (max-width: 680px) {
+  .upload-operation .upload-top-compact { grid-template-columns: minmax(0,1fr); }
+  .upload-unified-queue .upload-row-status { grid-column: 2 / -1; }
+}

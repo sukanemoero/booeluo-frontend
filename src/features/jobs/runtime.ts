@@ -51,6 +51,9 @@ export function mapStep(value: unknown, cursor: number): JobStep {
   const error = optional(s.error, record);
   return {
     id: s.id == null ? null : uuid(s.id), name: string(s.name), state: jobState(s.state), attempts,
+    ...(Object.hasOwn(s,'started_at')?{startedAt:timestamp(s.started_at)}:{}),
+    ...(Object.hasOwn(s,'finished_at')?{finishedAt:timestamp(s.finished_at)}:{}),
+    ...(Object.hasOwn(s,'due_at')?{dueAt:timestamp(s.due_at)}:{}),
     dispatchGeneration: optional(s.dispatch_generation, nonnegative), capacityDeferrals: optional(s.capacity_deferrals, nonnegative), retryBudgetUsed: optional(s.retry_budget_used, nonnegative), blockedSince: timestamp(optional(s.blocked, record)?.since), profileId: label(s.profile_id), optional: maybeBoolean(s.optional),
     parentStepId: optional(s.parent_step_id, uuid), branchKey: label(s.branch_key), blockedReason: code(optional(s.blocked, record)?.reason),
     errorCode: code(error?.code), errorClass: code(error?.class), execution: optional(s.execution, (v) => mapExecution(v, attempts, cursor)),
