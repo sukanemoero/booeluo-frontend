@@ -192,3 +192,18 @@ for jobs, health and Review, and `feat/dynamic-ai-provider-management` at
 managed releases and usage. Backend `dev` does not have those managed AI
 routes. A disposable matching backend was not started; Live Mode,
 provider inference, real admin actions and container acceptance were not run.
+
+
+### Expandable upload rows — dual progress tracks
+
+The compact queue retains both the five observed upload-stage segments and a
+thin segment for each observed backend step (or an empty, labeled track when
+step evidence is absent). Expanding the same row enlarges the existing
+permission-checked preview and both tracks, labels the stages, opens the step
+list by default, and retains the other technical disclosure groups. No new
+media route, upload or job mutation behavior is introduced. The intercepted
+upload browser regression now checks both tracks, expansion/collapse geometry,
+preview identity, default step visibility and rejection placeholders. These
+changes and the updated regression have not been built or executed against the
+new checkout in the authoring environment (GitHub DNS unavailable for local
+Git checkout); prior integration results do not certify this revision.

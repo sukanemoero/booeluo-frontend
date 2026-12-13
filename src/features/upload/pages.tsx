@@ -178,13 +178,28 @@ function TrackBar({ track }: { track: Track }) {
     <span className="process-tooltip" aria-hidden="true">{description}</span>
   </div>;
 }
-function UploadProgress({ item }: { item: UploadDisplayItem }) {
-  return <div className={`pipeline-main${item.followState === 'unavailable' ? ' pipeline-stale' : ''}`} role="group" aria-label="傳輸、受理、安全檢查、儲存、AI 分析">
-    {uploadTracks(item).map(track => <TrackBar key={track.id} track={track} />)}
+function stepProgressSummary(item: UploadDisplayItem): string | null {
+  if (item.progress) return `已終止 ${item.progress.completed}/${item.progress.known} 步驟${item.progress.expansionFinal ? '' : '（仍可能展開）'}`;
+  return item.steps?.length ? `已觀測 ${item.steps.length} 個步驟` : null;
+}
+
+function UploadProgress({ item, expanded }: { item: UploadDisplayItem; expanded: boolean }) {
+  const stages = uploadTracks(item);
+  const steps = processingTracks(item);
+  const stale = item.followState === 'unavailable';
+  return <div className={`upload-pipeline upload-row-pipeline${stale ? ' pipeline-stale' : ''}`}>
+    <div className="pipeline-main" role="group" aria-label="傳輸、受理、安全檢查、儲存、AI 分析">
+      {stages.map(track => <TrackBar key={track.id} track={track} />)}
+    </div>
+    {expanded && <div className="pipeline-stage-labels" aria-hidden="true">{stages.map(track => <span key={track.id}>{track.label}</span>)}</div>}
+    <div className="pipeline-steps" role="group" aria-label={steps.length ? '已觀測的後端處理步驟' : '尚無已觀測的後端步驟'}>
+      {steps.length ? steps.map(track => <TrackBar key={track.id} track={track} />) : <span className="pipeline-steps-empty" title="尚無已觀測的後端步驟" aria-hidden="true"/>}
+    </div>
+    {expanded && <span className="upload-step-summary">{stepProgressSummary(item) ?? '尚無已觀測的後端步驟'}{stale ? ' · 上次觀測' : ''}</span>}
   </div>;
 }
 function PipelineLegend() {
-  return <details className="pipeline-legend"><summary>進度圖例</summary><div className="pipeline-legend-items">{Object.entries(trackLabels).map(([state, text]) => <span key={state}><span className={`legend-swatch track-${state}`} />{text}</span>)}</div><p className="muted small">線段依序為傳輸、受理、安全檢查、儲存、AI 分析；指向或聚焦可查看狀態。後端工作步驟在各項目的詳細資料內。只有傳輸使用真實百分比。</p></details>;
+  return <details className="pipeline-legend"><summary>進度圖例</summary><div className="pipeline-legend-items">{Object.entries(trackLabels).map(([state, text]) => <span key={state}><span className={`legend-swatch track-${state}`} />{text}</span>)}</div><p className="muted small">粗線依序為傳輸、受理、安全檢查、儲存、AI 分析；細線對應各個已觀測的後端步驟，可能隨動態分支增加。灰色空細線表示尚無步驟資料。指向或聚焦可查看狀態；已終止包含失敗與取消，不是成功率。只有傳輸使用真實百分比。</p></details>;
 }
 type RowNote = readonly [string, string];
 
@@ -230,9 +245,9 @@ function UploadRowDetails({ item, actionNotes, secondaryActions, receipt }: { it
   const steps = processingTracks(item);
   return <>
     {secondaryActions && <div className="upload-detail-links">{secondaryActions}</div>}
-    <CollapsibleSection title="處理步驟">
-      {item.progress && <p>已終止步驟 {item.progress.completed} / {item.progress.known}{item.progress.expansionFinal ? '' : '（仍可能展開）'}</p>}
-      {steps.length > 0 ? <PropertyList items={steps.map(track => [track.label, label(track.raw)])}/> : <p>尚無已觀測的後端步驟。</p>}
+    <CollapsibleSection title="處理步驟" defaultOpen>
+      {item.followState === 'unavailable' && <p className="muted small">以下為上次取得的步驟狀態。</p>}
+      {steps.length > 0 ? <PropertyList items={steps.map(track => [track.label, <span className="upload-step-state"><span className={`legend-swatch track-${track.state}`} aria-hidden="true"/>{label(track.raw)}</span>] as const)}/> : <p>尚無已觀測的後端步驟。</p>}
     </CollapsibleSection>
     <CollapsibleSection title="識別資料">
       <PropertyList items={[
@@ -296,7 +311,7 @@ function UploadRowView({ item, live, receipt = false, selection, controls, actio
   const secondaryImage = existingImage ? storedImage : null;
   const secondaryLinks = primaryImage && (secondaryImage || jobLink) ? <>{secondaryImage}{jobLink}</> : null;
   const notice = uploadRowNotice(item);
-  return <li className={'upload-item' + (receipt ? ' upload-receipt-item' : '')}>
+  return <li className={'upload-item' + (receipt ? ' upload-receipt-item' : '') + (expanded ? ' is-expanded' : '')}>
     <div className="upload-row-main">
       {selection}
       <div className="file-placeholder queue-preview" title={concealed?'依圖片分級偏好或生命週期遮蔽':visiblePreview ? '後端授權縮圖' : item.ingestion === 'stored' ? '縮圖尚未取得' : '等待安全檢查及入庫'}>{visiblePreview ? <img key={visiblePreview} className="queue-safe-preview" src={visiblePreview} alt="已儲存圖片" loading="lazy" decoding="async" onError={() => { if (visiblePreview === preview) setFailedPreview(visiblePreview); else setFailedFallback(visiblePreview); }} /> : <Icon name={item.ingestion === 'stored' ? 'check' : 'image'} />}</div>
@@ -304,8 +319,9 @@ function UploadRowView({ item, live, receipt = false, selection, controls, actio
         <strong className="upload-row-filename" title={item.name}>{item.name}</strong>
         <div className="upload-row-meta"><span>{item.size === null ? '檔案大小未提供' : formatBytes(item.size)}</span>
           {item.plan ? <span>{isUploadPlan(item.plan) ? planNames[item.plan] : item.plan}</span> : item.transfer === 'awaiting_confirmation' ? <span>待確認方案</span> : null}
+          {live && !expanded && stepProgressSummary(item) && <span className="upload-step-summary">{stepProgressSummary(item)}{item.followState === 'unavailable' ? ' · 上次觀測' : ''}</span>}
         </div>
-        {live && <UploadProgress item={item}/>}
+        {live && <UploadProgress item={item} expanded={expanded}/>}
         {notice && <span className="upload-row-notice" role="status">{notice}</span>}
       </div>
       <div className="upload-row-status" role="group" aria-label="階段狀態">

@@ -77,12 +77,13 @@ try {
       ...(row.job === 'retry_wait' ? { blocked: { reason: 'waiting_for_provider_capacity' } } : {}),
       ...(row.job === 'running' ? { execution: { attempt: 1, phase: 'provider_http_exchange', worker_role: 'worker-vision', provider_request_count: 1 } } : {}),
     }];
+    if (verified) steps.unshift({ id: uuid(index+41), name: 'metadata', state: 'succeeded', attempt: 1 });
     return [`/v1/jobs/${receipt.job_id}`, {
       id: receipt.job_id, asset: { id: receipt.asset_id, revision: 1 }, plan_version: ai, state: row.job, last_event_seq: 3, steps,
       dimensions: { security: { state: row.security, preview_available: verified }, ai: row.ai, ingestion: row.storage },
       storage: verified ? { state: 'stored', booru_instance: 'fixture', post_id: index+1 }
         : { state: row.storage === 'needs_reconciliation' ? 'uncertain' : row.storage },
-      progress: { completed: 1, known: 2, expansion_final: true },
+      progress: { completed: steps.filter(s=>['succeeded','failed','canceled','superseded'].includes(s.state)).length, known: steps.length, expansion_final: row.job !== 'running' },
     }];
   }));
   const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3iUAAAAASUVORK5CYII=', 'base64');
@@ -172,13 +173,38 @@ try {
     }
   }
   console.log('Collapsed queue row heights:', JSON.stringify(dimensions));
+  await page.setViewportSize({width:1440,height:1000});
 
   const processing = recoveredRows.filter({hasText:'processing.png'});
   const trigger = processing.getByRole('button',{name:'詳細資料',exact:true});
+  const coarse = processing.locator('.pipeline-main .process-track');
+  const fine = processing.locator('.pipeline-steps .process-track');
+  const preview = processing.locator('.queue-preview');
+  const readTracks = async () => ({
+    coarse: await coarse.first().evaluate(el=>el.getBoundingClientRect().height),
+    fine: await fine.first().evaluate(el=>el.getBoundingClientRect().height),
+    thumb: await preview.evaluate(el=>el.getBoundingClientRect().width),
+  });
+  assert.equal(await coarse.count(),5);
+  assert.equal(await fine.count(),2);
+  assert.equal(await fine.last().getAttribute('aria-label').then(value=>value?.includes('視覺分析')),true);
+  assert.equal(await fine.first().getAttribute('class'),'process-track track-done');
+  assert.equal(await fine.last().getAttribute('class'),'process-track track-active');
+  await processing.getByText(/已終止 1\/2 步驟（仍可能展開）/).waitFor();
+  assert.equal(await localRows.first().locator('.pipeline-steps .process-track').count(),0,'unobserved steps must not be fabricated');
   assert.equal(await processing.getByRole('button',{name:'處理步驟'}).count(),0);
+  const compact = await readTracks();
+  assert.ok(compact.coarse > compact.fine && compact.fine > 0);
+  assert.ok(compact.thumb >= 56 && compact.thumb <= 72);
+  const imageSource = await processing.locator('img').getAttribute('src');
   await trigger.focus();
   await page.keyboard.press('Enter');
-  await processing.getByRole('button',{name:'處理步驟'}).click();
+  const enlarged = await readTracks();
+  assert.ok(enlarged.coarse > compact.coarse && enlarged.fine > compact.fine && enlarged.coarse > enlarged.fine);
+  assert.ok(enlarged.thumb >= 160 && enlarged.thumb <= 240, JSON.stringify(enlarged));
+  assert.equal(await processing.locator('img').count(),1);
+  assert.equal(await processing.locator('img').getAttribute('src'),imageSource,'expansion must reuse authorized media');
+  assert.equal(await processing.getByRole('button',{name:'處理步驟'}).getAttribute('aria-expanded'),'true');
   await processing.locator('.information-disclosure-body:visible').getByText(/視覺分析 · HTTP 傳送/).waitFor();
   await processing.getByRole('button',{name:'識別資料'}).click();
   await processing.getByText(receipts[0].idempotency_key,{exact:true}).waitFor();
@@ -189,12 +215,20 @@ try {
   assert.equal(await page.locator('.upload-details-toggle[aria-expanded="true"]').count(),1);
   assert.equal(await processing.getByRole('link', {name:'查看圖片'}).getAttribute('href'),'/posts/fixture/1');
   assert.equal(await processing.getByRole('link', {name:'工作詳細'}).getAttribute('href'),`/jobs/${receipts[0].job_id}`);
-  assert.ok(await processing.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'expanded row must fit at 320px');
   await page.setViewportSize({width:320,height:1750});
+  assert.ok(await processing.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'expanded row must fit at 320px');
+  const mobileExpanded = await readTracks();
+  assert.ok(mobileExpanded.thumb >= 120 && mobileExpanded.thumb <= 200, JSON.stringify(mobileExpanded));
   await processing.screenshot({ path: output + '/upload-queue-expanded-mobile.png' });
   await page.setViewportSize({width:1440,height:1000});
   await processing.screenshot({ path: output + '/upload-queue-expanded-desktop.png' });
   await processing.getByRole('button',{name:'收合詳細'}).click();
+  assert.deepEqual(await readTracks(),compact,'collapse restores compact tracks and preview');
+  assert.equal(await processing.locator('.upload-row-details').isVisible(),false);
+  const rejectedRow = recoveredRows.filter({hasText:'rejected.png'});
+  await rejectedRow.getByRole('button',{name:'詳細資料',exact:true}).click();
+  assert.equal(await rejectedRow.locator('img').count(),0,'expanded rejected upload must remain a placeholder');
+  await rejectedRow.getByRole('button',{name:'收合詳細'}).click();
   const longRow = recoveredRows.filter({hasText:longFilename});
   await longRow.getByRole('button',{name:'詳細資料',exact:true}).click();
   await longRow.getByRole('button',{name:'識別資料'}).click();
