@@ -35,9 +35,15 @@ export function resourceVM(kind: AIKind, raw: AIObject): ResourceVM | null {
     case 'connections': {
       const target = observedText(d.target), dialect = observedText(d.dialect), auth = observedText(d.auth);
       const url = observedText(d.base_url), billing = observedText(d.billing), account = observedText(d.budget_account_id);
-      if (!target || !dialect || !auth || !url || !billing || !account) return null;
-      return {kind, ref, title: ref.id, summary: [target, dialect, auth === 'none' ? '無需 API Key' : 'API Key（詳情查閱）', account].join(' · '), updatedAt,
-        fields: [...base, ['Provider', target], ['API dialect', dialect], ['核准端點', url], ['認證方式', auth], ['計費模式', billing], ['預算帳戶', account], ['連線逾時 ms', observedCount(d.connect_timeout_ms)], ['請求逾時 ms', observedCount(d.request_timeout_ms)], ['請求上限 bytes', observedCount(d.max_request_bytes)], ['回應上限 bytes', observedCount(d.max_response_bytes)]]};
+      if (!target || !['openrouter','groq','litellm','ollama','vllm','openai','custom'].includes(target) || !dialect || !['openrouter','openai_compatible'].includes(dialect) || !auth || !['api_key','none'].includes(auth) || !url || !billing || !['reported','estimated','free'].includes(billing) || !account) return null;
+      let origin: string;
+      try {
+        const parsed = new URL(url);
+        if (!['http:','https:'].includes(parsed.protocol) || parsed.username || parsed.password || parsed.search || parsed.hash) return null;
+        origin = parsed.origin;
+      } catch { return null; }
+      return {kind, ref, title: ref.id, summary: [target, dialect, origin, auth === 'none' ? '無需 API Key' : 'API Key（詳情查閱）', account].join(' · '), updatedAt,
+        fields: [...base, ['Provider', target], ['API dialect', dialect], ['設定端點', url], ['認證方式', auth], ['計費模式', billing], ['預算帳戶', account], ['連線逾時 ms', observedCount(d.connect_timeout_ms)], ['請求逾時 ms', observedCount(d.request_timeout_ms)], ['請求上限 bytes', observedCount(d.max_request_bytes)], ['回應上限 bytes', observedCount(d.max_response_bytes)]]};
     }
     case 'models': {
       const name = observedText(d.model_name), upstream = observedText(d.model_revision), parent = exactRef(d.connection), bindings = stringList(d.bindings);
