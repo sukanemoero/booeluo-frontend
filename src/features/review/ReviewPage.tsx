@@ -61,8 +61,8 @@ export function ReviewPage({api,adminWrites,graph,assetViewer=null,ratingDisplay
   const image=observed?.image??null;
   const blockedImage=!!image&&deletionVisibility(deleted,image.post,image.asset?.assetId)!=='visible';
   const imageHref=image?.asset?'/asset/'+encodeURIComponent(image.asset.assetId)+'?revision='+encodeURIComponent(image.asset.contentRevision):null;
-  const source:ViewerCollection|null=image&&imageHref&&current?.assetId&&current.revision&&assetViewer&&!blockedImage?{
-    label:'Review evidence',previous:null,next:null,items:[{key:image.key,title:image.title,assetId:current.assetId,post:image.post,href:imageHref,read:signal=>assetViewer(current.assetId!,current.revision!,image.key,signal)}]
+  const source:ViewerCollection|null=image&&imageHref&&current&&current.assetId&&current.revision&&assetViewer&&!blockedImage?{
+    label:'Review evidence',previous:null,next:null,items:[{key:image.key,title:image.title,assetId:current.assetId,post:image.post,href:imageHref,read:async signal=>{const fresh=await assetViewer(current.assetId!,current.revision!,image.key,signal);if(fresh.key!==image.key||fresh.asset?.assetId!==current.assetId||fresh.asset?.contentRevision!==String(current.revision))throw new Error('圖片識別不符');return fresh;}}]
   }:null;
   async function reload(state:ReviewState){
     if(!api||lock.current)return;
