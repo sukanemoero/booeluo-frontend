@@ -1,9 +1,8 @@
 import { useCallback,useState } from 'react';
 import { aiBindings,type AIConfig,type AIObject,type AIRef,type AIBinding } from '../../core/managed-ai.ts';
-import { useRequest } from '../../shared/use-request.ts';
 import { Badge, Notice } from '../../shared/ui/common.tsx';
 import { ResourceRow, SummaryStrip } from '../../shared/ui/Information.tsx';
-import { AIActionResult,AIFields,AIPage,AIRead,AISection,AIWriteReason,BindingField,RefFields,readRef,useAIAction } from './managed-ai-ui.tsx';
+import { AIActionResult,AIFields,AIPage,AIRead,AISection,AIWriteReason,BindingField,RefFields,readRef,useAIAction, useAIRequest } from './managed-ai-ui.tsx';
 import { RevisionPicker } from './ManagedAIResourceEditor.tsx';
 import type { ManagedAIAPI,ResolveInput } from './managed-ai.ts';
 import { activeVM, bindingLabel, configFrom, configurationChanges, configurationVM, refLabel } from './managed-ai-view-model.ts';
@@ -86,7 +85,7 @@ function ConfigurationContents({config}:{config:AIConfig}){
  </>;
 }
 export function BindingsPanel({api,enabled}:{api:ManagedAIAPI;enabled:boolean}){
- const state=useRequest(useCallback(async signal=>{
+ const state=useAIRequest(useCallback(async signal=>{
   const raw=await api.read('bindings',undefined,{signal});configFrom(raw);return raw;
  },[api]));
  const [editing,setEditing]=useState(false);
@@ -109,10 +108,10 @@ function Changes({draft,active}:{draft:AIObject;active:AIObject}){
  </>;
 }
 export function ConfigurationsPanel({api,enabled}:{api:ManagedAIAPI;enabled:boolean}){
- const draft=useRequest(useCallback(signal=>api.read('bindings',undefined,{signal}),[api]));
- const active=useRequest(useCallback(signal=>api.read('active',undefined,{signal}),[api]));
+ const draft=useAIRequest(useCallback(signal=>api.read('bindings',undefined,{signal}),[api]));
+ const active=useAIRequest(useCallback(signal=>api.read('active',undefined,{signal}),[api]));
  const [cursor,setCursor]=useState<string|number|undefined>(),[rollback,setRollback]=useState<number|null>(null),[validated,setValidated]=useState<number|null>(null);
- const history=useRequest(useCallback(signal=>api.read('history',cursor,{signal}),[api,cursor]));
+ const history=useAIRequest(useCallback(signal=>api.read('history',cursor,{signal}),[api,cursor]));
  const action=useAIAction();
  const draftConfig=draft.phase==='success'?configurationVM(draft.data):null;
  const activeConfig=active.phase==='success'?activeVM(active.data).configuration:null;
