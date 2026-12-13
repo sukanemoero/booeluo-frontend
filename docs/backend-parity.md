@@ -36,6 +36,7 @@ runtime/readiness/client aggregates and native budget-account pagination.
 Upload batches use backend plan pinning; search and job views retain physical
 execution provenance. The matching backend feature branch is required.
 The complete integration has not been built or live-verified. Per-client
-pool rows, pre-dispatch exact cost estimates, legacy registry import and
-job configuration revision exposure are backend limitations, not simulated
-frontend behavior.
+pool rows, pre-dispatch exact cost estimates and job configuration revision
+exposure are backend limitations, not simulated frontend behavior. Initial
+legacy registry import/publication is now a backend operator lifecycle command,
+not a browser route.

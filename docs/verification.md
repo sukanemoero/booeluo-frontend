@@ -133,3 +133,13 @@ or actual provider inference was executed in this round. Source review and
 successful GitHub ref updates are not build or live acceptance evidence.
 The backend itself is an unverified implementation candidate; use disposable
 test data. See backend integration for remaining contract limitations.
+
+### Local evidence and unified backend lifecycle (2026-12-13)
+
+The user locally confirmed Managed AI startup, GET APIs, importer creating one
+connection, three models, eleven profiles/bindings and credential generation 1,
+and successful manual publication. This does not establish full frontend or
+provider inference acceptance. Backend commit `4ea1a19ad273` adds opt-in startup
+bootstrap, one-command initial import/publication and consolidated AI status.
+Those new flows still require pinned build and live verification. No new
+frontend API, provider transport or browser deployment control is introduced.

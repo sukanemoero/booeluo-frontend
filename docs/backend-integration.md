@@ -120,8 +120,13 @@ On the disposable stack, use `BOOELUO_AI_ENABLED=true`,
 backend YAML. Authenticated providers need the protected master key
 (`make ai-managed-key-init` and the documented
 `BOOELUO_AI_MASTER_KEY_FILE`). Do not regenerate an existing key. The backend
-documents `make ai-check && make ai-up` for an existing disposable complete
-stack; apply only after reviewing the selected config, migrations and backup.
+documents `make up` for the complete existing library or `make ai-up` for
+AI-only startup; both include the static precheck. Optional
+`BOOELUO_AI_IMPORT_ON_INIT=true` imports and publishes the first legacy YAML
+configuration after role startup. Direct `make ai-import` does the same on a
+running managed stack; no review ID is required by default. Existing active
+releases bypass legacy files. See the backend lifecycle guide; apply only
+after reviewing the selected config, migrations and backup.
 Do not switch a production collection or unfinished legacy jobs blindly.
 
 In the independent frontend checkout:
@@ -145,8 +150,11 @@ BOOELUO_WEB_CONFIG_FILE=./conf/frontend.local.yaml BOOELUO_WEB_ADMIN_WRITES=1 co
 ```
 
 Open the loopback URL printed by Vite (default 127.0.0.1:5173).
-System > AI Configuration > Connections / Models / Profiles / Strategies.
-Create a Connection permitted by the backend allowlist, set its exact-revision
+System > AI Configuration > Configurations / Runtime / Usage & Budget.
+For a successfully imported initial release, inspect and use the backend
+reported state; no additional UI activation or credential entry is needed.
+For a manually configured empty registry or later edits, go to Connections /
+Models / Profiles / Strategies. Create a Connection permitted by the backend allowlist, set its exact-revision
 credential if needed, create and validate exact resource revisions, build the
 candidate under Defaults & Bindings, validate and explicitly activate in
 Configurations. Check Runtime and Usage & Budget, then use Testing Center

@@ -394,12 +394,16 @@ those fields. Backend authorization and publication checks remain authoritative.
 
 ### Legacy provider import compatibility
 
-Backend commit `7ee945a1a560` introduces the explicit operator-only
-`make ai-import-preview` and `make ai-import AI_IMPORT_REVIEW=...` flow.
+Backend commits `7ee945a1a560` and `4ea1a19ad273` implement an operator-only
+initial import and publication flow. `make ai-import` validates and publishes
+only the initial release; optional preview/review ID and draft-only mode
+remain available. Opt-in `BOOELUO_AI_IMPORT_ON_INIT=true` integrates first
+import with backend startup; existing active releases are retained.
 No browser import route, credential readback or provider YAML proxy is added.
 Connection transport limits and the typed profile `adapter` options are
 explicitly projected by the local gateway. The editor displays and preserves
 these imported options when creating another revision of the same binding;
 advanced option editing is not yet exposed. Vision max_output_tokens can be
-up to 65536, subject to actual backend adapter checks. No new release is
-activated by import. Normal container rebuilds retain the database Registry.
+up to 65536, subject to actual backend adapter checks. Default import can publish the initial release through the existing normal
+backend CAS and runtime gate. Subsequent UI edits remain explicitly validated
+and activated. Normal container rebuilds retain the database Registry.
