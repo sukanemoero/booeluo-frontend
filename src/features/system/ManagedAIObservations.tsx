@@ -56,8 +56,8 @@ export function OverviewPanel({api,onNavigate}:{api:ManagedAIAPI;onNavigate:(tab
  <AISection title="配置概況" refresh={()=>{active.refresh();draft.refresh();}}>
   <AIRead state={active}>{data=><><ReleaseSummary data={data}/>
    <AIRead state={draft}>{raw=>{
-    const a=activeVM(data).configuration,d=configurationVM(raw);
-    if(!a||!d)return <p>無法確認精確配置差異。</p>;
+    const observed=activeVM(data),a=observed.configuration,d=configurationVM(raw);
+    if(!a||!d||observed.draftRevision!==d.revision)return <p>無法確認精確配置差異，請重新讀取 Active 與 Draft。</p>;
     const changes=configurationChanges(a,d);
     return <p>{changes.length?('候選配置有 '+changes.length+' 項 Profile／Strategy／Binding 差異。'):'候選與已發布內容未見差異。'}{a.revision===0?' 目前沒有已發布 Release。':''}</p>;
    }}</AIRead>
@@ -71,16 +71,16 @@ export function OverviewPanel({api,onNavigate}:{api:ManagedAIAPI;onNavigate:(tab
  </AISection>
  </>;
 }
-function RoleRows({roles,activeRevision}:{roles:RoleVM[]|null;activeRevision:number|null}){
+function RoleRows({roles,activeRevision,showClients=false}:{roles:RoleVM[]|null;activeRevision:number|null;showClients?:boolean}){
  if(!roles?.length)return <p>{roles===null?'未取得角色觀測。':'沒有回報角色 Instance。'}</p>;
  return <ul className="managed-ai-rows">{roles.map((r,i)=><li key={String(r.role)+':'+String(r.instance)+':'+i}>
-  <ResourceRow primary={display(r.role)} secondary={'觀測 Revision '+display(r.revision)+' · '+display(r.seenAt)} status={r.revision===null||activeRevision===null?<Badge tone="unknown">未確認</Badge>:activeRevision===0?<Badge>未發布</Badge>:r.revision===activeRevision?<Badge tone="good">版本相符</Badge>:<Badge tone="warning">版本不符</Badge>}/>
-  <AIProperties items={[
+  <ResourceRow primary={display(r.role)} secondary={'觀測 Revision '+display(r.revision)+' · '+display(r.seenAt)+(showClients&&r.clients?' · Entries '+display(r.clients.entries)+' · 使用中 '+display(r.clients.inUse)+' · 等待 '+display(r.clients.waiters):'')} status={r.revision===null||activeRevision===null?<Badge tone="unknown">未確認</Badge>:activeRevision===0?<Badge>未發布</Badge>:r.revision===activeRevision?<Badge tone="good">版本相符</Badge>:<Badge tone="warning">版本不符</Badge>}/>
+  <details><summary>{showClients?'Instance / Client Pool 明細':'Instance 明細'}</summary><AIProperties items={[
    ['Instance',<AICopy label="Instance ID" value={r.instance}/>],
-   ...(r.clients?[
+   ...(showClients&&r.clients?[
     ['Client entries',display(r.clients.entries)],['使用中 / 閒置',display(r.clients.inUse)+' / '+display(r.clients.idle)],['初始化 / 關閉中',display(r.clients.initializing)+' / '+display(r.clients.closing)],['等待 / 最大等待',display(r.clients.waiters)+' / '+display(r.clients.maxWaiters)],['最大 entries',display(r.clients.maxEntries)]
    ] as const:[])
-  ]}/>
+  ]}/></details>
  </li>)}</ul>;
 }
 function LazyDetails({title,children}:{title:string;children:()=>ReactNode}){
@@ -114,7 +114,7 @@ export function RuntimePanel({api,operations}:{api:ManagedAIAPI;operations:Opera
  </AISection>
  <AISection title="Client Pool" refresh={clients.refresh}><AIRead state={clients}>{data=><>
   <p>Active Revision：{display(observedCount(data.active_revision))}</p>
-  <RoleRows roles={Array.isArray(data.items)?aiItems(data.items).map(roleVM):null} activeRevision={observedCount(data.active_revision)}/>
+  <RoleRows roles={Array.isArray(data.items)?aiItems(data.items).map(roleVM):null} activeRevision={observedCount(data.active_revision)} showClients/>
   <AIFields data={data}/>
  </>}</AIRead></AISection>
  </>;
