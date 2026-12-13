@@ -237,3 +237,20 @@ sibling-motion assertion, independent row locking, rapid reversal rejection,
 closing inertness, and reduced-motion settling. The authoring environment
 cannot resolve github.com for a local checkout, so these checks, build and
 browser acceptance remain unexecuted for this commit.
+
+### Upload row selection rail
+
+Local upload rows now place the native, capability-guarded batch-selection
+checkbox at the far right. The indicator is 4px wide (6px when selected or
+hovered), while its transparent click target is 40px wide on desktop and
+44px on narrow screens, extending along the full actual row height. Receipt
+rows reserve exactly the same gutter but render no checkbox or indicator.
+Disabled local selection retains the existing cancellation guard without a
+visible selection bar. Selection updates the batch count and never triggers
+row disclosure or image navigation. The left chevron has a transparent,
+preview-height hit area, and the shared row layout uses tighter spacing.
+The existing row animation and motion preference remain intact. Added
+intercepted regression assertions cover aligned columns, rail geometry,
+transparent-area selection, keyboard toggling, and receipt exclusion.
+Build and browser execution have not been performed in this authoring
+environment; visual acceptance remains pending.

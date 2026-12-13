@@ -7,7 +7,9 @@ type Layout = Readonly<{ height: number; boxes: ReadonlyMap<string, Box> }>;
 type MotionState = Readonly<{ phase: Phase; closingDetails: Box | null }>;
 
 const cooldown = 320;
-const parentSelectors = ['.upload-row-select', '.upload-row-visual', '.upload-info', '.upload-row-status', '.upload-row-actions'] as const;
+// The full-height selection rail is positioned against the row itself and
+// follows its animated height. Do not include it in FLIP translations.
+const parentSelectors = ['.upload-row-visual', '.upload-info', '.upload-row-status', '.upload-row-actions'] as const;
 const selectors = [...parentSelectors, '.queue-preview', '.upload-details-toggle', '.pipeline-main', '.pipeline-steps', '.upload-row-details'] as const;
 
 function measure(row: HTMLLIElement): Layout {

@@ -83,6 +83,7 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
   const visible = snapshot.items.filter(item => matchesQueueFilter(item, filter));
   const canStart = live ? draftIds.length > 0 && !!queue.confirm && planAllowed : !snapshot.paused && snapshot.items.some((item) => ['local_queued','blocked'].includes(item.transfer));
   const cancelableItems = snapshot.items.filter(item => cancelReason(queue, item) === null);
+  const selectedCancelable = cancelableItems.filter(item => selected.has(item.id));
   const retryItems = snapshot.items.filter(retryable);
   function executeCancel() {
     if (!cancelTargets) return;
@@ -142,10 +143,10 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
       </section>}
     </section>
     <section className="panel queue-panel upload-unified-queue">
-      <div className="panel-header"><div className="section-title"><h2>{t.queue}</h2><span className="count-chip" title="本機項目數">{snapshot.items.length} 本機</span></div>
+      <div className="panel-header"><div className="section-title"><h2>{t.queue}</h2><span className="count-chip" title="本機項目數">{snapshot.items.length} 本機</span>{snapshot.items.length > 0 && <span className="upload-selection-count" aria-live="polite">已選取 {selectedCancelable.length} 項</span>}</div>
         <CompactToolbar label="本機佇列操作">
           <button className="button small-button" disabled={snapshot.items.length === 0} onClick={() => queue.setPaused(!snapshot.paused)}>{snapshot.paused ? t.resume : t.pause}</button>
-          <button className="button small-button" disabled={!cancelableItems.some(item=>selected.has(item.id))} onClick={()=>setCancelTargets(cancelableItems.filter(item=>selected.has(item.id)).map(item=>item.id))}>取消選取</button>
+          <button className="button small-button" disabled={!selectedCancelable.length} onClick={()=>setCancelTargets(selectedCancelable.map(item=>item.id))}>取消選取</button>
           <button className="button small-button" disabled={!cancelableItems.length} onClick={()=>setCancelTargets(cancelableItems.map(item=>item.id))}>取消全部</button>
           <button className="button small-button" disabled={snapshot.paused || !retryItems.length} onClick={()=>setRetryTargets(retryItems.map(item=>item.id))}>重試傳輸失敗</button>
           <button className="button small-button" disabled={!snapshot.items.some(canClearQueueItem)} onClick={() => queue.clearInactive()}>清除已結束／失敗項目</button>
@@ -214,7 +215,10 @@ function UploadRow({ item, queue, selected, onSelect, onCancel, onRetry, ratingD
   if (removal) actionNotes.push(['無法移除', removal]);
   if (canRetry && paused) actionNotes.push(['無法重試', '佇列已暫停，請先繼續佇列。']);
   return <UploadRowView item={item} live={queue.mode === 'live'} ratingDisplay={ratingDisplay} deletion={deletion} actionNotes={actionNotes}
-    selection={<input className="upload-row-select" type="checkbox" aria-label={'選取 '+item.name} checked={selected && !unavailable} disabled={!!unavailable} onChange={e=>onSelect(e.target.checked)}/>}
+    selection={<label className="upload-row-selection" title={unavailable ?? (selected ? '取消選取' : '選取項目')}>
+      <input className="upload-row-select" type="checkbox" aria-label={'選取 '+item.name} checked={selected && !unavailable} disabled={!!unavailable} onChange={e=>onSelect(e.target.checked)}/>
+      <span className="upload-selection-indicator" aria-hidden="true"/>
+    </label>}
     controls={<>
       {canRetry && !paused && <button type="button" className="button small-button" aria-label={t.retry+' '+item.name} onClick={onRetry}>{t.retry}</button>}
       {!unavailable && <button type="button" className="button small-button" onClick={onCancel}>{t.cancel}</button>}
@@ -325,7 +329,6 @@ function UploadRowView({ item, live, receipt = false, selection, controls, actio
   const notice = uploadRowNotice(item);
   return <li ref={rowRef} data-motion-phase={phase} className={'upload-item' + (receipt ? ' upload-receipt-item' : '') + (expanded ? ' is-expanded' : '') + (moving ? ' is-transitioning' : '') + (phase === 'collapsing' ? ' is-collapsing' : '')}>
     <div className="upload-row-main">
-      {selection}
       <div className="upload-row-visual">
         <button type="button" className="upload-details-toggle" aria-expanded={expanded} aria-controls={detailsId} aria-disabled={moving || undefined} aria-label={expanded ? '收合詳細' : '詳細資料'} title={expanded ? '收合詳細' : '展開詳細'} onClick={toggle}><Icon name="chevron"/></button>
         {previewHref
@@ -355,6 +358,7 @@ function UploadRowView({ item, live, receipt = false, selection, controls, actio
     <div className="upload-row-details" id={detailsId} hidden={phase === 'collapsed'} inert={phase === 'collapsing'} aria-hidden={phase === 'collapsing' || undefined} style={detailsStyle}>
       {phase !== 'collapsed' && <UploadRowDetails item={item} actionNotes={actionNotes} secondaryActions={secondaryLinks} receipt={receipt}/>}
     </div>
+    {!receipt && selection}
   </li>;
 }
 export function UploadPanel({ queue }: { queue: UploadQueuePort }) {

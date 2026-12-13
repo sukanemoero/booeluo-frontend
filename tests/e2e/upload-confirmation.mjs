@@ -24,9 +24,19 @@ async function assertRowGeometry(rows, width, expectedLength) {
     const visual = main.querySelector('.upload-row-visual').getBoundingClientRect();
     const arrow = main.querySelector('.upload-details-toggle').getBoundingClientRect();
     const preview = main.querySelector('.queue-preview').getBoundingClientRect();
+    const rail = item.querySelector('.upload-row-selection')?.getBoundingClientRect();
+    const row = item.getBoundingClientRect();
+    const railInput = item.querySelector('.upload-row-select')?.getBoundingClientRect();
+    const receipt = item.classList.contains('upload-receipt-item');
     return {
+      alignment: [preview.left - row.left, main.querySelector('.upload-info').getBoundingClientRect().left - row.left, main.querySelector('.upload-row-status').getBoundingClientRect().left - row.left, main.querySelector('.upload-row-actions').getBoundingClientRect().left - row.left, row.right - mainBox.right].map(x=>Math.round(x)),
       arrowBesidePreview: inside(arrow, visual) && inside(preview, visual)
-        && arrow.right <= preview.left + 1 && arrow.bottom > preview.top && arrow.top < preview.bottom,
+        && arrow.right <= preview.left + 1 && arrow.width >= 27
+        && Math.abs(arrow.height - preview.height) <= 2,
+      selectionRail: receipt ? !rail && !railInput : !!rail && !!railInput
+        && rail.width >= (innerWidth <= 680 ? 44 : 40) && rail.height >= row.height - 2
+        && rail.left >= mainBox.right && Math.abs(rail.right - row.right) <= 1
+        && inside(railInput, rail) && railInput.width >= rail.width - 1 && railInput.height >= rail.height - 1,
       name: title.textContent,
       height: Math.round(item.getBoundingClientRect().height),
       thumb: Math.round(main.querySelector('.queue-preview').getBoundingClientRect().width),
@@ -41,11 +51,12 @@ async function assertRowGeometry(rows, width, expectedLength) {
   assert.equal(boxes.length, expectedLength);
   for (const row of boxes) {
     const diagnostic = `${width}px: ${JSON.stringify(row)}`;
-    assert.ok(!row.clips && !row.overlaps && !row.outside && row.arrowBesidePreview, diagnostic);
+    assert.ok(!row.clips && !row.overlaps && !row.outside && row.arrowBesidePreview && row.selectionRail, diagnostic);
+    assert.deepEqual(row.alignment, boxes[0].alignment, 'local and receipt columns must align at '+width+'px');
     assert.ok(row.thumb >= 56 && row.thumb <= 72, diagnostic);
     assert.ok(row.wrapped > 0 && row.wrapped <= 2, diagnostic);
-    if (width >= 1024 && row.name.length < 100) assert.ok(row.height >= 80 && row.height <= 110, diagnostic);
-    if (width <= 390) assert.ok(row.height <= 245, diagnostic);
+    if (width >= 1024 && row.name.length < 100) assert.ok(row.height >= 72 && row.height <= 110, diagnostic);
+    if (width <= 390) assert.ok(row.height <= 285, diagnostic);
   }
   return boxes.map(({ name, height }) => ({ name, height }));
 }
@@ -158,6 +169,32 @@ try {
   assert.equal(await recoveredRows.locator('a.queue-preview').count(),3);
   assert.equal(await localRows.locator('img').count(),0);
   assert.equal(await localRows.locator('a.queue-preview').count(),0);
+  assert.equal(await recoveredRows.getByRole('checkbox').count(),0,'receipt rows are not batch-selectable');
+  assert.equal(await recoveredRows.locator('.upload-selection-indicator').count(),0);
+  const firstLocal = localRows.first();
+  const selectionBar = firstLocal.getByRole('checkbox',{name:'選取 one.png',exact:true});
+  const indicator = firstLocal.locator('.upload-selection-indicator');
+  const cancelSelected = page.getByRole('button',{name:'取消選取',exact:true});
+  assert.equal(await cancelSelected.isDisabled(),true);
+  assert.equal(await selectionBar.isChecked(),false);
+  assert.equal(await indicator.evaluate(el=>el.getBoundingClientRect().width),4);
+  const selectionBounds = await selectionBar.boundingBox();
+  assert.ok(selectionBounds && selectionBounds.width >= 40);
+  // This clicks the transparent left side of the rail, far from the bar.
+  await selectionBar.click({position:{x:5,y:Math.floor(selectionBounds.height/2)}});
+  assert.equal(await selectionBar.isChecked(),true);
+  assert.equal(await indicator.evaluate(el=>el.getBoundingClientRect().width),6);
+  assert.equal(await cancelSelected.isEnabled(),true);
+  await page.getByText('已選取 1 項',{exact:true}).waitFor();
+  assert.equal(await firstLocal.getAttribute('data-motion-phase'),'collapsed','selection is not disclosure');
+  await cancelSelected.click();
+  const cancellationDialog = page.getByRole('region',{name:'確認取消'});
+  await cancellationDialog.getByText(/取消選定的 1 個項目/).waitFor();
+  await cancellationDialog.getByRole('button',{name:'返回',exact:true}).click();
+  await selectionBar.focus();
+  await page.keyboard.press('Space');
+  assert.equal(await selectionBar.isChecked(),false);
+  assert.equal(await cancelSelected.isDisabled(),true);
   assert.ok(mediaReads.every(path => receipts.slice(0,3).some(r => path.includes(r.asset_id))));
 
   const output = '.artifacts/frontend-ux';
@@ -325,6 +362,10 @@ try {
   await page.setViewportSize({width:1440,height:1000});
   const transferring = localRows.first();
   await transferring.getByRole('button',{name:'詳細資料',exact:true}).click();
+  assert.ok(await transferring.evaluate(row=>{
+    const rail=row.querySelector('.upload-row-selection').getBoundingClientRect();
+    return rail.height >= row.getBoundingClientRect().height - 2;
+  }),'expanded selection rail must extend along the row');
   await transferring.getByRole('button',{name:'診斷與操作限制'}).click();
   await transferring.getByText('檔案仍在傳輸中，請先取消。',{exact:true}).waitFor();
   await transferring.getByRole('button',{name:'收合詳細'}).click();
