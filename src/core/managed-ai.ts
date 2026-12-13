@@ -44,7 +44,7 @@ const shapes:Record<Exclude<AIResponse,'empty'>,Shape>={
  configuration,history:{items:[configuration],next_before:'i'},
  active:{configuration,draft_revision:'i',observations:[observation],runtime_verified:'b'},
  clients:{active_revision:'i',items:[observation]},usage:{items:[budget],next_after:'s'},
- readiness:{enabled:'b',generated_at:'s',default_plan:'s',plans:[{version:'s',ai:'b',available:'b'}],capabilities:[{capability:'s',configured:'b',ready:'b',profile_id:'s',model:'s',connection:'s',blocked_code:'s'}],budget:[budget]},
+ readiness:{enabled:'b',generated_at:'s',default_plan:'s',plans:[{version:'s',ai:'b',available:'b'}],capabilities:[{capability:'s',configured:'b',ready:'b',profile_id:'s',model:'s',connection:'s',blocked_code:'s',blocked_reason:'s'}],budget:[budget]},
  tests:{items:[test],next_before:'i'},test,validation:{revision:'i',valid:'b',execution_profiles:['s'],runtime_verified:'b'},
  resolution:{release:'i',profile:ref,execution_profile_id:'s',strategy:ref,source:'s'},
  publication:{revision:'i',source_revision:'i',previous_revision:'i',action:'s',runtime_verified:'b'}

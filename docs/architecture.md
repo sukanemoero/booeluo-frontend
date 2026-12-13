@@ -130,3 +130,5 @@ admission and bounded projection before browser exposure. Credential inputs
 are uncontrolled, cleared on submission, and never part of the application
 configuration or persisted state. Upload batches and search/job provenance
 remain with their existing features; publication does not rewrite their state.
+
+The app-scoped CapabilityCatalog registers the management workspace and the write capability. The latter uses actual local gateway diagnostics as evidence; each resource/control additionally requires its own successful backend read, exact revision and confirmation. Worker health alone never grants admin mutation availability.

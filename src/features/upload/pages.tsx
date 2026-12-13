@@ -100,7 +100,7 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
             <label className="checkbox-label"><input type="checkbox" checked={writebackOptOut} onChange={(e) => setWritebackOptOut(e.target.checked)} />本批不允許自動寫回 AI 標籤</label>
             <p className="muted small">未勾選代表沿用全域政策，不保證會寫回；選擇不寫回不影響 AI 分析。</p>
           </>}
-          <p className="muted small">上傳時暫不支援標籤與來源修改。確認送出時固定方案、授權及共同 Batch ID；新版 Managed AI 後端由第一個受理請求固定整批 Execution Plan。重試沿用原 Batch，並不選擇最新配置。</p>
+          <p className="muted small">上傳時暫不支援標籤與來源修改。確認送出時固定方案、授權及共同 Batch ID；新版 Managed AI 後端在首個 Admission 準備時固定整批 Execution Plan；固定方案不代表檔案已受理。重試沿用原 Batch，並不選擇最新配置。</p>
           <TechnicalDetails title="方案識別與限制" summary={plan}><p className="small">{uploadPlanVersions.map(v=>`${planNames[v]}: ${v}`).join(' · ')}</p><p className="small muted">方案可用性由後端目錄、安全與預算政策決定。</p></TechnicalDetails>
         </> : analysisEnabled && <label className="checkbox-label"><input type="checkbox" checked={analyze} onChange={(e) => setAnalyze(e.target.checked)} />{t.aiOption}</label>}
         <p className="muted small">{t.safetyNote}</p>

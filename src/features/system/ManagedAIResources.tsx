@@ -7,23 +7,25 @@ import { ResourceEditor } from './ManagedAIResourceEditor.tsx';
 import { TestForm } from './ManagedAITesting.tsx';
 import type { ManagedAIAPI } from './managed-ai.ts';
 type Section='head'|'revisions'|'dependencies'|'credential'|'test';
-function CredentialPanel({api,resource,enabled}:{api:ManagedAIAPI;resource:AIRef;enabled:boolean}){
+function CredentialPanel({api,resource,enabled,auth}:{api:ManagedAIAPI;resource:AIRef;enabled:boolean;auth:string}){
  const state=useRequest(useCallback(signal=>api.inspect('connections',resource.id,'credential',resource.revision,undefined,{signal}),[api,resource.id,resource.revision]));
  const action=useAIAction();
  const generation=state.phase==='success'?numValue(state.data.generation,-1):-1;
  const writable=enabled&&generation>=0&&!action.busy&&!action.stale&&state.phase==='success';
+ const canSet=writable&&auth==='api_key';
  return <AISection title="Credential Status" refresh={()=>{action.reset();state.refresh();}}>
  <Notice>Credential 綁定精確 Connection Revision。已保存的 API Key 不可讀取；替換只變更該版本的 generation。</Notice>
  <AIRead state={state}>{data=><AIFields data={data}/>}</AIRead><AIWriteReason enabled={writable}/>
  <form className="managed-ai-form" autoComplete="off" onSubmit={e=>{
-  e.preventDefault();if(!writable)return;
+  e.preventDefault();if(!canSet)return;
   const form=e.currentTarget;const field=form.elements.namedItem('credential') as HTMLInputElement|null;
   if(!field)return;const key=field.value;field.value='';
   if(!key)return;
   void action.run('設定或替換此 Connection Revision 的憑證？',()=>api.setCredential(resource,generation,key,true),state.refresh);
  }}>
- <label>New API Key<input type="password" name="credential" autoComplete="new-password" spellCheck={false} maxLength={4096} disabled={!writable} required/></label>
- <div className="button-row"><button type="submit" className="button" disabled={!writable}>設定 / 替換</button><button type="button" className="button" disabled={!writable||generation<1||state.data?.configured!==true||state.data?.revoked===true} onClick={()=>void action.run('撤銷此版本憑證？使用它的工作可能受阻。',()=>api.revokeCredential(resource,generation,true),state.refresh)}>撤銷憑證</button></div>
+ <label>New API Key<input type="password" name="credential" autoComplete="new-password" spellCheck={false} maxLength={4096} disabled={!canSet} required/></label>
+ {auth!=='api_key'&&<p className="muted">此 Connection 未配置 API Key 認證，不能設定憑證。</p>}
+ <div className="button-row"><button type="submit" className="button" disabled={!canSet}>設定 / 替換</button><button type="button" className="button" disabled={!writable||generation<1||state.data?.configured!==true||state.data?.revoked===true} onClick={()=>void action.run('撤銷此版本憑證？使用它的工作可能受阻。',()=>api.revokeCredential(resource,generation,true),state.refresh)}>撤銷憑證</button></div>
  </form><AIActionResult action={action}/>
  </AISection>;
 }
@@ -56,7 +58,7 @@ function ResourceInspector({api,kind,id,enabled,onChanged,onRemoved}:{api:Manage
  <div className="operations-tabs" aria-label="資源詳情">{(['head','revisions','dependencies',...(kind==='connections'?['credential']:[]),'test'] as Section[]).map(s=><button key={s} type="button" aria-pressed={section===s} onClick={()=>{setSection(s);setEditing(false);}}>{s}</button>)}</div>
  <p>最新 Revision：{headRef?.revision??'未確認'} · 檢視：{resource?.revision??'未確認'}</p>
  {selected&&<button type="button" className="button" onClick={()=>{setSelected(null);setEditing(false);}}>回到最新版本</button>}
- {resource&&section==='revisions'?<RevisionHistory api={api} kind={kind} resource={resource} onChoose={ref=>{setSelected(ref);setSection('head');}}/>:resource&&section==='dependencies'?<Dependencies api={api} kind={kind} resource={resource} enabled={writable&&latest} onRemoved={onRemoved}/>:resource&&section==='credential'?<CredentialPanel key={resource.revision} api={api} resource={resource} enabled={writable}/>:resource&&section==='test'?<ResourceTest key={resource.revision} api={api} kind={kind} resource={resource} enabled={writable}/>:<AIRead state={version}>{data=><><AIFields data={data}/><AIWriteReason enabled={writable}/><button type="button" className="button" disabled={!writable||!latest} onClick={()=>setEditing(true)}>編輯新 Revision</button>{!latest&&<p>歷史版本唯讀，不會覆寫。</p>}{editing&&latest&&<ResourceEditor key={String(data.revision)} api={api} kind={kind} draft={data} enabled={writable} onClose={()=>setEditing(false)} onSaved={()=>{refresh();onChanged();}}/>}</>}</AIRead>}
+ {resource&&section==='revisions'?<RevisionHistory api={api} kind={kind} resource={resource} onChoose={ref=>{setSelected(ref);setSection('head');}}/>:resource&&section==='dependencies'?<Dependencies api={api} kind={kind} resource={resource} enabled={writable&&latest} onRemoved={onRemoved}/>:resource&&section==='credential'?<CredentialPanel key={resource.revision} api={api} resource={resource} enabled={writable} auth={version.phase==='success'?textValue(aiObject(aiObject(version.data.definition)?.connection)?.auth):''}/>:resource&&section==='test'?<ResourceTest key={resource.revision} api={api} kind={kind} resource={resource} enabled={writable}/>:<AIRead state={version}>{data=><><AIFields data={data}/><AIWriteReason enabled={writable}/><button type="button" className="button" disabled={!writable||!latest} onClick={()=>setEditing(true)}>編輯新 Revision</button>{!latest&&<p>歷史版本唯讀，不會覆寫。</p>}{editing&&latest&&<ResourceEditor key={String(data.revision)} api={api} kind={kind} draft={data} enabled={writable} onClose={()=>setEditing(false)} onSaved={()=>{refresh();onChanged();}}/>}</>}</AIRead>}
  </AISection>;
 }
 export function ResourcePanel({api,kind,enabled,seed,onSeedUsed}:{api:ManagedAIAPI;kind:AIKind;enabled:boolean;seed:AIObject|null;onSeedUsed:()=>void}){

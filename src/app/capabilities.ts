@@ -30,6 +30,8 @@ export function createCapabilityCatalog(config: RuntimeConfig, ports: DeferredPo
     ...atlasCapabilities(ports.atlas),
     ...reviewCapabilities(ports.review),
     { id: 'system.workspace', label: '系統狀態', configured: true, implemented: true },
+    { id: 'system.ai-management.workspace', label: 'AI Configuration', configured: true, implemented: true },
+    { id: 'system.ai-management.write', label: 'AI 管理寫入', configured: true, implemented: true, dependency: 'managed-ai-write' },
     { id: 'settings.workspace', label: '介面設定', configured: true, implemented: true },
   ]);
 }
