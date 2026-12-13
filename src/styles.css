@@ -59,6 +59,8 @@
     --amber-bg: #fbf5e9;
     --amber-line: #ead9b5;
     --good: #356246;
+    --status-active: #245d9d;
+    --status-error: #a12f38;
     --focus: #446c54;
     --selection: #d8e7d8;
   }
@@ -77,6 +79,8 @@
     --amber-bg: #302a1e;
     --amber-line: #53452b;
     --good: #9bc9a7;
+    --status-active: #9ac5ff;
+    --status-error: #ffb3b9;
     --focus: #acc8ae;
     --selection: #3b5541;
   }
@@ -568,9 +572,9 @@
     flex-shrink: 0;
   }
   .badge-offline {
-    color: var(--accent);
-    background: var(--amber-bg);
-    border-color: var(--amber-line);
+    color: var(--muted);
+    background: var(--soft);
+    border-color: var(--border);
   }
   .badge-good {
     color: var(--good);
@@ -793,10 +797,22 @@
     padding: 24px;
   }
   dl {
-    display: grid;
-    grid-template-columns: 100px 1fr;
-    gap: 10px;
     font-size: 12px;
+  }
+  /* Only legacy lists with direct terms/definitions opt into the two-column
+     grid. Wrapper-based lists own their layout; a grid without explicit
+     tracks has one bounded column (including recursive field lists). */
+  :where(dl:has(> div)) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  :where(dl:has(> dt), dl:has(> dd)) {
+    display: grid;
+    grid-template-columns: minmax(0, min(100px, 38%)) minmax(0, 1fr);
+    gap: 10px;
+  }
+  :where(dl > div, dl > dt, dl > dd) {
+    min-width: 0;
+    max-width: 100%;
   }
   dt {
     color: var(--muted);

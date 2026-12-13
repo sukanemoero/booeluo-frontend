@@ -79,6 +79,61 @@ export function PropertyList({ items, label }: { items: readonly Property[]; lab
   return <dl className="information-properties" aria-label={label}>{items.map(([key, value], index) => <div key={`${key}:${index}`}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>;
 }
 export type SummaryItem = { id: string; label: string; value: ReactNode; detail?: ReactNode };
-export function SummaryStrip({ items, label }: { items: readonly SummaryItem[]; label: string }) {
-  return <dl className="information-summary" aria-label={label}>{items.map(item => <div key={item.id}><dt>{item.label}</dt><dd>{item.value}{item.detail != null && <span className="information-summary-detail">{item.detail}</span>}</dd></div>)}</dl>;
+export function SummaryStrip({ items, label, compact = false }: { items: readonly SummaryItem[]; label: string; compact?: boolean }) {
+  return <dl className={`information-summary${compact ? ' information-summary-compact' : ''}`} aria-label={label}>{items.map(item => <div key={item.id}><dt>{item.label}</dt><dd>{item.value}{item.detail != null && <span className="information-summary-detail">{item.detail}</span>}</dd></div>)}</dl>;
+}
+
+/** Named group of native controls; no custom keyboard or domain behavior. */
+export function CompactToolbar({ label, children }: { label: string; children: ReactNode }) {
+  return <div className="information-toolbar" role="group" aria-label={label}>{children}</div>;
+}
+
+export type ViewTab<T extends string = string> = { id: T; label: string; disabledReason?: string };
+/** A controlled view-selector button group, not an ARIA tab widget.
+ * Keep selection, availability and view contents in the owning feature. */
+export function WrappingTabs<T extends string>({ label, items, selected, onSelect }: {
+  label: string; items: readonly ViewTab<T>[]; selected: T; onSelect: (id: T) => void;
+}) {
+  return <div className="information-tabs" role="group" aria-label={label}>
+    {items.map(item => <button key={item.id} type="button" aria-pressed={selected === item.id} disabled={item.disabledReason != null}
+      onClick={() => { if (item.disabledReason == null) onSelect(item.id); }}>
+      {item.label}{item.disabledReason != null && <span className="information-tab-reason">{item.disabledReason}</span>}
+    </button>)}
+  </div>;
+}
+
+/** Non-interactive row container. Navigation and actions are explicit children. */
+export function ResourceRow({ visual, primary, secondary, status, actions }: {
+  visual?: ReactNode; primary: ReactNode; secondary?: ReactNode; status?: ReactNode; actions?: ReactNode;
+}) {
+  return <div className="information-resource-row">
+    <div className="information-resource-main">
+      {visual != null && <div className="information-resource-visual">{visual}</div>}
+      <div className="information-resource-text">
+        <div className="information-resource-primary">{primary}</div>
+        {secondary != null && <div className="information-resource-secondary">{secondary}</div>}
+      </div>
+    </div>
+    {status != null && <div className="information-resource-status">{status}</div>}
+    {actions != null && <div className="information-resource-actions">{actions}</div>}
+  </div>;
+}
+
+/** For already authorized, non-secret technical text. Never fetches or persists data. */
+export function CopyableValue({ label, value }: { label: string; value: string }) {
+  const [feedback, setFeedback] = useState<{ value: string; message: string } | null>(null);
+  const copy = async () => {
+    try {
+      if (!navigator.clipboard) throw new Error('Clipboard unavailable');
+      await navigator.clipboard.writeText(value);
+      setFeedback({ value, message: '已複製' });
+    } catch {
+      setFeedback({ value, message: '無法使用剪貼簿，請選取文字手動複製。' });
+    }
+  };
+  return <div className="information-copyable">
+    <code>{value}</code>
+    <button type="button" className="button small-button" aria-label={`複製${label}`} onClick={() => { void copy(); }}>複製</button>
+    <span className="information-copy-feedback" role="status">{feedback?.value === value ? feedback.message : ''}</span>
+  </div>;
 }
