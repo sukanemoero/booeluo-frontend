@@ -254,8 +254,17 @@
   cursor: pointer;
 }
 .upload-details-toggle:hover { background: var(--soft); color: var(--text); }
-.upload-details-toggle .icon { width: 16px; height: 16px; }
+.upload-details-toggle .icon {
+  width: 16px;
+  height: 16px;
+  transform: rotate(0deg);
+  transform-origin: center;
+  transition: transform 160ms ease-in-out;
+}
 .upload-details-toggle[aria-expanded="true"] .icon { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) {
+  .upload-details-toggle .icon { transition: none; }
+}
 .upload-row-main :is(button, a, input):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .upload-row-details {
   margin: 6px 0 0;
