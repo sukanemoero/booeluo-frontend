@@ -391,3 +391,15 @@ the UI only displays this field if an actual later response provides it.
 Resolver output does not return contract/space/scope, and history does not
 identify which candidate revisions were published; the UI does not fabricate
 those fields. Backend authorization and publication checks remain authoritative.
+
+### Legacy provider import compatibility
+
+Backend commit `7ee945a1a560` introduces the explicit operator-only
+`make ai-import-preview` and `make ai-import AI_IMPORT_REVIEW=...` flow.
+No browser import route, credential readback or provider YAML proxy is added.
+Connection transport limits and the typed profile `adapter` options are
+explicitly projected by the local gateway. The editor displays and preserves
+these imported options when creating another revision of the same binding;
+advanced option editing is not yet exposed. Vision max_output_tokens can be
+up to 65536, subject to actual backend adapter checks. No new release is
+activated by import. Normal container rebuilds retain the database Registry.
