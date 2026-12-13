@@ -2,7 +2,7 @@ import type { UploadPlanCatalog } from '../../core/upload-plans.ts';
 import type { MessagingObservation } from './messaging-model.ts';
 import type { ConnectionState, Unsubscribe } from '../../core/contracts.ts';
 import { AppError, safeError } from '../../core/errors.ts';
-import type { ServiceHealth, SystemAPI, ProbeObservation } from './contract.ts';
+import { HealthProbeError, type ServiceHealth, type SystemAPI, type ProbeObservation } from './contract.ts';
 export type StatusSnapshot = Readonly<{
   state: ConnectionState;
   checking: boolean;
@@ -71,8 +71,9 @@ export class StatusController {
       const unknown = ['unauthenticated', 'forbidden', 'not_found', 'validation', 'rate_limited'].includes(f.code);
       const state = unknown ? 'unknown' as const : 'offline' as const;
       const checkedAt = new Date().toISOString();
-      const history = this.mode==='live' ? appendHealthHistory(this.value.history??[],{observedAt:checkedAt,state,services:unknownServices.map(({id,state})=>({id,state})),probes:[]}) : undefined;
-      this.publish({ state, checking: false, checkedAt, ...(history?{history,probes:[]}:{}), reason: f.code === 'offline' && this.mode === 'offline' ? 'adapter_not_installed' : f.code, services: unknownServices, aiPlanAvailable: null, uploadPlans: null });
+      const probes=error instanceof HealthProbeError?error.probes:[];
+      const history = this.mode==='live' ? appendHealthHistory(this.value.history??[],{observedAt:checkedAt,state,services:unknownServices.map(({id,state})=>({id,state})),probes}) : undefined;
+      this.publish({ state, checking: false, checkedAt, ...(history?{history,probes}:{}), reason: f.code === 'offline' && this.mode === 'offline' ? 'adapter_not_installed' : f.code, services: unknownServices, aiPlanAvailable: null, uploadPlans: null });
     } finally {
       if (timer !== undefined) clearTimeout(timer);
       if (onAbort) controller.signal.removeEventListener('abort', onAbort);
