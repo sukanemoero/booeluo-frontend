@@ -1,6 +1,6 @@
 import type { MutationOutcome, RequestContext } from '../../core/contracts.ts';
 export type ReviewState = 'open' | 'approved' | 'rejected';
-export type ReviewItem = Readonly<{ id: string; kind: 'entity_merge' | 'entity_link'; nodeA: string; nodeB: string; state: ReviewState; createdAt: string; payload: Readonly<Record<string, unknown>> }>;
+export type ReviewItem = Readonly<{ id: string; kind: 'entity_merge' | 'entity_link'; nodeA: string; nodeB: string; state: ReviewState; createdAt: string; assetId?: string | null; revision?: number | null; decidedAt?: string | null; payload: Readonly<Record<string, unknown>> }>;
 export type EntityChange = Readonly<{ entityId: string; changeId: string | null }>;
 export interface ReviewAPI {
   listItems(query: Readonly<{ state: ReviewState; limit: number }>, context?: RequestContext): Promise<readonly ReviewItem[]>;
