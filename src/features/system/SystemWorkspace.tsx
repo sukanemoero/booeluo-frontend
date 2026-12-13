@@ -7,21 +7,35 @@ import { WritebackExecution } from './WritebackExecution.tsx';
 import type { OperationsMaintenanceAPI } from './maintenance.ts';
 import { useState } from 'react';
 import { Notice, PageHeader } from '../../shared/ui/common.tsx';
+import { WrappingTabs } from '../../shared/ui/Information.tsx';
 import { SystemPage } from './pages.tsx';
 import { ProvidersPanel, StoragePanel, WorkersPanel, WritebackPanel } from './OperationsPanel.tsx';
 import { MessagingPanel } from './MessagingPanel.tsx';
+import { PingMonitor, ResourcesPanel } from './MonitorPanels.tsx';
 import '../../shared/ui/operations-workspace.css';
+import './monitor.css';
 import type { OperationsAPI } from './operations.ts';
 import type { StatusController } from './status.ts';
 
-const tabs=[{id:'overview',label:'系統概況'},{id:'providers',label:'AI / Providers'},{id:'ai-management',label:'AI Configuration'},{id:'workers',label:'Workers / Messaging'},{id:'storage',label:'Storage / Integrity'},{id:'writeback',label:'Writeback'}] as const;
+const monitorTabs=[{id:'ping',label:'Ping Monitor'},{id:'workers',label:'Workers'},{id:'queue',label:'Queue / Messaging'},{id:'providers',label:'AI'},{id:'storage',label:'Storage'},{id:'resources',label:'Resources'},{id:'diagnostics',label:'Diagnostics'}] as const;
+const managementTabs=[{id:'ai-management',label:'AI Configuration'},{id:'lifecycle',label:'Lifecycle'},{id:'writeback',label:'Writeback'}] as const;
+const sections=[{id:'monitor',label:'系統監控'},{id:'management',label:'系統管理'}] as const;
 export function SystemWorkspace({status,operations,maintenance=null,managedAI=null,capabilityCatalog=null}:{status:StatusController;operations:OperationsAPI|null;maintenance?:OperationsMaintenanceAPI|null;managedAI?:ManagedAIAPI|null;capabilityCatalog?:CapabilityCatalog|null}) {
-  const [tab,setTab]=useState<typeof tabs[number]['id']>('overview');
-  return <div className="operations-workspace">
-    <div className="operations-tabs" aria-label="System workspace">{tabs.map(item=><button type="button" key={item.id} aria-pressed={tab===item.id} onClick={()=>setTab(item.id)}>{item.label}</button>)}</div>
-    {tab==='overview'?<SystemPage status={status}/>:<>
-      <PageHeader eyebrow="SYSTEM / OPERATIONS" title={tabs.find(t=>t.id===tab)?.label??'System'} description="依目前後端能力、權限及觀測資料顯示。"/>
-      {tab==='ai-management'?<ManagedAIWorkspace api={managedAI} operations={operations} catalog={capabilityCatalog}/>:!operations?<Notice>離線模式：不呼叫管理 API，也不模擬管理結果。</Notice>:tab==='providers'?<ProvidersPanel api={operations}/>:tab==='workers'?<><WorkersPanel api={operations}/><MessagingPanel status={status}/></>:tab==='storage'?<><StoragePanel api={operations}/>{maintenance&&<LifecyclePanel api={maintenance} operations={operations}/>}</>:<><WritebackPanel api={operations}/>{maintenance&&<WritebackExecution api={maintenance} operations={operations}/>}</>}
+  const [section,setSection]=useState<typeof sections[number]['id']>('monitor');
+  const [tab,setTab]=useState<typeof monitorTabs[number]['id']>('ping');
+  const [manage,setManage]=useState<typeof managementTabs[number]['id']>('ai-management');
+  return <div className="operations-workspace system-workspace">
+    <WrappingTabs label="系統工作區" items={sections} selected={section} onSelect={setSection}/>
+    {section==='monitor'?<>
+      <WrappingTabs label="System Monitor" items={monitorTabs} selected={tab} onSelect={setTab}/>
+      {tab==='ping'?<PingMonitor status={status}/>:tab==='diagnostics'?<SystemPage status={status}/>:<>
+        <PageHeader eyebrow="SYSTEM / MONITOR" title={monitorTabs.find(t=>t.id===tab)?.label??'System'} description="唯讀監控；依實際後端回報及讀取權限顯示。"/>
+        {tab==='queue'?<MessagingPanel status={status}/>:!operations?<Notice>離線模式：不呼叫管理 API，也不模擬監控結果。</Notice>:tab==='workers'?<WorkersPanel api={operations}/>:tab==='providers'?<ProvidersPanel api={operations}/>:tab==='storage'?<StoragePanel api={operations}/>:<ResourcesPanel api={operations}/>}
+      </>}
+    </>:<>
+      <WrappingTabs label="System management" items={managementTabs} selected={manage} onSelect={setManage}/>
+      <PageHeader eyebrow="SYSTEM / MANAGEMENT" title={managementTabs.find(t=>t.id===manage)?.label??'System management'} description="明確管理操作；原有權限、確認及後端安全政策仍然有效。"/>
+      {manage==='ai-management'?<ManagedAIWorkspace api={managedAI} operations={operations} catalog={capabilityCatalog}/>:!operations?<Notice>離線模式：管理操作未開放。</Notice>:manage==='lifecycle'?(maintenance?<LifecyclePanel api={maintenance} operations={operations}/>:<Notice>Lifecycle 管理能力未提供。</Notice>):<><WritebackPanel api={operations}/>{maintenance&&<WritebackExecution api={maintenance} operations={operations}/>}</>}
     </>}
   </div>;
 }

@@ -2,7 +2,7 @@ import type { HttpClient } from '../../infrastructure/http/client.ts';
 import { array, bool, integer, invalidResponse, record, string } from '../../infrastructure/http/client.ts';
 import { AppError, safeError } from '../../core/errors.ts';
 import type { RequestContext } from '../../core/contracts.ts';
-import type { HealthDetail, ServiceHealth, SystemAPI } from './contract.ts';
+import { HealthProbeError, type HealthDetail, type ServiceHealth, type SystemAPI, type ProbePath, type ProbeObservation } from './contract.ts';
 import { mapUploadPlanCatalog } from './ai-catalog.ts';
 import { mapMessagingOverview } from './messaging-model.ts';
 
@@ -93,7 +93,19 @@ export function createLiveSystemAPI(http: HttpClient, timeoutMs = 3000): SystemA
     // All probes have one shorter deadline and execute concurrently. The
     // outer StatusController owns the total budget and last-request-wins.
     const budget = Math.max(25, Math.floor(timeoutMs * 0.8));
-    const probe = (path: string, query?: Record<string, string | number>) => bounded((ctx) => http.get(path, query, ctx), context?.signal, budget);
+    const observations = new Map<ProbePath, ProbeObservation>();
+    const probe = async (path: ProbePath, query?: Record<string, string | number>) => {
+      const started = performance.now();
+      try {
+        const value = await bounded((ctx) => http.get(path, query, ctx), context?.signal, budget);
+        observations.set(path, {path,state:'responded',elapsedMs:Math.max(0,Math.round(performance.now()-started)),reason:'http_json_received'});
+        return value;
+      } catch(error) {
+        const reason = failure(error);
+        observations.set(path, {path,state:reason==='offline'||reason==='timeout'?'unavailable':'unknown',elapsedMs:null,reason});
+        throw error;
+      }
+    };
     const [live, ready, booru, health, ai, diag, messaging] = await Promise.allSettled([
       probe('/health/live').then((v) => { if (record(v).status !== 'ok') return invalidResponse(); return true; }),
       probe('/health/ready').then((v) => { const r = record(v); return r.status === 'ready' && (r.failing === undefined || array(r.failing).length === 0); }),
@@ -103,7 +115,7 @@ export function createLiveSystemAPI(http: HttpClient, timeoutMs = 3000): SystemA
       probe('/v1/frontend/diagnostics').then((v) => { const r = record(v); const endpoint = string(r.backend_endpoint); return /^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/.test(endpoint) ? endpoint : '—'; }),
       probe('/v1/system/messaging').then(mapMessagingOverview),
     ]);
-    if (live.status === 'rejected' && ready.status === 'rejected' && booru.status === 'rejected' && health.status === 'rejected' && ai.status === 'rejected') throw live.reason;
+    if (live.status === 'rejected' && ready.status === 'rejected' && booru.status === 'rejected' && health.status === 'rejected' && ai.status === 'rejected') throw new HealthProbeError(safeError(live.reason),[...observations.values()]);
     const aiResult = ai.status === 'fulfilled' ? ai.value : null;
     let roles: ReturnType<typeof readRoles> | null = null;
     if (health.status === 'fulfilled') {
@@ -118,6 +130,6 @@ export function createLiveSystemAPI(http: HttpClient, timeoutMs = 3000): SystemA
       aiResult?.service ?? { id: 'ai', state: 'unknown', reason: reason('ai_status', ai), details: details('/v1/system/ai') },
     ];
     const state = services.every((s) => s.state === 'online' || s.state === 'disabled') && roles?.status === 'ok' ? 'online' : 'degraded';
-    return { state, services, observedAt: new Date().toISOString(), aiPlanAvailable: aiResult?.aiPlanAvailable ?? null, uploadPlans: aiResult?.uploadPlans ?? null, messaging: messaging.status==='fulfilled'?{data:messaging.value,error:null}:{data:null,error:failure(messaging.reason)} };
+    return { state, services, probes: [...observations.values()], observedAt: new Date().toISOString(), aiPlanAvailable: aiResult?.aiPlanAvailable ?? null, uploadPlans: aiResult?.uploadPlans ?? null, messaging: messaging.status==='fulfilled'?{data:messaging.value,error:null}:{data:null,error:failure(messaging.reason)} };
   } };
 }
