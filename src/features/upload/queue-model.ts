@@ -12,7 +12,7 @@ export type QueueItem = Readonly<{
   cancellation?: 'receipt_pending' | 'receipt_unknown' | 'job_waiting' | 'job_sending' | 'job_pending' | 'job_unknown' | 'job_blocked' | 'confirmed' | 'finished' | 'rejected';
   cancellationMessage?: string;
   jobId?: string; assetId?: string; jobState?: string; jobCursor?: string; post?: PostRef | null; previewAvailable?: boolean; steps?: readonly ProcessingStep[]; followState?: 'pending' | 'observed' | 'unavailable';
-  batchId?: string; plan?: string; writebackOptOut?: boolean; writebackReason?: string | null;
+  batchId?: string; receiptRevision?: number; plan?: string; writebackOptOut?: boolean; writebackReason?: string | null;
   storageUncertain?: boolean;
   exactReused?: boolean; resolvedAssetId?: string|null; resolvedRevision?: number|null;
   outcome?: JobOutcome | null; progress?: JobProgress | null; missingEvidence?: readonly string[];
