@@ -8,7 +8,7 @@ export const unknownLabel = '未確認';
 export const observedText = (v: unknown): string | null => typeof v === 'string' && v.length > 0 ? v : null;
 export const observedCount = (v: unknown): number | null => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : null;
 export const observedBool = (v: unknown): boolean | null => typeof v === 'boolean' ? v : null;
-export const decimalUSD = (v: unknown): string | null => typeof v === 'string' && /^\d{1,30}(?:\.\d{1,24})?$/.test(v) ? v : null;
+export const decimalUSD = (v: unknown): string | null => typeof v === 'string' && /^-?\d{1,30}(?:\.\d{1,24})?$/.test(v) ? v : null;
 export const display = (v: string | number | null | undefined): string => v == null || v === '' ? unknownLabel : String(v);
 export const yesNo = (v: boolean | null | undefined): string => v === true ? '是' : v === false ? '否' : unknownLabel;
 export function exactRef(value: unknown): AIRef | null {
