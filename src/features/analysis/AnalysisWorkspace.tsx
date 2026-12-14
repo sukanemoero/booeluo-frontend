@@ -73,7 +73,7 @@ export function AnalysisWorkspace({api,data,tab,nativePost=false,ratingDisplay='
     </>}
     {tab==='tags'&&<AssetTags data={data} nativePost={nativePost}/>}
     {tab==='understanding'&&<>
-      <ImageDisclosure title="場景與語意" defaultOpen><SnapshotUnderstanding content={content} view="overview"/></ImageDisclosure>
+      <ImageDisclosure title="場景與語意" defaultOpen><SnapshotUnderstanding content={content} view="overview" showCaption={false}/></ImageDisclosure>
       <ImageDisclosure title="結構與主體"><SnapshotUnderstanding content={content} view="structure"/></ImageDisclosure>
       <ImageDisclosure title="意境"><SnapshotUnderstanding content={content} view="mood"/></ImageDisclosure>
       <ImageDisclosure title="分析證據"><EvidenceSection api={api} data={data}/></ImageDisclosure>

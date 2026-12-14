@@ -14,8 +14,8 @@ import { AnalysisWorkspace } from './AnalysisWorkspace.tsx';
 import { ImageDetail,type ImageDetailTab } from '../../shared/ui/ImageDetail.tsx';
 import { CollapsibleSection } from '../../shared/ui/Information.tsx';
 import { ContentRatingDetails } from '../../shared/ui/ContentRatingDetails.tsx';
-import { DeletionControls, useDeletionRecords } from '../library/ui.ts';
-import { deletionVisibility, type DeletionController } from '../library/index.ts';
+import { DeletionControls, useDeletionRecords,LinkedPostTags } from '../library/ui.ts';
+import { deletionVisibility, type DeletionController,type LibraryAPI } from '../library/index.ts';
 import { viewerConcealed,type ViewerRatingMode } from '../image-viewer/index.ts';
 import { ViewerBackLink,useViewerRoute } from '../image-viewer/ui.ts';
 
@@ -64,8 +64,9 @@ export function LiveAnalysisPanel({api,asset,tab,ratingDisplay='show',correction
   if(data.asset?.lifecycle!=='active'||!data.asset.revisions.some(r=>r.revision===revision&&r.lifecycle==='active'))return <p>此資產版本目前不可用。</p>;
   return <><AnalysisWorkspace api={api} data={data} tab={tab} nativePost ratingDisplay={ratingDisplay}/><div hidden={tab!=='understanding'} inert={tab!=='understanding'}><CorrectionControls data={data} corrections={corrections} reload={result.refresh}/></div></>;
 }
-export function AssetDetailPage({api,id,revision,deletion=null,ratingDisplay='show',corrections=null}:{api:LiveAnalysisRead;id:string;revision:number|null;deletion?:DeletionController|null;ratingDisplay?:ViewerRatingMode;corrections?:KnowledgeCorrectionAPI|null}){
+export function AssetDetailPage({api,id,revision,deletion=null,ratingDisplay='show',corrections=null,library}:{api:LiveAnalysisRead;id:string;revision:number|null;deletion?:DeletionController|null;ratingDisplay?:ViewerRatingMode;corrections?:KnowledgeCorrectionAPI|null;library?:LibraryAPI}){
   const [tab,setTab]=useState<ImageDetailTab>('overview');
+  const [tagsVisited,setTagsVisited]=useState(false);
   const [original,setOriginal]=useState(false);
   const result=useRequest(useCallback((signal:AbortSignal)=>api.readAsset(id,revision,{signal},'image'),[api,id,revision]));
   const records=useDeletionRecords(deletion),route=useViewerRoute();
@@ -78,13 +79,14 @@ export function AssetDetailPage({api,id,revision,deletion=null,ratingDisplay='sh
   const target=a?.post&&current?{ref:a.post,asset:{assetId:a.id,contentRevision:String(rev),generation:String(a.generation)}}:null;
   return <><ViewerBackLink>返回圖庫</ViewerBackLink>
     <PageHeader eyebrow="LIBRARY / IMAGE" title={a?.post?'#'+a.post.postId:'Image '+id.slice(0,8)} description={rev===null?'':(current?'Revision ':'歷史 Revision ')+rev} action={<div className="button-row">{visible&&<ProcessingIndicator summary={processing} iconOnly {...indicatorProps}/>}<button className="button" onClick={result.refresh}>重新讀取</button></div>}/>
-    {result.phase==='loading'?<Loading/>:result.phase==='error'?<OfflineState error={result.error} retry={result.refresh}/>:data&&a&&rev!==null&&(!visible?<DeletionControls controller={deletion} target={target}/>:<ImageDetail tab={tab} onTab={setTab}
+    {result.phase==='loading'?<Loading/>:result.phase==='error'?<OfflineState error={result.error} retry={result.refresh}/>:data&&a&&rev!==null&&(!visible?<DeletionControls controller={deletion} target={target}/>:<ImageDetail tab={tab} onTab={next=>{setTab(next);if(next==='tags')setTagsVisited(true);}}
       media={<>{!current?<p>歷史版本不顯示目前媒體。</p>:concealed?<p>依內容分級偏好遮蔽圖片。</p>:a.media.sample||a.media.preview||a.media.original?<img className={'live-original'+(original?' image-media-original':'')} src={(original?a.media.original:null)??a.media.sample??a.media.preview??a.media.original??undefined} alt="目前授權資產"/>:<p>尚未取得可讀取的授權圖片。</p>}
       {!concealed&&current&&a.media.original&&<div className="button-row"><button type="button" className="button small-button" onClick={()=>setOriginal(v=>!v)}>{original?'適應視窗 / Sample':'顯示原始解析度'}</button><a className="button small-button" href={a.media.original} target="_blank" rel="noreferrer">開啟原圖</a></div>}</>}
       summary={<><div className="inspector-heading"><Badge>{current?'目前版本':'歷史版本'}</Badge><span className="small muted">Revision {rev}</span></div><ProcessingIndicator summary={processing} {...indicatorProps}/></>}>
       {tab==='overview'&&<ContentRatingDetails summary={data.snapshot?.content?.nsfw}/>}
       {tab==='related'&&<><Link className="button small-button" href={'/search?asset='+a.id+'&revision='+rev}>搜尋相似圖片</Link><RelatedImages key={a.id+':'+rev} assetId={a.id} revision={rev}/></>}
-      {(!concealed||tab==='overview'||tab==='tags'||tab==='related')&&<AnalysisWorkspace api={api} data={data} tab={tab} ratingDisplay={ratingDisplay}/>}
+      {tagsVisited&&current&&a.post&&library&&<div className="inspector-stack" hidden={tab!=='tags'} inert={tab!=='tags'}><LinkedPostTags key={a.id+':'+rev} api={library} refId={a.post} assetId={a.id} revision={rev} deletion={deletion}/></div>}
+      {(!concealed||tab==='overview'||tab==='tags'||tab==='related')&&<AnalysisWorkspace api={api} data={data} tab={tab} nativePost={tab==='tags'&&current&&!!a.post&&!!library} ratingDisplay={ratingDisplay}/>}
       {concealed&&tab==='understanding'&&<p>依內容分級偏好遮蔽分析內容。</p>}
       <div hidden={tab!=='understanding'||concealed} inert={tab!=='understanding'||concealed}>{!concealed&&<CorrectionControls data={data} corrections={corrections} reload={result.refresh}/>}</div>
       <div hidden={tab!=='overview'} inert={tab!=='overview'}><CollapsibleSection title="圖片管理"><DeletionControls controller={deletion} target={target}/></CollapsibleSection></div>

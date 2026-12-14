@@ -6,7 +6,7 @@ import type { FormEvent, ReactNode } from 'react';
 import { Link, useNavigate } from '../../shared/navigation.tsx';
 import { useRequest } from '../../shared/use-request.ts';
 import { t } from '../../shared/text.ts';
-import { Badge, EmptyState, Loading, OfflineState, PageHeader } from '../../shared/ui/common.tsx';
+import { EmptyState, Loading, OfflineState, PageHeader } from '../../shared/ui/common.tsx';
 import { Icon } from '../../shared/ui/Icon.tsx';
 import type { AssetRef,PostRef } from '../../core/contracts.ts';
 import type { ContentRatingDisplayProps, LibraryAPI, PostSort, Tag } from './contract.ts';
@@ -123,6 +123,15 @@ export function PostsPage({ api, limit, tags, favorites = false, canUpload, init
     </footer>
   </>;
 }
+/** Native metadata is editable only for the exact current linked Post. */
+export function LinkedPostTags({api,refId,assetId,revision,deletion=null}:{api:LibraryAPI;refId:PostRef;assetId:string;revision:number;deletion?:DeletionController|null}){
+  const result=usePost(api,refId),deleted=useDeletionRecords(deletion);
+  if(result.phase==='loading')return <Loading/>;
+  if(result.phase==='error')return <OfflineState error={result.error} retry={result.refresh}/>;
+  const post=result.data;
+  if(post.ref.instanceId!==refId.instanceId||post.ref.postId!==refId.postId||post.asset?.assetId!==assetId||post.asset.contentRevision!==String(revision)||post.status==='deleted'||deletionVisibility(deleted,refId,assetId)!=='visible')return <p className="muted">尚未確認目前原生圖片與資產版本的關聯，不能編輯標籤。</p>;
+  return <><TagInspector tags={post.tags} types={post.tagTypes}/><MetadataEditor key={post.ref.postId+':'+(post.change??'unknown')} api={api} post={post} reload={result.refresh}/></>;
+}
 export function PostDetailPage({api,refId,analysis,ratingDisplay,onRatingDisplayChange,deletion=null,favoritedBy=null}:{
   api:LibraryAPI;refId:PostRef;
   analysis?:(tab:ImageDetailTab,asset:AssetRef|null)=>ReactNode;
@@ -135,7 +144,7 @@ export function PostDetailPage({api,refId,analysis,ratingDisplay,onRatingDisplay
   const deleted=useDeletionRecords(deletion);
   const deletionBlocked=deletionVisibility(deleted,refId,result.data?.asset?.assetId)!=='visible'||result.data?.status==='deleted';
   const concealed=deletionBlocked||result.phase==='success'&&concealContentRating(result.data.nsfw,ratingDisplay);
-  const processing=useProcessingSummary(result.data?.asset?.assetId??null,result.data?.asset?Number(result.data.asset.contentRevision):null,result.phase==='success'&&!deletionBlocked);
+  const processing=useProcessingSummary(result.data?.asset?.assetId??null,result.data?.asset?Number(result.data.asset.contentRevision):null,result.phase==='success'&&!deletionBlocked&&route.active);
   const openProcessing=route.openDetail??undefined;
   const indicatorProps=openProcessing?{onOpen:openProcessing}:{};
   const post=result.phase==='success'?result.data:null;
@@ -152,7 +161,7 @@ export function PostDetailPage({api,refId,analysis,ratingDisplay,onRatingDisplay
         <PropertyList items={[[t.dimensions,`${post.width??'—'} × ${post.height??'—'}`],[t.format,post.format??'—'],['Revision',post.asset?.contentRevision??'—']]}/>
         <CollapsibleSection title="詳細資料"><PropertyList items={[[`Booru ${t.rating}`,post.rating],['AI Content Rating',<ContentRatingBadge summary={post.nsfw}/>],[t.source,post.source??'—'],['Post ID',post.ref.postId],['Instance',post.ref.instanceId],['Change',post.change??'—'],['Asset／版本',post.asset?<Link href={'/asset/'+post.asset.assetId+'?revision='+post.asset.contentRevision}>查看資產版本</Link>:'未連結']]}/><ContentRatingDetails summary={post.nsfw}/></CollapsibleSection>
       </>}
-      {tagsVisited&&<div className="inspector-stack" hidden={tab!=='tags'} inert={tab!=='tags'}><TagInspector tags={post.tags} types={post.tagTypes}/>{!deletionBlocked&&<CollapsibleSection title="編輯正式標籤與 Metadata"><MetadataEditor key={post.ref.postId+':'+(post.change??'unknown')} api={api} post={post} reload={result.refresh}/></CollapsibleSection>}</div>}
+      {tagsVisited&&<div className="inspector-stack" hidden={tab!=='tags'} inert={tab!=='tags'}><TagInspector tags={post.tags} types={post.tagTypes}/>{!deletionBlocked&&<MetadataEditor key={post.ref.postId+':'+(post.change??'unknown')} api={api} post={post} reload={result.refresh}/>}</div>}
       {tab==='related'&&!deletionBlocked&&post.asset&&<><Link className="button small-button" href={'/search?asset='+post.asset.assetId+'&revision='+post.asset.contentRevision}>搜尋相似圖片</Link><RelatedImages assetId={post.asset.assetId} revision={Number(post.asset.contentRevision)}/></>}
       {!concealed&&analysis&&<ErrorBoundary><Suspense fallback={<Loading/>}>{analysis(tab,post.asset)}</Suspense></ErrorBoundary>}
       {!analysis&&tab==='understanding'&&<p className="muted">圖片理解模組未啟用。</p>}

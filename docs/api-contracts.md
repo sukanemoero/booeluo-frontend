@@ -431,3 +431,17 @@ and activated. Normal container rebuilds retain the database Registry.
 Photo viewers and Post/Asset detail expose only a compact Processing status and link (no job progress bar, attempts, history, or retry controls). /jobs/asset/{asset_id}?revision={revision} is a frontend route, not a new API. Current-stage readback uses GET /v1/assets/{id}/processing; history uses the existing asset/revision-filtered jobs list. Unknown, inactive, and mismatched revisions do not enable mutation. Recorded execution success does not prove all derived evidence is available. Image content, tags and read-only relationships stay in the library.
 
 Job Detail surfaces partial completion and direct step repair using the exact current stage's source Job/Step and server-declared retry eligibility. Ordinary whole-job retry remains restricted to failed jobs. Repair uses POST /v1/jobs/{id}/steps/{step_id}/retry with a stable Idempotency-Key; reprocess uses POST /v1/assets/{id}/reprocess. A user-confirmed batch freezes eligible failed steps, deduplicates alias rows, runs one repair at a time, observes the accepted job's terminal success, and revalidates revision, generation and eligibility before the next. Unknown outcomes, busy/stale assets, failed repairs, timeouts, and unmount stop later submissions. This is not an atomic batch or a new backend API. Retain the original key for an uncertain submission. No background submission on page close.
+
+The consolidated image UI uses four flat tabs (overview, tags, understanding,
+related); Post and Asset URLs retain their separate authoritative identities.
+The current linked Post's metadata editor is shared, while historical Asset
+revisions remain read-only. Expensive observations and region/comparison
+reads are deferred until the corresponding disclosure or tab. The photo
+viewer has no task-management tabs. Processing exposes only current status
+and job history tabs; transfer approval and refresh are explicit advanced
+controls. Job detail uses one shared view for the drawer and deep URL;
+diagnostic/history disclosures replace nested job tabs. Storage reconciliation
+and other advanced maintenance remain available on the complete Job page.
+The progress bar uses validated Job progress/state_counts only; unknown
+classification is neutral and historical job results are separate from current
+asset capability state. No new backend endpoint or direct provider access.

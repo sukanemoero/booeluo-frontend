@@ -25,6 +25,8 @@ try{
     if(p.startsWith('/v1/'))reads.push(p);
     if(p===`/v1/jobs/${id}`)return json(job);
     if(p===`/v1/jobs/${id}/failures`)return json({items:[{id:1,step_id:child,code:'fixture_failure',class:'permanent',category:'provider',source:'worker',retryable:false,attempt:1,occurred_at:now,next_action:'manual_review'}],next_after:null});
+    if(p==='/v1/jobs'&&url.searchParams.has('asset_id'))return json({items:[job],next_cursor:null});
+    if(p===`/v1/assets/${asset}/processing`)return json({asset_id:asset,asset_revision:1,generation:1,storage_state:'stored',busy:false,blocked_reason:null,stages:[{capability:'vision',latest_execution:{job_id:id,step_id:child,state:'failed',job_state:'failed',attempt:1,max_attempts:3,updated_at:now},result_state:'missing',retry:{supported:true,allowed:true,affected_steps:['vision']},reprocess:{supported:true,allowed:true}}]});
     if(p==='/v1/jobs')return json(url.searchParams.has('cursor')
       ? { items: [], next_cursor: null }
       : { items: [job, { ...job, id: uuid(7) }, { ...job, id: uuid(8), asset: { id: asset, revision: 2 } }], next_cursor: 'fixture-next' });
@@ -73,6 +75,16 @@ try{
   await page.getByText('第 2 頁', { exact: true }).waitFor();
   await page.getByRole('button', { name: '上一頁', exact: true }).click();
   await page.locator('.job-image-group').nth(1).waitFor();
+  await page.goto(new URL('/jobs/asset/'+asset+'?revision=1',origin).href);
+  const processingTabs=page.getByRole('navigation',{name:'Processing 分頁'});await processingTabs.waitFor();
+  assert.equal(await processingTabs.getByRole('button').count(),2);
+  await page.getByTestId('job-progress').getByText(/成功 2 · 失敗 1/).waitFor();
+  await page.getByRole('button',{name:'工作紀錄',exact:true}).click();
+  await page.getByRole('link',{name:'查看工作',exact:true}).first().click();
+  await drawer.waitFor();await drawer.getByRole('heading',{name:'處理步驟',exact:true}).waitFor();
+  assert.equal(new URL(page.url()).pathname,'/jobs/asset/'+asset);
+  await drawer.getByRole('button',{name:'關閉工作詳情',exact:true}).click();
+  await drawer.waitFor({state:'detached'});
   await page.goto(new URL('/system',origin).href);
   await page.getByRole('heading',{name:'Ping Monitor'}).waitFor();
   const refresh = page.getByRole('button', { name: '立即檢查' });

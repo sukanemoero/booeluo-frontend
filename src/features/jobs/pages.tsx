@@ -129,9 +129,9 @@ export function JobDetailPage({api,events,id,initialTab,maintenance=null,adminWr
   const confirmationCurrent=!!confirmation&&!!job&&confirmation.cursor===job.cursor&&!blocked&&!repairBusy&&(confirmation.name==='retry'?canRetry(job):canCancel(job));
   async function action(){
     if(!confirmationCurrent||!confirmation||!job||pending.current)return;
-    const ctrl=new AbortController();pending.current=ctrl;setBusy(true);setNotice('');setConfirmation(null);
-    try{const outcome=await (confirmation.name==='retry'?api.requestRetry(id,{signal:ctrl.signal}):api.requestCancel(id,{signal:ctrl.signal}));if(pending.current===ctrl){if(outcome.kind==='ambiguous')markUncertain(job.cursor);setNotice(outcome.kind==='confirmed'?'已收到後端回應，重新查詢任務狀態。':'結果未知，先重新查詢；相同快照禁止重送。');}}
-    catch(error){if(pending.current===ctrl){const e=safeError(error);if(['acceptance_unknown','unavailable','timeout','offline','canceled','unknown'].includes(e.code))markUncertain(job.cursor);setNotice(e.message);}}
+    const ctrl=new AbortController();pending.current=ctrl;jobUncertainty(api).set(id,job.cursor);setBusy(true);setNotice('');setConfirmation(null);
+    try{const outcome=await (confirmation.name==='retry'?api.requestRetry(id,{signal:ctrl.signal}):api.requestCancel(id,{signal:ctrl.signal}));if(pending.current===ctrl){if(outcome.kind==='ambiguous')markUncertain(job.cursor);else{jobUncertainty(api).delete(id);setUncertainCursor(null);}setNotice(outcome.kind==='confirmed'?'已收到後端回應，重新查詢任務狀態。':'結果未知，先重新查詢；相同快照禁止重送。');}}
+    catch(error){if(pending.current===ctrl){const e=safeError(error);if(['acceptance_unknown','unavailable','timeout','offline','canceled','unknown'].includes(e.code))markUncertain(job.cursor);else{jobUncertainty(api).delete(id);setUncertainCursor(null);}setNotice(e.message);}}
     finally{if(pending.current===ctrl){pending.current=null;setBusy(false);refresh();onChanged?.();}}
   }
   return <div className="operations-workspace">

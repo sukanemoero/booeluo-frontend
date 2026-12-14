@@ -230,7 +230,7 @@ function RecoveryBody({api,assetId,revision,sourceJob,disabled=false,onBusyChang
       {!sourceJob&&visibleStages.some(s=>!issue(s))&&<details className="processing-other-stages"><summary>其他階段（{visibleStages.filter(s=>!issue(s)).length}）</summary><ul className="processing-stage-list">{visibleStages.filter(s=>!issue(s)).map(row)}</ul></details>}
     </>}
     {historical.length>0&&<details><summary>原工作其餘失敗階段（{historical.length}，無已確認的修復資格）</summary><ul>{historical.map((s,i)=><li key={s.id??i}>{name(s.name)} · {s.errorCode??'失敗'} <button type="button" className="button small-button" disabled>重試</button></li>)}</ul><p className="small muted">目前狀態未將此原始 Step 宣告為可修復來源；不可推測或重跑歷史版本。</p></details>}
-    {sourceJob&&<Link className="text-link" href={processingHref(assetId,revision)}>查看此圖片的所有處理階段與歷史</Link>}
+    {sourceJob&&!disabled&&<Link className="text-link" href={processingHref(assetId,revision)}>查看此圖片的所有處理階段與歷史</Link>}
     {busy&&<p role="status">正在提交或核對修復工作。離開頁面會停止後續批次提交，已受理工作仍由後端執行。</p>}
     {unresolved&&<div className="recovery-confirm"><p>受理結果未知；只允許用原 Idempotency-Key 查證。</p><button type="button" className="button" disabled={busy||disabled||unresolved.revision!==revision||!!sourceJob&&unresolved.jobId!==sourceJob.id} onClick={()=>void execute([unresolved],true)}>使用原識別碼查證／提交</button></div>}
     {message&&<p role="status">{message}</p>}{job&&<Link href={jobLink(job)} onClick={e=>openLink(e,onOpenJob?()=>onOpenJob(job):undefined)}>查看已受理工作</Link>}

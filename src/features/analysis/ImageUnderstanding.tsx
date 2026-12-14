@@ -47,10 +47,10 @@ function ClassificationSummary({ item }: { item: Classification }) {
   </div>;
 }
 export type UnderstandingView = 'overview' | 'structure' | 'mood';
-export function SnapshotUnderstanding({ content, view }: { content: SnapshotContent | null; view: UnderstandingView }) {
+export function SnapshotUnderstanding({ content, view,showCaption=true }: { content: SnapshotContent | null; view: UnderstandingView;showCaption?:boolean }) {
   if (!content) return <p>尚未取得 Snapshot 內容；可展開分析證據查看已取得的 Observation，不會將其自動視為採用結果。</p>;
   return <div className="inspector-stack" data-testid="snapshot-understanding">
-    {view === 'overview' && <section className="inspector-stack"><h3>採用的圖片描述</h3>{content.caption ? <><p className="inspector-caption">{content.caption.text}</p><ProvenanceDetails source={content.caption}/></> : <p className="muted">未回報採用的描述。</p>}</section>}
+    {view === 'overview' && showCaption && <section className="inspector-stack"><h3>採用的圖片描述</h3>{content.caption ? <><p className="inspector-caption">{content.caption.text}</p><ProvenanceDetails source={content.caption}/></> : <p className="muted">未回報採用的描述。</p>}</section>}
     {content.classifications === null ? <p className="muted">未回報分類列表。</p> : !content.classifications.length ? <p className="muted">Snapshot 沒有分類紀錄。</p> : content.classifications.map((c,i) => <section className="inspector-classification inspector-stack" key={`${c.observationId}:${i}`}><div className="inspector-heading"><h3>{view === 'overview' ? '圖片摘要' : view === 'structure' ? '結構與主體' : '意境'}{content.classifications!.length > 1 ? ` · 來源 ${i+1}` : ''}</h3><span className="muted small">{c.sourceKind}</span></div>
       {view === 'overview' ? <ClassificationSummary item={c}/> : c.understanding ? view === 'mood' ? <Impressions understanding={c.understanding}/> : <><h4>全圖特徵</h4><FacetRows facets={c.understanding.facets} expected={imageDimensions}/><CollapsibleSection title="個別主體與關係" summary={`${c.understanding.subjects.length} 筆`} defaultOpen><Subjects understanding={c.understanding}/></CollapsibleSection><TechnicalDetails title="分類版本"><p>{c.understanding.taxonomy ?? '未提供'}</p></TechnicalDetails></> : <p className="muted">此分類來源沒有多維度理解資料。</p>}
       {view !== 'overview' && <ProvenanceDetails source={c}/>}
