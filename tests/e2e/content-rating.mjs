@@ -301,7 +301,30 @@ try {
   await zoomIn.click();
   assert.ok(Math.abs((await zoomGroup.boundingBox()).x-zoomLeft)<1);
   assert.ok(Number(await activeViewport.getAttribute('data-zoom'))>1);
+  // Inspect and pause the actual animation synchronously; do not rely on
+  // catching a 220ms transition via separate browser round trips.
+  const reset=await fit.evaluate(button=>{
+    const img=button.closest('.floating-image-stage').querySelector('img[data-ready="true"]');
+    button.click();
+    const animation=img.getAnimations().find(item=>item.effect?.getKeyframes?.().some(frame=>String(frame.transform).includes('scale(1)')));
+    if(!animation)return null;
+    const timing=animation.effect.getTiming();
+    animation.pause();
+    animation.currentTime=Number(timing.delay)+Number(timing.duration)/2;
+    return {delay:timing.delay,duration:timing.duration};
+  });
+  assert.deepEqual(reset,{delay:20,duration:220});
+  assert.equal(Number(await activeViewport.getAttribute('data-zoom')),1,'Fit target commits immediately');
+  // Wheel interrupts from the rendered transform instead of restarting at
+  // Fit or waiting for the old animation to finish.
+  await activeViewport.evaluate(el=>{
+    const rect=el.getBoundingClientRect();
+    el.dispatchEvent(new WheelEvent('wheel',{deltaY:-80,clientX:rect.left+rect.width*.65,clientY:rect.top+rect.height*.5,bubbles:true,cancelable:true}));
+  });
+  assert.ok(Number(await activeViewport.getAttribute('data-zoom'))>1);
+  assert.equal(await activeViewport.locator('img').evaluate(img=>img.getAnimations().length),0);
   await fit.click();
+  await activeViewport.locator('img').evaluate(async img=>{await Promise.allSettled(img.getAnimations().map(animation=>animation.finished));});
   assert.equal(Number(await activeViewport.getAttribute('data-zoom')),1);
   await zoomIn.click();
   await page.keyboard.press('Space');
@@ -354,6 +377,10 @@ try {
   await page.emulateMedia({reducedMotion:'reduce'});
   await cards.first().click();
   await imageReady(1);
+  await zoomIn.click();
+  await fit.click();
+  assert.equal(Number(await activeViewport.getAttribute('data-zoom')),1);
+  assert.equal(await activeViewport.locator('img').evaluate(img=>img.getAnimations().length),0,'reduced motion skips Fit animation');
   await page.keyboard.press('Space');
   assert.equal(await layout.getAttribute('data-panel-moving'),'false','reduced motion skips the panel guard');
   assert.equal(await clip.getAttribute('data-panel-visible'),'false');

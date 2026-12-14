@@ -533,7 +533,13 @@ fitted to the available workspace. A local guarded transition ignores repeated
 toggle events until settled. The selected tab, annotations and inspector
 scroll position are restored on exit. Zoom and pan are not restored: each
 pane toggle, image change, tab change or route change resets to Fit. Both
-viewers use compact minus/percentage-reset/plus controls, wheel zoom and
-dragging; original-pixel sizing and original-file access remain explicit
+viewers use left-aligned compact zoom controls, with a 100–1000% integer
+slider in detail and 100–400% in the floating preview. Wheel zoom uses the
+pointer position. The floating preview animates an explicit return to Fit
+and same-image pane resets using the existing mediaViewport timing (20ms
+delay, 220ms duration), without a new work guard. Direct input interrupts
+from the rendered transform; image/route changes cancel the old transition.
+Neutral dialog focus has no outer ring; child controls retain focus cues.
+Dragging remains available; original-pixel sizing and original-file access remain explicit
 and separate in the detail workspace. Native scrollbars reserve their gutter
 and change visibility without changing the API or layout authority.

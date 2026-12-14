@@ -160,10 +160,21 @@ transition; it must not queue another toggle. A fresh Enter on the neutral
 viewer must still open confirmed detail during the pane transition. Check
 that closing, reduced motion and the global off paths release the guard.
 In detail, Space toggles image focus with the same layout timing. Check the
-compact minus/percentage-Fit/plus control, wheel, double-click and drag in
-both viewers. Every panel toggle, image/tab/route change or return starts at
-Fit, with no restored pan or implicit original-file request. Verify the
-explicit 1:1 and original-file actions still follow the existing access rules.
+left-aligned zoom controls, wheel zoom around an off-center pointer,
+double-click and drag in both viewers. In detail, drag the native slider
+from end to end (100–1000%) and use Home/End; at 1000% the thumb must be at
+the right endpoint and plus disabled. Check the readout and zoom controls
+do not shift as the percentage grows or the pane changes. The floating
+preview retains its compact 100–400% controls. Click its percentage, double-
+click while zoomed or toggle the same-image pane: the image smoothly returns
+to Fit (20ms delay, 220ms duration). Interrupt that animation with a wheel
+or drag; no old transform should replay. Check that motion-off/reduced
+motion settles immediately and a new image never inherits the animation.
+Every pane, image/tab/route change or return targets Fit, with no restored
+pan or implicit original-file request. Focus the modal and toolbar via
+keyboard; no surrounding ring should appear, while actual controls retain
+visible focus. Verify explicit 1:1 and original-file actions still follow
+the existing access rules.
 
 Switch between the sample and the analysis
 original, then move quickly through the floating viewer under slow media

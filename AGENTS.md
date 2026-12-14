@@ -62,8 +62,13 @@ and verification distinct.
   detail, including during pane motion; never queue an activation from key
   repeat or pending reads. Space toggles the information pane/focus mode on
   the presentation surface; guard previous/next during the floating pane
-  transition, not detail entry or close. Keep compact zoom controls shared
-  and reset zoom/pan to Fit on pane, image, tab or route changes.
+  transition, not detail entry or close. Keep zoom controls left-anchored
+  and shared; detail has an exact 100–1000% slider. Reset zoom/pan to Fit
+  on pane, image, tab or route changes. Floating same-image Fit animations
+  reuse the visual-only mediaViewport transform timing, are interruptible
+  from current rendered geometry, and never delay input or authorization.
+  Neutral dialog/toolbar focus must not draw an outer window outline;
+  keyboard-operable controls retain their own focus indicators.
 - Keep the active image workstation within the available desktop height;
   use a compact header, fixed tab strip and independently scrolling body.
   Preserve native scrolling and stable scrollbar gutters. Focus mode is

@@ -285,12 +285,28 @@ not gate confirmed-detail Enter navigation or explicit close. Turning off
 workspace or viewer motion, or enabling reduced motion, settles the pane
 without a visual guard.
 
-Both viewers share the compact minus/percentage-Fit/plus control. The
-percentage button restores Fit; wheel zoom, double-click and drag remain
-local presentation actions. Changing a pane, image, detail tab or route
-resets zoom and pan instead of restoring an old transform. Explicit 1:1
-and original-file actions remain separate from ordinary zoom; analysis may
-still use its existing authorized original for overlay geometry.
+Both viewers share left-anchored, compact zoom controls. The floating
+viewer uses minus/percentage-Fit/plus (100–400%); the detail workspace adds
+a native integer-percentage slider (100–1000%) with exact endpoints and a
+fixed-width readout. The percentage button restores Fit. Wheel zoom and
+double-click expansion use the pointer position; pan is bounded by the
+fitted image rather than its letterbox. Wheel input and dragging are direct
+manipulation, not guarded animations.
+
+In the floating viewer, an explicit return to Fit or a same-image pane
+toggle animates only the image transform (existing mediaViewport delay 20ms
+and transform duration 220ms). Its target state commits immediately, and a
+new zoom/drag interrupts from the rendered transform. The visual-only
+animation respects both viewer and mediaViewport flags and reduced motion;
+it is canceled on image/route changes, invalidation or close. No additional
+guard is introduced beyond the existing pane transition guard. Changing
+image, detail tab or route resets zoom and pan rather than restoring an old
+transform. Explicit 1:1 and original-file access remain separate from
+ordinary zoom, and analysis may still use its authorized overlay source.
+
+The floating dialog and neutral keyboard toolbar keep their normal border
+and shadow but do not acquire an outer focus outline. Interactive child
+controls retain their own theme-aware and high-contrast focus indicators.
 
 The shared coordinated-reveal controller batches registered read readiness
 for the current presentation. Detail entry and tab content use a stable

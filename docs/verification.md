@@ -396,3 +396,19 @@ remain separate. The content-rating and inspector browser fixtures cover
 keyboard toggles, guarded navigation, detail entry and zoom resets.
 No new dependency, installation step, motion switch or backend contract
 is introduced. Typecheck, build and browser acceptance remain pending.
+
+### Zoom geometry, Fit motion and neutral focus follow-up
+
+The floating preview's zoom controls are left-anchored with a fixed readout;
+the detail workspace restores a native 100–1000% percentage slider with
+exact integer endpoints. Shared geometry clamps pan to actual fitted pixels
+and wheel zoom preserves the pointer anchor. Ordinary zoom does not request
+an original image. The floating preview uses the existing 20ms/220ms
+mediaViewport transform timing for explicit and same-image pane Fit resets.
+The visual-only animation commits its target immediately and is canceled
+by direct input, source changes, reduced motion or close. It adds no work
+guard. Neutral modal and toolbar focus no longer draw a window-wide ring;
+actual controls retain visible focus. The existing dependency set and
+installation procedure are unchanged. Unit and browser regression cases
+cover geometry, range endpoints, stable alignment, focus and interruption;
+execution remains pending owner acceptance.

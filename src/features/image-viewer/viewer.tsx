@@ -7,6 +7,7 @@ import { useViewerRoute } from './route-frame.tsx';
 import { safeError } from '../../core/errors.ts';
 import { contentRatingLabel } from '../../core/content-rating.ts';
 import { boundView,clampZoom,containSize,fitView,viewerZoomRange,zoomAt,type MediaView,type Point } from '../../core/media-viewport.ts';
+import { motionTiming,motionEasing } from '../../core/motion.ts';
 import { adjacentViewerEntry, extendViewerPage, viewerConcealed } from './index.ts';
 import type { ViewerCollection, ViewerEntry, ViewerImage, ViewerPage, ViewerRatingMode } from './index.ts';
 import { bindViewerKeyboard, reducedViewerMotion, scheduleViewerSelection, viewerMotion } from './interaction.ts';
@@ -35,10 +36,15 @@ export function useImageViewer() {
   return {session:route.active?session:null,open,close:()=>setSession(null),openDetail};
 }
 
-function ImageStage({image,concealed,active,resetKey,move,onSettled}: {image:ViewerImage;concealed:boolean;active:boolean;resetKey:string;move:(direction:-1|1)=>void;onSettled:(decoded:boolean)=>void}) {
+function ImageStage({image,concealed,active,resetKey,panelOpen,move,onSettled}: {image:ViewerImage;concealed:boolean;active:boolean;resetKey:string;panelOpen:boolean;move:(direction:-1|1)=>void;onSettled:(decoded:boolean)=>void}) {
   const [view,setView]=useState<MediaView>(fitView);
   const {zoom,x,y}=view;
   const imageNode=useRef<HTMLImageElement>(null);
+  const fitAnimation=useRef<Animation|null>(null);
+  const previousPanel=useRef(panelOpen);
+  const viewerMotionAllowed=useMotionAllowed('viewer');
+  const viewportMotionAllowed=useMotionAllowed('mediaViewport');
+  const animateFitAllowed=viewerMotionAllowed&&viewportMotionAllowed;
   const [failed,setFailed] = useState(false);
   const [ready,setReady] = useState(false);
   const stage = useRef<HTMLDivElement>(null);
@@ -49,10 +55,64 @@ function ImageStage({image,concealed,active,resetKey,move,onSettled}: {image:Vie
     const id=drag.current?.id;drag.current=null;
     if(id!==undefined&&stage.current?.hasPointerCapture(id))stage.current.releasePointerCapture(id);
   }
+  function cancelFit(){
+    const animation=fitAnimation.current;
+    fitAnimation.current=null;
+    animation?.cancel();
+  }
+  /** During a visual reset the committed target is already Fit. Direct
+   * manipulation must instead continue from the pixels currently on screen. */
+  function renderedView():MediaView|null{
+    const img=imageNode.current;if(!img)return null;
+    const transform=getComputedStyle(img).transform;
+    if(transform==='none')return fitView;
+    try{
+      const matrix=new DOMMatrixReadOnly(transform);
+      const zoom=Math.hypot(matrix.a,matrix.b);
+      return Number.isFinite(zoom)&&zoom>0&&Number.isFinite(matrix.e)&&Number.isFinite(matrix.f)
+        ?{zoom,x:matrix.e,y:matrix.f}:null;
+    }catch{return null;}
+  }
+  function interruptFit():MediaView|null{
+    if(!fitAnimation.current)return null;
+    const current=renderedView();
+    cancelFit();
+    return current;
+  }
+  function returnToFit(){
+    stopDrag();
+    const node=imageNode.current;
+    if(fitAnimation.current&&animateFitAllowed&&interactive)return;
+    const from=renderedView();
+    cancelFit();
+    setView(fitView);
+    if(!interactive||!animateFitAllowed||!node||!from||typeof node.animate!=='function'||
+      Math.abs(from.zoom-1)<.001&&Math.abs(from.x)<.5&&Math.abs(from.y)<.5)return;
+    // The state is already committed. Backwards fill holds the starting
+    // transform during the shared delay; after the animation the underlying
+    // Fit transform takes over. No timer, input guard or queued action.
+    const animation=node.animate([
+      {transform:'translate('+from.x+'px,'+from.y+'px) scale('+from.zoom+')'},
+      {transform:'translate(0px,0px) scale(1)'}
+    ],{duration:motionTiming.mediaViewport.transform,delay:motionTiming.mediaViewport.delay,easing:motionEasing.viewport,fill:'backwards'});
+    fitAnimation.current=animation;
+    const done=()=>{if(fitAnimation.current===animation)fitAnimation.current=null;};
+    animation.onfinish=done;animation.oncancel=done;
+  }
+  // Identity changes always cut to Fit; a still-authorized same-image
+  // pane change may animate its transform alongside the layout transition.
   useLayoutEffect(()=>{
-    stopDrag();setView(fitView);
+    cancelFit();stopDrag();setView(fitView);
   },[resetKey,concealed,path]);
-  useLayoutEffect(()=>{if(!active)stopDrag();},[active]);
+  useLayoutEffect(()=>{
+    if(previousPanel.current===panelOpen)return;
+    previousPanel.current=panelOpen;returnToFit();
+  },[panelOpen]);
+  useLayoutEffect(()=>{
+    if(!active)stopDrag();
+    if(!active||!animateFitAllowed||concealed||failed)cancelFit();
+  },[active,animateFitAllowed,concealed,failed]);
+  useLayoutEffect(()=>()=>cancelFit(),[]);
   function geometry(){
     const node=stage.current,img=imageNode.current;
     if(!node||!img||!img.naturalWidth||!img.naturalHeight)return null;
@@ -69,8 +129,10 @@ function ImageStage({image,concealed,active,resetKey,move,onSettled}: {image:Vie
     if(!interactive)return;
     const g=geometry();if(!g)return;
     const next=clampZoom(value,viewerZoomRange);
+    if(next===1){returnToFit();return;}
+    const interrupted=interruptFit();
     stopDrag();
-    setView(old=>next===1?fitView:zoomAt(old,next,anchor,g.viewport,g.fitted));
+    setView(old=>zoomAt(interrupted??old,next,anchor,g.viewport,g.fitted));
   }
   useLayoutEffect(()=>{
     const node=stage.current;if(!node||!interactive)return;
@@ -82,8 +144,13 @@ function ImageStage({image,concealed,active,resetKey,move,onSettled}: {image:Vie
       const bounds=node.getBoundingClientRect();
       const anchor={x:event.clientX-bounds.left-bounds.width/2,y:event.clientY-bounds.top-bounds.height/2};
       const factor=Math.exp(-Math.max(-200,Math.min(200,delta))*.003);
+      const interrupted=interruptFit();
       stopDrag();
-      setView(old=>{const next=clampZoom(old.zoom*factor,viewerZoomRange);return next===1?fitView:zoomAt(old,next,anchor,g.viewport,g.fitted);});
+      setView(old=>{
+        const current=interrupted??old;
+        const next=clampZoom(current.zoom*factor,viewerZoomRange);
+        return next===1?fitView:zoomAt(current,next,anchor,g.viewport,g.fitted);
+      });
     };
     const observer=new ResizeObserver(()=>{
       const g=geometry();if(!g)return;
@@ -95,19 +162,21 @@ function ImageStage({image,concealed,active,resetKey,move,onSettled}: {image:Vie
   },[interactive]);
   function pointerDown(e:PointerEvent<HTMLDivElement>){
     if (!interactive || drag.current || e.button!==0) return;
-    drag.current={id:e.pointerId,x:e.clientX,y:e.clientY,view};
+    const interrupted=interruptFit(),current=interrupted??view;
+    if(interrupted)setView(current);
+    drag.current={id:e.pointerId,x:e.clientX,y:e.clientY,view:current};
     e.currentTarget.setPointerCapture(e.pointerId);
   }
   function pointerMove(e:PointerEvent<HTMLDivElement>){
     const start=drag.current;
-    if (!interactive || !start || start.id!==e.pointerId || zoom===1) return;
+    if (!interactive || !start || start.id!==e.pointerId || start.view.zoom<=1) return;
     const g=geometry();if(!g)return;
     setView(boundView({...start.view,x:start.view.x+e.clientX-start.x,y:start.view.y+e.clientY-start.y},g.viewport,g.fitted));
   }
   function pointerEnd(e:PointerEvent<HTMLDivElement>,canceled=false){
     const start=drag.current; if(!start||start.id!==e.pointerId)return;drag.current=null;
     const dx=e.clientX-start.x,dy=e.clientY-start.y;
-    if(interactive && !canceled && e.pointerType==='touch' && zoom===1 && Math.abs(dx)>60 && Math.abs(dx)>Math.abs(dy)*1.5)move(dx<0?1:-1);
+    if(interactive && !canceled && e.pointerType==='touch' && start.view.zoom===1 && Math.abs(dx)>60 && Math.abs(dx)>Math.abs(dy)*1.5)move(dx<0?1:-1);
   }
   return <div className="floating-image-stage">
     <div className={'floating-image-viewport'+(zoom>1?' is-zoomed':'')} ref={stage} data-zoom={zoom} aria-label="圖片（滾輪縮放，放大後拖曳）" onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerEnd} onPointerCancel={e=>pointerEnd(e,true)} onLostPointerCapture={()=>{drag.current=null;}} onDoubleClick={event=>{
@@ -410,7 +479,7 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
         {!image&&<div className="floating-image-viewport viewer-empty"><Icon name="image"/><p role="status">{changing?'正在確認圖片與版本…':readState?.error??'目前無可讀取的授權圖片。'}</p>{!changing&&readState?.error&&<button className="button" onClick={()=>select(current)}>重新讀取</button>}</div>}
         {stages.map(stage=><div key={stage.state.attempt} className="viewer-stage-layer" data-pending={stage.pending} data-outgoing={stage.outgoing} inert={stage.pending||stage.outgoing} aria-hidden={stage.pending||stage.outgoing}
           onAnimationEnd={event=>{if(stage.outgoing&&event.target===event.currentTarget&&event.animationName==='viewer-image-swap')setOutgoing(old=>old===stage.state?null:old);}}>
-          <ImageStage image={stage.image} concealed={stage.concealed} active={!stage.pending&&!stage.outgoing&&!changing&&!closing} resetKey={attempt+':'+panel+':'+paging} move={d=>void move(d)} onSettled={decoded=>{if(!stage.pending||requested.current.attempt!==stage.state.attempt||closingRef.current)return;if(decoded)setDecodedAttempt(stage.state.attempt);else finishCandidate({...stage.state,image:null,error:'目前無可讀取的授權圖片。'});}}/>
+          <ImageStage image={stage.image} concealed={stage.concealed} active={!stage.pending&&!stage.outgoing&&!changing&&!closing} resetKey={attempt+':'+paging} panelOpen={panel} move={d=>void move(d)} onSettled={decoded=>{if(!stage.pending||requested.current.attempt!==stage.state.attempt||closingRef.current)return;if(decoded)setDecodedAttempt(stage.state.attempt);else finishCandidate({...stage.state,image:null,error:'目前無可讀取的授權圖片。'});}}/>
         </div>)}
         {changing&&image&&!concealed&&<span className="viewer-switch-status small" role="status">正在讀取選取圖片；暫時顯示上一張。</span>}
       </div>
