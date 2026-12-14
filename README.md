@@ -4,14 +4,11 @@ A standalone browser interface for [booeluo](https://github.com/sukanemoero/booe
 and its Moebooru image collection. Browse images, organize native metadata,
 follow processing jobs, and explore AI-assisted search through the Go API.
 
-> **Status: Alpha (`v0.1.0-alpha.1` release baseline).** Use `main` for
-> release evaluation. This branch (`feat/ui-ux-optimization`) extends the API
-> completion and integrated frontend UX work with shared motion, the image
-> detail viewport and the existing Processing and managed AI workspaces.
-> These are development features, not a new release. The latest motion changes
-> have not passed full build or browser acceptance. Live-backend and container
-> acceptance are separate. See [Verification](docs/verification.md) for tested
-> commits and outstanding checks.
+> **Status: Alpha.** Use `main` for normal installation and integrated
+> alpha evaluation. `dev` is for development and integration testing only.
+> Features and launch commands depend on the checked-out revision. A merge
+> does not imply full live, browser or container acceptance, or a new release.
+> See [Verification](docs/verification.md) for reviewed commits and test limits.
 
 ## Features
 
@@ -58,23 +55,28 @@ The first immutable install needs access to the pinned package distributions
 or a populated local cache. Do not use another package manager or change the
 lockfile to work around a failed install.
 
-For release evaluation, clone `main` into a new directory:
+### 1. Clone the repository
+
+For a new installation:
 
 ```bash
-git clone -b main https://github.com/sukanemoero/booeluo-frontend.git && cd booeluo-frontend
+git clone -b main https://github.com/sukanemoero/booeluo-frontend.git
+cd booeluo-frontend
 ```
 
-To evaluate the development candidate instead, use this alternative in a
-separate new directory:
-
-```bash
-git clone -b feat/ui-ux-optimization https://github.com/sukanemoero/booeluo-frontend.git booeluo-frontend-ux && cd booeluo-frontend-ux
-```
-
+For development only, choose `dev` instead of `main` in the clone command.
 If you already have a checkout, do not clone over it. Run `git status` and
-check the selected branch before updating; preserve any local edits. Use
-`git pull --ff-only` only on the intended branch. Follow the README and pinned
-toolchain from the checkout you actually selected.
+check the branch, preserve local edits, then use `git pull --ff-only` on
+the intended branch. Follow the README and pinned toolchain **from that
+checkout**.
+
+This guide describes the launcher with the `--live` option. If you are
+reading it on `dev` while installing a `main` revision that does not yet
+contain this launcher, follow the
+[README on main](https://github.com/sukanemoero/booeluo-frontend/blob/main/README.md)
+instead. Do not mix commands from different revisions.
+
+### 2. Install dependencies
 
 Check the versions before installing:
 
@@ -83,78 +85,123 @@ node --version
 corepack yarn --version
 ```
 
-Expect `v24.18.0` and `4.19.0` for the pinned setup. Stop if either command
-fails or the versions do not match. Install and validate the explicitly
-selected Offline Mode configuration before starting:
+Expect `v24.18.0` and `4.19.0` for the pinned setup. Stop if either
+command fails or the versions do not match.
 
 ```bash
 corepack yarn install --immutable
 ```
 
-```bash
-export BOOELUO_WEB_CONFIG_FILE=./conf/frontend.yaml
-export BOOELUO_WEB_ADMIN_WRITES=0
-export BOOELUO_WEB_DEV_PORT=5173
-corepack yarn config:check
-```
+### 3. Create and edit local configuration
 
-Continue only after a successful install and a configuration check reporting
-`mode=offline`. On the development candidate, complete the full repository
-checks in [Testing](docs/testing.md#full-repository-checks) before relying on
-this build. If a check fails, do not proceed as though the candidate passed.
-Start the server in the same terminal:
-
-```bash
-corepack yarn dev
-```
-
-Open `http://127.0.0.1:5173` while the server is running.
-The interface should show Offline Mode; it must not make backend probes or
-upload requests. Stop the server with Ctrl+C. If the port is occupied, select
-another unused loopback port with `BOOELUO_WEB_DEV_PORT` and use that URL.
-Do not stop an unrelated service.
-
-Optional `corepack yarn init:env` creates `.env` only when missing. Existing
-local settings are not overwritten. Shell selections take precedence over
-the root `.env`; use a fresh terminal when switching workflows. If validation
-fails, review the selected file and launch variables using
-[Configuration](docs/configuration.md), rather than deleting local settings
-or bypassing validation.
-
-### Local Live Mode
-
-Install and verify the backend separately. Follow
-[Backend integration](docs/backend-integration.md), including the migration
-requirements when upgrading an older backend. Stop the Offline Mode server.
-In the frontend checkout, create a local copy only if it does not already
-exist:
+From the frontend repository root, copy the tracked template only if the
+local configuration does not already exist, and initialize the local dotenv:
 
 ```bash
 if [ ! -e conf/frontend.local.yaml ] && [ ! -L conf/frontend.local.yaml ]; then
   cp conf/frontend.yaml conf/frontend.local.yaml
 fi
+corepack yarn init:env
 ```
 
-Confirm that the local file is a regular, non-symlink file before editing it.
-If copying failed, stop; do not edit the tracked default instead.
-Use `vi conf/frontend.local.yaml` to retain all existing UI/module settings,
-and add the private `backend` mapping described in
-[Configuration](docs/configuration.md). Remove the legacy `dataSource` block
-if present; it no longer selects the launch mode. Set the actual numeric-loopback
-API address and absolute or checkout-relative token-file paths outside the
-frontend checkout. Never put token values into YAML or browser configuration.
+Stop if either creation fails. Confirm both `.env` and
+`conf/frontend.local.yaml` are regular, non-symlink files. Existing local
+files must not be overwritten. Edit the local files:
 
 ```bash
-unset BOOELUO_API_URL BOOELUO_API_CLIENT_TOKEN_FILE BOOELUO_API_ADMIN_TOKEN_FILE
-export BOOELUO_WEB_CONFIG_FILE=./conf/frontend.local.yaml
+vi .env
+vi conf/frontend.local.yaml
+```
+
+In `.env`, set the following existing keys (do not add duplicate keys):
+
+```dotenv
+BOOELUO_WEB_CONFIG_FILE=./conf/frontend.local.yaml
+BOOELUO_WEB_BIND_HOST=127.0.0.1
+BOOELUO_WEB_DEV_PORT=5173
+BOOELUO_WEB_HOST_PORT=3000
+```
+
+Preserve the other existing launch settings and select unused ports. In
+`conf/frontend.local.yaml`, review the app and module settings. For Offline
+Mode, the backend mapping can remain absent or commented out. See
+[Configuration](docs/configuration.md) for the schema and Live Mode setup.
+Never edit the tracked `conf/frontend.yaml` or `.env.example` for a local
+installation, and never put token values in either local file. Both local
+files are ignored by Git.
+
+Shell variables override `.env`. In a shell intended to use these local
+files, clear an old configuration-file override (if present) and keep admin
+writes disabled:
+
+```bash
+unset BOOELUO_WEB_CONFIG_FILE
+export BOOELUO_WEB_ADMIN_WRITES=0
+corepack yarn config:check
+```
+
+### 4. Start Offline Mode
+
+Continue only after a successful install and a configuration check reporting
+`mode=offline`. For development changes, complete the
+[full repository checks](docs/testing.md#full-repository-checks) before
+relying on the build. Start the server:
+
+```bash
+corepack yarn dev
+```
+
+Open the loopback URL printed by the server (default `http://127.0.0.1:5173`).
+The interface should show Offline Mode; it must not make backend probes or
+upload requests. Stop the server with Ctrl+C. If the port is occupied, select
+another unused loopback port with `BOOELUO_WEB_DEV_PORT` and use that URL.
+Do not stop an unrelated service.
+
+If validation fails, review the selected local file and launch variables using
+[Configuration](docs/configuration.md), rather than deleting settings or
+bypassing validation. Keep the same local configuration for both modes.
+
+### Local Live Mode
+
+Install and verify the backend separately. Use its
+[installation guide on main](https://github.com/sukanemoero/booeluo/blob/main/docs/installation.md)
+and [Backend integration](docs/backend-integration.md) for compatibility and
+upgrade requirements. Stop the Offline Mode server. Complete step 3 above if
+you have not yet created local files.
+
+Edit the existing local configuration:
+
+```bash
+vi conf/frontend.local.yaml
+```
+
+Uncomment or add the `backend` mapping at the top level, retaining all other
+app and module settings. Use your actual numeric-loopback Processing API
+address and existing token files. For example, with sibling frontend/backend
+checkouts:
+
+```yaml
+backend:
+  url: http://127.0.0.1:46273
+  clientTokenFile: ../booeluo/deploy/secrets/api_client_token
+  # Optional admin monitoring credential:
+  # adminTokenFile: ../booeluo/deploy/secrets/api_admin_token
+```
+
+The address and paths are examples, not discovered installation settings.
+Absolute paths also work. The paths must resolve outside the frontend
+checkout. Do not copy tokens into the frontend or regenerate existing keys.
+Remove the old `dataSource` block if present; the launch flag selects the
+mode. Confirm that `.env` still selects `./conf/frontend.local.yaml`.
+
+```bash
+unset BOOELUO_WEB_CONFIG_FILE BOOELUO_API_URL BOOELUO_API_CLIENT_TOKEN_FILE BOOELUO_API_ADMIN_TOKEN_FILE
 export BOOELUO_WEB_ADMIN_WRITES=0
 corepack yarn config:check --live
 ```
 
-These commands select the local YAML and explicitly disable admin writes.
-They also clear inherited API overrides in this shell so the YAML is used.
-If you intentionally use shell API overrides, review them separately before
-launch. After successful validation reporting `mode=live`, run:
+These commands use the local YAML rather than inherited shell overrides.
+After successful validation reporting `mode=live`, run:
 
 ```bash
 corepack yarn dev --live
@@ -166,7 +213,7 @@ credentials are read. Restart to change modes.
 Use the loopback URL printed by Vite. If validation or startup fails, stop
 and correct the reported problem. Configuration validation is not a
 connectivity or model-inference test. The optional admin token enables allowlisted monitoring
-reads. For the development candidate, a separate shell-only opt-in enables
+reads. A separate shell-only opt-in enables
 allowlisted operational and managed AI mutations; see [Configuration](docs/configuration.md#explicit-local-admin-writes-optional).
 This is a trusted, single-operator, loopback-only workspace, not a remotely
 accessible administration console. Restart after configuration or credential
@@ -189,14 +236,15 @@ toolchain above. The wrapper validates the configuration and generates a
 public JSON snapshot for the read-only, non-root, loopback-bound container.
 Never mount private YAML or credentials into this static web server.
 
-For a separate evaluation, choose an unused frontend project name, local
+Complete the local configuration setup in step 3 first. For a separate
+evaluation, choose an unused frontend project name, local
 image tag and host port. The example uses `booeluo-frontend-eval`,
 `0.3.0-ui-eval` and port 3000. Check that these are unused before running it;
 use different values if you already have a frontend deployment. The wrapper
 rebuilds the selected image and recreates the selected frontend service:
 
 ```bash
-export BOOELUO_WEB_CONFIG_FILE=./conf/frontend.yaml
+export BOOELUO_WEB_CONFIG_FILE=./conf/frontend.local.yaml
 export BOOELUO_WEB_ADMIN_WRITES=0
 export COMPOSE_PROJECT_NAME=booeluo-frontend-eval
 export BOOELUO_WEB_IMAGE_TAG=0.3.0-ui-eval
@@ -247,26 +295,24 @@ retain their original wording for traceability.
 
 ## Branches
 
-- `main`: Reviewed alpha release baseline; default for installation/evaluation.
-- `dev`: Active development and integration.
-- `feat/frontend-api-completion`: Earlier three-part API completion candidate.
-- `integration/frontend-ux`: Integrated UX work packages; historical verification
-  is recorded separately.
-- `feat/ui-ux-optimization`: Current UI/viewport and shared motion candidate;
-  source changes committed, latest acceptance pending. Not a release.
+- `main`: Default for installation and integrated alpha evaluation.
+- `dev`: Active development and integration testing.
+
+Historical feature branches and reviewed commits are recorded in
+[Verification](docs/verification.md), not installation instructions.
 
 The package is private and marked `UNLICENSED` in `package.json`.
 
 
-## Managed AI configuration candidate
+## Managed AI configuration
 
 The System > AI Configuration workspace supports versioned Connection, Model,
 Profile and fixed-primary Strategy definitions, write-only credential
 management, candidate bindings/defaults, validation, resolver preview,
 publication/rollback, explicit fixture tests, runtime observations and native
-budget usage. Use the matching backend feature branch; legacy deployments
-continue to support the existing library, upload and operations views.
-The integrated workspace remains a development candidate, not a release.
-Its live functionality requires the matching backend routes and authorization.
+budget usage. Use a compatible backend installed from its `main` documentation.
+Older deployments may expose only a subset of routes. Live functionality
+requires the matching backend contracts and authorization; full acceptance
+remains pending.
 See [Managed-mode local integration](docs/backend-integration.md#managed-mode-local-integration-candidate)
 for setup and limitations.

@@ -142,8 +142,16 @@ and operational instructions under `docs/` without duplicating them across
 guides. Use `vi` for terminal editing examples. Preserve historical source files under `docs/reference/` and clearly
 label any English summary or translation rather than silently rewriting them.
 
-Installation, upgrade and launch examples must match the selected branch's
-pinned toolchain, tracked scripts and configuration schema. Explicitly select
+Installation and user guides target `main` even while authored on `dev`.
+Mention `dev` only as the development alternative; keep old feature branch
+names and pinned commits in historical verification or contract evidence, not
+active setup commands. Commands must match the selected revision's pinned
+toolchain, tracked scripts and configuration schema; flag unreleased launcher
+changes rather than instructing users of older main revisions to run them.
+Before first launch, show how to copy tracked templates to ignored local
+files without overwriting existing settings, edit both `.env` and local YAML,
+select the local YAML and validate. Keep tracked templates unchanged for
+local use; use a separate copied local fixture for deterministic manual tests. Explicitly select
 Offline Mode for first-run and fixture tests; make Live Mode and admin writes
 separate opt-ins. Preserve existing local files, credentials, volumes and
 lockfiles. Never suggest destructive cleanup, automatic secret regeneration,
@@ -158,7 +166,7 @@ consistently. Preserve user configuration and original Project knowledge. Use
 English identifiers and filenames; keep existing Traditional Chinese (Taiwan)
 UI localization. A documentation update does not authorize a UI language change.
 
-The managed AI feature branch adds the control-plane contracts documented in docs/api-contracts.md. Never widen the route table to arbitrary upstream forwarding, store provider secrets, or equate a revision or readiness observation with verified inference. Preserve exact upload batch pins and historical execution provenance.
+The managed AI integration adds the control-plane contracts documented in docs/api-contracts.md. Never widen the route table to arbitrary upstream forwarding, store provider secrets, or equate a revision or readiness observation with verified inference. Preserve exact upload batch pins and historical execution provenance.
 
 Detail media quality is independent of Fit and 1:1 sizing: prefer the
 advertised authorized original, keep a decoded fallback while loading,

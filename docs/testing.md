@@ -6,10 +6,23 @@ Run commands from the selected repository checkout. Use the pinned Node
 version in `.node-version` (24.18.0). The config and boundary checks can run
 without installing frontend packages. The unit suite also imports application
 modules that use React; install the pinned dependencies before running it.
-Explicitly select Offline Mode before running configuration checks:
+Create a separate local fixture from the tracked template in a disposable
+test checkout. Do not overwrite your normal local settings:
 
 ```bash
-export BOOELUO_WEB_CONFIG_FILE=./conf/frontend.yaml
+if [ ! -e conf/frontend.test.local.yaml ] && [ ! -L conf/frontend.test.local.yaml ]; then
+  cp conf/frontend.yaml conf/frontend.test.local.yaml
+fi
+```
+
+Stop if creation fails. Confirm the fixture is a regular non-symlink file
+and retains the default app/module settings with no backend mapping. If an
+existing fixture differs, review it or choose another disposable checkout;
+do not overwrite it. Explicitly select the ignored test fixture and Offline
+Mode before running configuration checks:
+
+```bash
+export BOOELUO_WEB_CONFIG_FILE=./conf/frontend.test.local.yaml
 export BOOELUO_WEB_ADMIN_WRITES=0
 node --experimental-strip-types scripts/config-check.ts && node scripts/check-boundaries.mjs
 ```
@@ -27,11 +40,12 @@ The architecture checker enforces selected import/network/persistence rules; it 
 ## Full repository checks
 
 Use the pinned toolchain and prerequisites in [Getting started](../README.md#getting-started).
+Prepare the separate local test fixture described above before running these commands.
 Do not continue to the next stage after a failed command. Use Offline Mode
 for these checks, regardless of an existing local Live Mode configuration.
 
 ```bash
-export BOOELUO_WEB_CONFIG_FILE=./conf/frontend.yaml
+export BOOELUO_WEB_CONFIG_FILE=./conf/frontend.test.local.yaml
 export BOOELUO_WEB_ADMIN_WRITES=0
 corepack yarn install --immutable
 ```
@@ -52,7 +66,7 @@ repository checks, with an unused loopback port and no existing preview on it.
 In the first terminal, from the repository root:
 
 ```bash
-export BOOELUO_WEB_CONFIG_FILE=./conf/frontend.yaml
+export BOOELUO_WEB_CONFIG_FILE=./conf/frontend.test.local.yaml
 export BOOELUO_WEB_ADMIN_WRITES=0
 export BOOELUO_WEB_BIND_HOST=127.0.0.1
 export BOOELUO_WEB_HOST_PORT=3000
@@ -290,8 +304,8 @@ Container acceptance remains separate: validate actual image tags/digests, non-r
 
 ## Managed AI acceptance (deferred by owner)
 
-The managed AI branch is an implementation candidate. When the owner resumes
-verification, use the pinned Yarn commands above and a disposable matching
+Managed AI live acceptance remains separate. When testing this capability,
+use the pinned Yarn commands above and a disposable compatible
 backend. Verify exact route/method/parameter bounds, admin read/write
 separation, 204 and PUT handling, credential response redaction, version
 conflicts and ambiguous readback, candidate/active/rollback distinction,

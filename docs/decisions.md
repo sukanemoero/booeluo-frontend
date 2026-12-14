@@ -13,6 +13,7 @@ P0-P3 roadmap remains separate from the three frontend integration patches.
 | Area | Decision |
 |---|---|
 | Repository and toolchain | Independent `booeluo-frontend`, React/TypeScript/Vite, committed lockfile and pinned Yarn through Corepack |
+| Documentation and installation | Main is the normal installation and integrated alpha evaluation branch; dev is for development only; preserve historical branch names in dated evidence, not active setup instructions; copy and edit ignored local .env and YAML before launching; use a separate copied offline fixture for tests |
 | Configuration | Default offline; explicit `--live` launch flag for dev/preview/config:check; source YAML mode no longer selects runtime mode (valid legacy values accepted); absolute or checkout-relative external token files; private backend block never serialized to the browser |
 | Access | One fixed loopback gateway, existing client/admin bearer principals; no login or public exposure; admin reads by default, narrow admin writes by explicit shell opt-in only |
 | Health | Shared observed health, independently loaded operational panels; distinguish unavailable, disabled and unknown; readiness is not inference proof |
@@ -50,8 +51,9 @@ implemented. See the [deferred account scope](reference/13-account-identity-rbac
 The three earlier implementation patches were committed on
 `feat/frontend-api-completion`. The integrated frontend UX work and later
 motion implementation are recorded in [Verification](verification.md).
-The current `feat/ui-ux-optimization` branch is a development candidate;
-no merge to a release branch, release approval or live deployment is assumed. [Verification](verification.md) records the reviewed source and separates
+Main is the normal installation entry point; dev changes are not released
+until included in the selected revision. No release approval or live
+deployment is inferred from a merge. [Verification](verification.md) records the reviewed source and separates
 historical and outstanding tests. [Live acceptance](live-stabilization.md)
 contains the current checklist and historical stabilization evidence. The
 historical `SOURCE-MANIFEST.sha256` is not a checksum manifest of the current

@@ -2,7 +2,9 @@
 
 ## Launch mode
 
-Use the same local configuration for both modes:
+Use the same local configuration for both modes. Commands in this guide
+require the launcher in this revision; for earlier checkouts, follow the
+configuration guide at that revision.
 
 | Command | Mode |
 |---|---|
@@ -29,7 +31,36 @@ offline runtime fixture.
 
 ## YAML configuration (preferred)
 
-The launcher defaults to `conf/frontend.yaml`. Copy it to `conf/frontend.local.yaml` and edit the copy. An existing `.env` that selects JSON continues to select it until explicitly changed. Existing JSON files are accepted for public runtime settings; the optional private `backend` block is YAML-only. There is no automatic migration or overwrite of user configuration.
+### Local files
+
+Complete [Getting started](../README.md#getting-started) before launching.
+The tracked `conf/frontend.yaml` is a template and the launcher fallback
+for unconfigured or automated offline use, not a file to customize.
+
+From the repository root, create local files only if missing:
+
+```bash
+if [ ! -e conf/frontend.local.yaml ] && [ ! -L conf/frontend.local.yaml ]; then
+  cp conf/frontend.yaml conf/frontend.local.yaml
+fi
+corepack yarn init:env
+```
+
+Stop on failure and check that both local files are regular, non-symlink
+files. Edit them with `vi .env` and `vi conf/frontend.local.yaml`.
+Set `BOOELUO_WEB_CONFIG_FILE=./conf/frontend.local.yaml` in the existing
+`.env` key. Clear a stale shell override with
+`unset BOOELUO_WEB_CONFIG_FILE` when using this dotenv selection.
+Do not edit tracked templates or overwrite an existing local file. An existing
+JSON configuration stays selected until explicitly changed; preserve its
+settings when migrating to a local YAML. JSON remains a public-config format,
+and the optional private `backend` block is YAML-only.
+
+### Configure Live Mode
+
+In the local YAML, retain all app and module settings and uncomment or add
+the backend mapping below. Use actual API and token paths from your backend
+installation. The backend mapping is not needed for offline use.
 
 The supported YAML subset is deliberately bounded: indentation-based mappings, scalar lists, booleans, integers, strings (plain or quoted), null, comments, and JSON-compatible scalar flow lists. Duplicate keys, anchors, aliases, tags, merge keys, directives, multiline scalars, tab indentation, invalid indentation and non-schema keys reject. It is not a general YAML processor. The file must be a regular non-symlink file of at most 64 KiB. The existing strict module validators and schemaVersion 1 are unchanged.
 
@@ -37,14 +68,18 @@ The supported YAML subset is deliberately bounded: indentation-based mappings, s
 # Within the full local configuration; retain all other fields.
 backend:
   url: http://127.0.0.1:46273
-  clientTokenFile: ../booeluo/secrets/api_client_token
+  clientTokenFile: ../booeluo/deploy/secrets/api_client_token
   # Optional administrator credential (read-only by default):
-  adminTokenFile: /absolute/path/to/api_admin_token
+  # adminTokenFile: /absolute/path/to/api_admin_token
 ```
 
 The launcher separates the private backend block from the public configuration before validating and serving the browser snapshot. `backend.url` must be explicit HTTP numeric loopback with a non-recursive port. Token-file paths may be absolute or relative to the frontend checkout root (not the YAML directory or the shell working directory). The same rule applies to shell API overrides. Files must be regular and non-symlink; both the resolved path and its real filesystem location must be outside the frontend checkout. No inline tokens are accepted. The example filenames are illustrative; use your existing backend token files. The optional admin token is scoped to allowlisted diagnostics and operational reads by default. The gateway is for a trusted local operator, not a multi-user login or remotely exposed administrator console. Do not share local configuration files.
 
 Existing shell API variables override the matching YAML fields: `BOOELUO_API_URL`, `BOOELUO_API_CLIENT_TOKEN_FILE`, `BOOELUO_API_ADMIN_TOKEN_FILE`. Unset stale exports to use YAML exclusively. These API variables are not accepted in the root `.env` literal allowlist. The shell-only admin-write flag below is separate from them. `config:check --live` verifies configuration and configured token files without contacting the backend; `/health/live` and service endpoints verify connectivity independently.
+
+Run `corepack yarn config:check --live` with the intended local file selected.
+Only after it reports `mode=live`, start `corepack yarn dev --live`.
+For offline use, omit `--live` from both commands.
 
 ### Explicit local admin writes (optional)
 
@@ -97,7 +132,7 @@ local admission configuration, not backend permission or user identity. See
 | BOOELUO_WEB_DEV_PORT | 5173 |
 | BOOELUO_WEB_CONFIG_FILE | ./conf/frontend.yaml |
 
-Only these exact keys are accepted. Literal nonempty values, no expansions/commands/duplicates; shell values override `.env`, then launcher defaults. Use `BOOELUO_WEB_CONFIG_FILE=./conf/frontend.local.yaml` in `.env` or export it. Relative paths resolve from the repository root. An explicitly selected missing file fails closed. Ports must be 1024..65535; the Compose project uses the isolated frontend namespace. `CONTAINER_ENGINE` is a shell-only `docker`/`podman` choice. The wrapper strips ambient Compose overrides and uses its explicit empty env file.
+Only these exact keys are accepted. Literal nonempty values, no expansions/commands/duplicates; shell values override `.env`, then launcher defaults. For normal installation, set `BOOELUO_WEB_CONFIG_FILE=./conf/frontend.local.yaml` in `.env`; the shell override is intended for deliberate one-off selections. The fallback shown in the table is a tracked template, not the recommended local configuration. Relative paths resolve from the repository root. An explicitly selected missing file fails closed. Ports must be 1024..65535; the Compose project uses the isolated frontend namespace. `CONTAINER_ENGINE` is a shell-only `docker`/`podman` choice. The wrapper strips ambient Compose overrides and uses its explicit empty env file.
 
 ## Public runtime settings
 

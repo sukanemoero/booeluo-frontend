@@ -4,12 +4,14 @@ This is the separate `booeluo-frontend` workstream. The backend is independently
 
 ## Backend prerequisites
 
-The development candidate was reviewed against backend
-`feature/multidimensional-vision` commit
-`49aee7a297be113cace8e7d24a4c9b44be23771715a3293ec591ffeab9668b28`.
-Use a separate test installation and the backend's own installation and upgrade
-procedures. Do not assume that `main`, an older image or an existing custom YAML
-contains the reviewed contract.
+Use the backend's [installation guide on main](https://github.com/sukanemoero/booeluo/blob/main/docs/installation.md)
+for normal installation, and its documented upgrade procedure for an existing
+library. Select a compatible backend revision and check its effective
+configuration and API contracts. A branch name alone does not guarantee
+compatibility or completed live acceptance. Historical contract baselines are
+recorded in [API contracts](api-contracts.md) and [Verification](verification.md).
+Use a disposable installation for development acceptance; do not switch an
+installed library to an old feature branch.
 
 ### Upgrade an existing backend
 
@@ -56,7 +58,16 @@ Use existing `api_client_token` and optional `api_admin_token` host files from t
 
 ## Frontend launch and diagnostics
 
-Follow [README](../README.md) and [configuration](configuration.md). At the default frontend dev port:
+Follow [Getting started](../README.md#getting-started) to create and edit
+the ignored local files. Set `BOOELUO_WEB_CONFIG_FILE=./conf/frontend.local.yaml`
+in the local `.env`, and configure the actual backend address and token-file
+paths in `conf/frontend.local.yaml` as described in
+[Configuration](configuration.md#configure-live-mode). Do not edit tracked
+templates. For the launcher in this revision, validate the selected local
+configuration with `corepack yarn config:check --live`, then start
+`corepack yarn dev --live` after validation succeeds.
+Use the instructions at the checked-out revision for earlier releases.
+At the default frontend dev port:
 
 ```bash
 curl -i http://127.0.0.1:5173/healthz
@@ -107,40 +118,25 @@ from offline UI regression testing.
 
 ## Managed-mode local integration candidate
 
-Use a disposable backend stack on its `feat/dynamic-ai-provider-management`
-branch, not the backend's embedded web directory. Retain your existing
-Podman/Docker settings, volume paths and secret-file configuration.
+For normal installation, use the backend's
+[AI configuration and lifecycle guide on main](https://github.com/sukanemoero/booeluo/blob/main/docs/installation.md#ai-providers).
+It describes storage-only, Managed and Legacy setup, the approved destination
+policy, protected master key, first import, startup and validation. Follow
+the applicable new-install or existing-library procedure at the deployed
+backend revision. Do not replace existing settings, regenerate keys, repeat
+initial import or use an older feature-branch deployment procedure.
 
-Backend setup follows the backend's
-[managed-mode implementation record](https://github.com/sukanemoero/booeluo/blob/feat/dynamic-ai-provider-management/docs/dynamic-ai-provider-management.md).
-On the disposable stack, use `BOOELUO_AI_ENABLED=true`,
-`BOOELUO_AI_MODE=managed`, and
-`BOOELUO_API_UPLOADS_DEFAULT_PLAN=p1-storage-v2` in deploy/.env. Configure
-`providers.managed.destinations` and native budget_accounts in the selected
-backend YAML. Authenticated providers need the protected master key
-(`make ai-managed-key-init` and the documented
-`BOOELUO_AI_MASTER_KEY_FILE`). Do not regenerate an existing key. The backend
-documents `make up` for the complete existing library or `make ai-up` for
-AI-only startup; both include the static precheck. Optional
-`BOOELUO_AI_IMPORT_ON_INIT=true` imports and publishes the first legacy YAML
-configuration after role startup. Direct `make ai-import` does the same on a
-running managed stack; no review ID is required by default. Existing active
-releases bypass legacy files. See the backend lifecycle guide; apply only
-after reviewing the selected config, migrations and backup.
-Do not switch a production collection or unfinished legacy jobs blindly.
+For frontend acceptance, use an isolated compatible backend and the current
+frontend checkout. Use `main` for ordinary evaluation and `dev` for development
+only. Complete the immutable install and local configuration steps in
+[Getting started](../README.md#getting-started). A matching API and authorized
+administrator credential are required; check availability before testing.
 
-For the current integrated frontend candidate, use
-`feat/ui-ux-optimization` from the independent frontend repository. The earlier
-frontend managed AI branch is a separate implementation baseline. Follow
-[Getting started](../README.md#getting-started) to create a separate checkout,
-verify the pinned toolchain and complete the immutable install. Do not switch
-an existing checkout with uncommitted work or replace its local configuration.
-The matching backend managed AI feature branch is still required.
-
-Select the existing local Live Mode YAML (or copy the example to a local file
-if none exists). It must contain the actual loopback Processing API URL and
-absolute or checkout-relative client/admin token-file paths outside the frontend checkout.
-For example, with your existing `conf/frontend.local.yaml`:
+Edit the existing local YAML using `vi conf/frontend.local.yaml`. It must
+contain the actual loopback Processing API URL and absolute or checkout-relative
+client/admin token-file paths outside the frontend checkout. Follow
+[Configuration](configuration.md#configure-live-mode) for the backend mapping.
+With the local files already prepared:
 
 ```bash
 unset BOOELUO_API_URL BOOELUO_API_CLIENT_TOKEN_FILE BOOELUO_API_ADMIN_TOKEN_FILE
@@ -179,13 +175,12 @@ Configurations. Check Runtime and Usage & Budget, then use Testing Center
 only with its approved synthetic fixtures. Do not enable billable requests
 unless explicitly intended. Verify storage-only upload before an AI plan.
 After the task, stop the gateway and restart it with
-`BOOELUO_WEB_ADMIN_WRITES=0`. Do not leave an administrator write session
+`BOOELUO_WEB_ADMIN_WRITES=0 corepack yarn dev --live`. Do not leave an administrator write session
 running for ordinary browsing.
 
 The static frontend Nginx container remains Offline Mode only; the local
-Live Mode gateway is necessary for admin credentials. The latest frontend
-motion candidate has not passed full typecheck/build acceptance; backend
-deployment and paid inference acceptance remain pending. See
+Live Mode gateway is necessary for admin credentials. Frontend typecheck/build and live acceptance must be verified for the actual
+revision; backend deployment and paid inference acceptance remain separate. See
 [Verification](verification.md) for the exact historical test results.
 A missing backend route or failed policy/read remains an unavailable feature;
 do not force a mutation to discover support.

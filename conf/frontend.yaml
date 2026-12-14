@@ -1,4 +1,5 @@
-# Public UI settings. The optional backend block below is server-only.
+# Tracked template; copy to conf/frontend.local.yaml and edit the local copy.
+# Select the local file in .env. The optional backend block is server-only.
 schemaVersion: 1
 app:
   name: booeluo
@@ -8,8 +9,8 @@ app:
 # Configure the private backend in a local copy; start with --live to connect.
 # backend:
 #   url: http://127.0.0.1:46273
-#   clientTokenFile: ../booeluo/secrets/api_client_token
-#   adminTokenFile: ../booeluo/secrets/api_admin_token
+#   clientTokenFile: ../booeluo/deploy/secrets/api_client_token
+#   adminTokenFile: ../booeluo/deploy/secrets/api_admin_token
 modules:
   library:
     pageSize: 40
