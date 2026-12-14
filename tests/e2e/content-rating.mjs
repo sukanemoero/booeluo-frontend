@@ -180,6 +180,11 @@ try {
     for(let i=0;i<3;i++)document.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}));
   });
   await viewer.locator('.viewer-stage-layer[data-pending="true"] img').waitFor({state:'attached'});
+  await viewer.locator('.viewer-info-stage[data-info-pending="true"]').waitFor({state:'attached'});
+  assert.equal(await viewer.locator('.viewer-info-stage[data-info-pending="false"] h2').textContent(),'#1','old information stays visible while new media is prepared');
+  assert.equal(await viewer.locator('.viewer-info-stage[data-info-pending="true"]').evaluate(el=>el.inert),true);
+  const details=viewer.locator('.floating-image-details');
+  assert.equal(await details.evaluate(el=>getComputedStyle(el).scrollbarGutter),'stable');
   assert.ok(await previousImage.evaluate(el=>el.isConnected&&getComputedStyle(el).visibility==='visible'));
   assert.equal(await viewer.locator('.floating-image-layout').evaluate(el=>getComputedStyle(el).opacity),'1');
   await viewer.locator('.viewer-switch-status').waitFor();
@@ -199,6 +204,8 @@ try {
   });
   resumeSample();holdSample=null;
   await imageReady(4);
+  assert.equal(await viewer.locator('.viewer-info-stage[data-info-pending="false"] h2').textContent(),'#4','image and information commit together');
+  assert.equal(await viewer.locator('.viewer-info-stage[data-info-pending="true"]').count(),0);
   assert.equal(await slot.getAttribute('data-swap-animation'),'viewer-image-swap');
   assert.equal(await slot.getAttribute('data-swap-inert'),'true');
   assert.equal(await slot.getAttribute('data-swap-layout-opacity'),'1');

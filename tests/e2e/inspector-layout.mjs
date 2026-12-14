@@ -19,7 +19,7 @@ try {
   for(const width of [320,768,1440]){
     await page.setViewportSize({width,height:900});
     for(const n of [1,8]){
-      await page.setContent('<!doctype html><style>*{box-sizing:border-box}body{margin:0;font:14px Arial}'+css+'</style><div class="image-workspace"><div class="image-detail-layout"><div>Image</div><section class="image-inspector inspector-stack"><nav class="inspector-tabs"><button id="tab" type="button">Structure</button><button id="overview" type="button">Overview</button></nav><div class="inspector-stack image-detail-content" id="content">Overview</div></section></div></div>');
+      await page.setContent('<!doctype html><style>*{box-sizing:border-box}body{margin:0;font:14px Arial}'+css+'</style><div class="image-workspace"><div class="image-detail-layout"><div class="image-media">Image</div><div class="image-splitter"></div><div class="image-inspector-slot"><section class="image-inspector inspector-stack"><header class="image-inspector-fixed"><nav class="inspector-tabs"><button id="tab" type="button">Structure</button><button id="overview" type="button">Overview</button></nav></header><div class="image-inspector-scroll"><div class="inspector-stack image-detail-content" id="content">Overview</div></div></section></div></div></div>');
       await page.evaluate(html=>{
         const content=document.getElementById('content');
         document.getElementById('tab').onclick=()=>{
