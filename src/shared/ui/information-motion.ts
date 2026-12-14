@@ -1,3 +1,5 @@
+import { disclosureGuardMs } from '../../core/motion.ts';
+import { motionAllowed } from './motion.ts';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 /** A lock for disclosure gestures only. Tabs must never use this lock. */
@@ -27,10 +29,10 @@ export function useDisclosureMotion(enabled: boolean) {
 
   const run = (action: () => void) => {
     if (locked.current) return;
-    if (enabled && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (enabled && motionAllowed('disclosure')) {
       locked.current = true;
       setMoving(true);
-      timer.current = window.setTimeout(finish, 320);
+      timer.current = window.setTimeout(finish, disclosureGuardMs());
     }
     action();
   };

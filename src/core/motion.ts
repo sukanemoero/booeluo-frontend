@@ -1,0 +1,65 @@
+/** Build-time frontend motion configuration. No browser preference persistence.
+ * Change flags or timings here; CSS and JavaScript consume the same source.
+ * Business request deduplication, authorization and operation locks are separate.
+ */
+export const motionFlags = {
+  enabled: true,
+  effects: {
+    controls: true, page: true, drawer: true, disclosure: true, tabs: true,
+    uploadRow: true, uploadProgress: true, viewer: true, inspectorTab: true,
+    inspectorCrop: true, annotation: true, mediaViewport: true, loading: true,
+  },
+};
+export type MotionEffect = keyof typeof motionFlags.effects;
+export type MotionFlags = Readonly<{ enabled: boolean; effects: Readonly<Record<MotionEffect, boolean>> }>;
+export function motionEnabled(effect: MotionEffect, flags: MotionFlags = motionFlags): boolean {
+  return flags.enabled && flags.effects[effect];
+}
+export const motionTiming = {
+  controls: { delay: 40, duration: 120, press: 80 },
+  page: { delay: 40, duration: 180, exit: 120 },
+  drawer: { delay: 20, duration: 200 },
+  disclosure: { delay: 20, open: 280, close: 240, icon: 160, fade: 160, reveal: 180, revealDelay: 60, cooldown: 320 },
+  tabs: { delay: 40, duration: 200 },
+  uploadRow: { delay: 20, open: 280, close: 240, previewOpen: 260, previewClose: 240, pipeline: 220, reveal: 180, revealDelay: 60, exit: 160, icon: 160, cooldown: 320 },
+  uploadProgress: { delay: 40, width: 120, fill: 180, indeterminate: 1150, pipeline: 1050 },
+  viewer: { delay: 20, fadeOut: 120, fadeIn: 180, close: 150 },
+  inspectorTab: { delay: 150, duration: 180, distance: 8 },
+  inspectorCrop: { delay: 20, duration: 200 },
+  annotation: { settle: 150, shade: 120, enter: 100, stagger: 60, maxStagger: 240, exit: 120, restore: 180, dim: 90 },
+  mediaViewport: { delay: 20, transform: 220, reveal: 160 },
+  loading: { delay: 120, duration: 1000 },
+} as const;
+export const motionEasing = {
+  standard: 'cubic-bezier(.2,.65,.35,1)',
+  inspector: 'cubic-bezier(.2,.75,.25,1)',
+  viewport: 'cubic-bezier(.2,.75,.2,1)',
+  ease: 'ease', easeIn: 'ease-in', easeOut: 'ease-out', easeInOut: 'ease-in-out', linear: 'linear',
+} as const;
+/** Preserve the visual guard's minimum window but never release it before the
+ * longest configured transition. These locks are per disclosure/row, not global. */
+export function disclosureGuardMs(): number {
+  const t = motionTiming.disclosure;
+  return Math.max(t.cooldown, t.delay + Math.max(t.open, t.close, t.icon, t.fade), t.revealDelay + t.reveal);
+}
+export function uploadRowGuardMs(): number {
+  const t = motionTiming.uploadRow;
+  return Math.max(t.cooldown, t.delay + Math.max(t.open, t.close, t.previewOpen, t.previewClose, t.pipeline, t.exit), t.revealDelay + t.reveal);
+}
+const kebab = (key: string) => key.replace(/[A-Z]/g, char => '-' + char.toLowerCase());
+/** Resolve CSS times once at startup. Disabled effects get zero duration/delay;
+ * infinite animations additionally get the name 'none'. Distance stays a JS value. */
+export function motionCssTokens(flags: MotionFlags = motionFlags): Readonly<Record<string, string>> {
+  const css: Record<string, string> = { '--motion-none': '0ms' };
+  for (const [effect, timings] of Object.entries(motionTiming)) {
+    const enabled = motionEnabled(effect as MotionEffect, flags);
+    for (const [key, value] of Object.entries(timings)) {
+      if (key === 'distance') continue;
+      css['--motion-' + kebab(effect) + '-' + kebab(key)] = (enabled ? value : 0) + 'ms';
+    }
+  }
+  for (const [key, value] of Object.entries(motionEasing)) css['--motion-easing-' + kebab(key)] = value;
+  css['--motion-loading-name'] = motionEnabled('loading', flags) ? 'rotate' : 'none';
+  css['--motion-upload-progress-name'] = motionEnabled('uploadProgress', flags) ? 'upload-slide' : 'none';
+  return css;
+}

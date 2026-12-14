@@ -1,7 +1,11 @@
-export const viewerMotion = Object.freeze({ settle: 150, fadeOut: 120, fadeIn: 180, close: 150 });
+import { motionTiming } from '../../core/motion.ts';
+import { motionAllowed } from '../../shared/ui/motion.ts';
+/** Request coalescing is independent of presentation and stays enabled with motion off. */
+export const viewerSelectionDwell = 150;
+export const viewerMotion = Object.freeze({ ...motionTiming.viewer, settle: viewerSelectionDwell });
 
 export function reducedViewerMotion(): boolean {
-  return typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  return !motionAllowed('viewer');
 }
 
 /** Only the last requested selection may start a read. Cleanup invalidates late callbacks. */

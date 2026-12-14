@@ -124,7 +124,7 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
       after();
     };
     if(reducedViewerMotion()){finish();return;}
-    closeTimer.current=setTimeout(finish,viewerMotion.close);
+    closeTimer.current=setTimeout(finish,viewerMotion.close + viewerMotion.delay);
   }
   const adjacent=(direction:-1|1)=>adjacentViewerEntry(page.items,current,direction);
   const boundary=(direction:-1|1)=>direction===1?page.next:page.previous;
@@ -139,9 +139,10 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
     // Establish the transparent top-layer state before transitioning it.
     void getComputedStyle(modal).opacity;
     void getComputedStyle(modal,'::backdrop').opacity;
-    const frame=requestAnimationFrame(()=>{if(!closingRef.current)setVisible(true);});
+    if(reducedViewerMotion())setVisible(true);
+    const frame=reducedViewerMotion()?null:requestAnimationFrame(()=>{if(!closingRef.current)setVisible(true);});
     return ()=>{
-      cancelAnimationFrame(frame);
+      if(frame!==null)cancelAnimationFrame(frame);
       if(closeTimer.current!==null)clearTimeout(closeTimer.current);
       if(modal.open)modal.close();
       document.body.style.overflow=overflow;
@@ -157,7 +158,7 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
   useEffect(()=>{
     if(panel){setPanelMounted(true);return;}
     if(reducedViewerMotion()){setPanelMounted(false);return;}
-    const timer=setTimeout(()=>setPanelMounted(false),viewerMotion.fadeOut);
+    const timer=setTimeout(()=>setPanelMounted(false),viewerMotion.fadeOut + viewerMotion.delay);
     return()=>clearTimeout(timer);
   },[panel]);
   useEffect(()=>()=>{request.current?.abort();request.current=null;},[]);

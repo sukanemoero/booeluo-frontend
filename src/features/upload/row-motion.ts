@@ -1,3 +1,5 @@
+import { motionTiming, motionEasing, uploadRowGuardMs } from '../../core/motion.ts';
+import { motionAllowed } from '../../shared/ui/motion.ts';
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 
@@ -6,7 +8,7 @@ type Box = Readonly<{ x: number; y: number; width: number; height: number }>;
 type Layout = Readonly<{ height: number; boxes: ReadonlyMap<string, Box> }>;
 type MotionState = Readonly<{ phase: Phase; closingDetails: Box | null }>;
 
-const cooldown = 320;
+const timings = motionTiming.uploadRow;
 // The full-height selection rail is positioned against the row itself and
 // follows its animated height. Do not include it in FLIP translations.
 const parentSelectors = ['.upload-row-visual', '.upload-info', '.upload-row-status', '.upload-row-actions'] as const;
@@ -51,7 +53,7 @@ export function useUploadRowMotion() {
       row.querySelector<HTMLElement>('.upload-details-toggle')?.focus({ preventScroll: true });
     }
     const target = !expanded;
-    if (!row || typeof row.animate !== 'function' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (!row || typeof row.animate !== 'function' || !motionAllowed('uploadRow')) {
       setState({ phase: target ? 'expanded' : 'collapsed', closingDetails: null });
       return;
     }
@@ -73,18 +75,18 @@ export function useUploadRowMotion() {
     };
     if (!row || !before) { settle(); return; }
     const media = window.matchMedia('(prefers-reduced-motion: reduce)');
-    if (media.matches) { settle(); return; }
+    if (!motionAllowed('uploadRow')) { settle(); return; }
 
     const after = measure(row);
-    const duration = opening ? 280 : 240;
-    const easing = 'cubic-bezier(.2,.65,.35,1)';
+    const duration = opening ? timings.open : timings.close;
+    const easing = motionEasing.standard;
     const animations: Animation[] = [];
     let observer: ResizeObserver | undefined;
     const cancelVisuals = () => {
       observer?.disconnect();
       for (const animation of animations) animation.cancel();
     };
-    const play = (element: HTMLElement, keyframes: Keyframe[], ms: number, delay = 0) => {
+    const play = (element: HTMLElement, keyframes: Keyframe[], ms: number, delay = timings.delay) => {
       animations.push(element.animate(keyframes, { duration: ms, delay, easing, fill: 'backwards' }));
     };
 
@@ -116,17 +118,17 @@ export function useUploadRowMotion() {
     try {
       play(row, [{ height: `${before.height}px` }, { height: `${after.height}px` }], duration);
       for (const selector of parentSelectors) move(selector);
-      move('.queue-preview', '.upload-row-visual', true, opening ? 260 : 240);
+      move('.queue-preview', '.upload-row-visual', true, opening ? timings.previewOpen : timings.previewClose);
       move('.upload-details-toggle', '.upload-row-visual');
-      move('.pipeline-main', '.upload-info', true, 220);
-      move('.pipeline-steps', '.upload-info', true, 220);
+      move('.pipeline-main', '.upload-info', true, timings.pipeline);
+      move('.pipeline-steps', '.upload-info', true, timings.pipeline);
       const details = row.querySelector<HTMLElement>('.upload-row-details');
       if (details && opening) {
-        play(details, [{ opacity: 0, transform: 'translateY(-6px)' }, { opacity: 1, transform: 'none' }], 180, 60);
+        play(details, [{ opacity: 0, transform: 'translateY(-6px)' }, { opacity: 1, transform: 'none' }], timings.reveal, timings.revealDelay);
         const labels = row.querySelector<HTMLElement>('.pipeline-stage-labels');
-        if (labels) play(labels, [{ opacity: 0 }, { opacity: 1 }], 180, 60);
+        if (labels) play(labels, [{ opacity: 0 }, { opacity: 1 }], timings.reveal, timings.revealDelay);
       } else if (details) {
-        play(details, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-6px)' }], 160);
+        play(details, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-6px)' }], timings.exit);
       }
 
       // Live progress, content or viewport changes can invalidate the measured
@@ -145,9 +147,9 @@ export function useUploadRowMotion() {
       return;
     }
 
-    // Both directions finish within the 320ms per-row lock. A bounded timer
+    // Both directions finish within the configured per-row lock. A bounded timer
     // also releases it if a browser cancels an animation or a frame is skipped.
-    const timer = window.setTimeout(settle, cooldown);
+    const timer = window.setTimeout(settle, uploadRowGuardMs());
     const onPreference = (event: MediaQueryListEvent) => {
       if (event.matches) { cancelVisuals(); settle(); }
     };

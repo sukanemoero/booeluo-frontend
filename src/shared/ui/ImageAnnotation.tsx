@@ -1,3 +1,4 @@
+import { motionAllowed } from './motion.ts';
 import { createContext,useContext,useLayoutEffect,useMemo,useRef,useState,useCallback,type ReactNode,type CSSProperties } from 'react';
 import { MediaViewport } from './MediaViewport.tsx';
 import { annotationMotion,annotationDelay } from '../../core/annotation-motion.ts';
@@ -55,7 +56,7 @@ export function AnnotationCropSelect({item,children}:{item:Pick<AnnotationItem,'
   return <button type="button" className="annotation-crop-select" aria-label={'聚焦 '+item.label+' 的裁切預覽'} aria-pressed={active} disabled={!usable}
     style={active?{borderColor:item.color}:undefined} onClick={()=>context?.select(active?null:item.key)} onPointerEnter={()=>context?.hover(item.key)} onPointerLeave={()=>context?.hover(null)}>{children}</button>;
 }
-function reducedMotion(){return typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches;}
+function reducedMotion(){return !motionAllowed('annotation');}
 
 /** One debounced reveal per stable layer, one non-interactive outgoing layer.
  * Selection/hover are intentionally not dependencies of this scheduler. */

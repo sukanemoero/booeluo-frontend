@@ -1,5 +1,6 @@
 /** Presentation timings. Selection and layout never wait for these. */
-export const inspectorMotion={tabDelay:150,tabDuration:180,tabDistance:8,cropDuration:200,easing:'cubic-bezier(.2,.75,.25,1)'} as const;
+import { motionTiming, motionEasing } from './motion.ts';
+export const inspectorMotion={tabDelay:motionTiming.inspectorTab.delay,tabDuration:motionTiming.inspectorTab.duration,tabDistance:motionTiming.inspectorTab.distance,cropDuration:motionTiming.inspectorCrop.duration,easing:motionEasing.inspector} as const;
 
 export function adjacentInspectorTab<T extends string>(tabs:readonly T[],current:string,key:string):T|null{
   const i=tabs.findIndex(tab=>tab===current);

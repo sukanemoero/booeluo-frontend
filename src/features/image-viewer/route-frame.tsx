@@ -60,7 +60,7 @@ export function ViewerRouteFrame({ renderPage }: { renderPage: (location: string
     const active=same(entry,actual);
     const returning=valid&&active&&pairs.some(p=>same(entry,p.detail));
     return <Context.Provider key={entry.key} value={{ active, openDetail, returnToViewer: returning && navigation.back ? () => navigation.back!() : null }}>
-      <div className="viewer-route-frame" hidden={!active} inert={!active} data-route-fade={active&&valid?'in':'none'}>
+      <div className="viewer-route-frame" hidden={!active} inert={!active} data-route-fade={active?(valid?'in':'page'):'none'}>
         {renderPage(entry.location)}
       </div>
     </Context.Provider>;

@@ -1,3 +1,4 @@
+import { motionEnabled } from '../../core/motion.ts';
 import { createContext, useContext, useId, useRef, useState, type ReactNode } from 'react';
 import { Icon } from './Icon.tsx';
 import { useDisclosureMotion, useTabIndicator } from './information-motion.ts';
@@ -24,13 +25,14 @@ type DisclosureProps = {
 };
 
 /** Titles and summaries are display-only content, not interactive controls. */
-function Disclosure({ title, summary, children, open, onOpen, animated = false, deferContent = false }: DisclosureProps & { open: boolean; onOpen: (open: boolean) => void }) {
+function Disclosure({ title, summary, children, open, onOpen, animated = true, deferContent = false }: DisclosureProps & { open: boolean; onOpen: (open: boolean) => void }) {
   const id = useId();
   const bodyRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
-  const { moving, run } = useDisclosureMotion(animated);
+  const animate = animated && motionEnabled('disclosure');
+  const { moving, run } = useDisclosureMotion(animate);
   const body = <div ref={bodyRef} className="information-disclosure-body" id={id} hidden={!open && !moving} inert={!open} aria-hidden={!open || undefined}>{!deferContent||open||moving?children:null}</div>;
-  return <div className={'information-disclosure' + (animated ? ' is-animated' : '')}>
+  return <div className={'information-disclosure' + (animate ? ' is-animated' : '')}>
     <button ref={buttonRef} type="button" className="information-disclosure-button" aria-expanded={open} aria-controls={id} aria-disabled={moving || undefined} onClick={() => run(() => {
       if (open && bodyRef.current?.contains(document.activeElement)) buttonRef.current?.focus({ preventScroll: true });
       onOpen(!open);
@@ -38,7 +40,7 @@ function Disclosure({ title, summary, children, open, onOpen, animated = false, 
       <Icon name="chevron" />
       <span className="information-disclosure-label"><span className="information-disclosure-title">{title}</span>{summary != null && <span className="information-disclosure-summary">{summary}</span>}</span>
     </button>
-    {animated ? <div className="information-disclosure-motion" data-open={open} data-moving={moving}>
+    {animate ? <div className="information-disclosure-motion" data-open={open} data-moving={moving}>
       <div className="information-disclosure-clip">{body}</div>
     </div> : body}
   </div>;
@@ -104,12 +106,13 @@ export function CompactToolbar({ label, children }: { label: string; children: R
 export type ViewTab<T extends string = string> = { id: T; label: string; disabledReason?: string };
 /** A controlled view-selector button group, not an ARIA tab widget.
  * Keep selection, availability and view contents in the owning feature. */
-export function WrappingTabs<T extends string>({ label, items, selected, onSelect, animated = false }: {
+export function WrappingTabs<T extends string>({ label, items, selected, onSelect, animated = true }: {
   label: string; items: readonly ViewTab<T>[]; selected: T; onSelect: (id: T) => void; animated?: boolean;
 }) {
-  const { rootRef, indicatorRef } = useTabIndicator(animated, selected, items);
-  return <div ref={rootRef} className={'information-tabs' + (animated ? ' is-animated' : '')} role="group" aria-label={label}>
-    {animated && <span ref={indicatorRef} className="information-tab-indicator" aria-hidden="true"/>}
+  const animate = animated && motionEnabled('tabs');
+  const { rootRef, indicatorRef } = useTabIndicator(animate, selected, items);
+  return <div ref={rootRef} className={'information-tabs' + (animate ? ' is-animated' : '')} role="group" aria-label={label}>
+    {animate && <span ref={indicatorRef} className="information-tab-indicator" aria-hidden="true"/>}
     {items.map(item => <button key={item.id} type="button" aria-pressed={selected === item.id} disabled={item.disabledReason != null}
       onClick={() => { if (item.disabledReason == null) onSelect(item.id); }}>
       {item.label}{item.disabledReason != null && <span className="information-tab-reason">{item.disabledReason}</span>}
