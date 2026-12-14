@@ -18,6 +18,7 @@ import './thumbnail.css';
 import './focus.css';
 import './scrollbar.css';
 import './workspace.css';
+import './reveal.css';
 installMotionTokens(document.documentElement);
 const element = document.getElementById('root');
 if (!element) throw new Error('Missing root element.');

@@ -258,3 +258,11 @@
   .image-workspace[data-full-image=true] .image-detail-layout{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 0px minmax(0,0fr)}
   .image-workspace[data-full-image=true] .image-media{height:clamp(340px,80dvh,1000px)}
 }
+
+.image-workspace[data-initial-reveal=false] .image-media> :not(.image-focus-toggle,.workspace-reveal-status){visibility:hidden}
+.image-workspace[data-initial-reveal=false] .image-inspector-fixed{visibility:hidden}
+.image-workspace[data-initial-reveal=true] .image-media> :not(.image-focus-toggle,.workspace-reveal-status),.image-workspace[data-initial-reveal=true] .image-inspector-fixed{animation:coordinated-reveal var(--motion-reveal-duration) var(--motion-easing-ease-out) var(--motion-reveal-delay) both}
+.workspace-reveal-status{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none}
+.detail-reveal-region[data-revealed=false]{visibility:hidden}
+.detail-reveal-region[data-revealed=true]{animation:coordinated-reveal var(--motion-reveal-duration) var(--motion-easing-ease-out) var(--motion-reveal-delay) both}
+:root[data-motion-reveal=false] .image-workspace :is(.detail-reveal-region,.image-inspector-fixed,.image-media>*){animation:none}

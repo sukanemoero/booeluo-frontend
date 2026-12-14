@@ -13,6 +13,7 @@ import type { LiveAnalysisRead, LiveEvidence, RefreshPlan } from './live.ts';
 import { AnalysisWorkspace } from './AnalysisWorkspace.tsx';
 import { ImageDetailImage } from '../../shared/ui/ImageAnnotation.tsx';
 import { ImageDetail,type ImageDetailTab } from '../../shared/ui/ImageDetail.tsx';
+import { useRevealPending } from '../../shared/ui/coordinated-reveal.tsx';
 import { CollapsibleSection } from '../../shared/ui/Information.tsx';
 import { ContentRatingDetails } from '../../shared/ui/ContentRatingDetails.tsx';
 import { DeletionControls, useDeletionRecords,LinkedPostTags,RelatedImageGallery } from '../library/ui.ts';
@@ -57,6 +58,7 @@ function CorrectionControls({data,corrections,reload}:{data:LiveEvidence;correct
 export function LiveAnalysisPanel({api,asset,tab,ratingDisplay='show',corrections=null,readImage=null,deletion=null}:{api:LiveAnalysisRead;asset:AssetRef|null;tab:ImageDetailTab;ratingDisplay?:ViewerRatingMode;corrections?:KnowledgeCorrectionAPI|null;readImage?:ReadAssetViewer|null;deletion?:DeletionController|null}){
   const id=asset?.assetId??null,revision=asset?Number(asset.contentRevision):null;
   const result=useRequest(useCallback((signal:AbortSignal)=>id&&revision!==null?api.readAsset(id,revision,{signal},'image'):Promise.resolve(null),[api,id,revision]));
+  useRevealPending(!!id&&revision!==null&&result.phase==='loading');
   if(!id||revision===null)return tab==='evidence'?<p className="muted">尚未取得圖片分析資產。</p>:null;
   if(result.phase==='loading')return <Loading/>;
   if(result.phase==='error')return <OfflineState error={result.error} retry={result.refresh}/>;
@@ -78,7 +80,7 @@ export function AssetDetailPage({api,id,revision,deletion=null,ratingDisplay='sh
   const indicatorProps=route.openDetail?{onOpen:route.openDetail}:{};
   const target=a?.post&&current?{ref:a.post,asset:{assetId:a.id,contentRevision:String(rev),generation:String(a.generation)}}:null;
   return <><div className="image-workspace-toolbar"><ViewerBackLink>返回圖庫</ViewerBackLink><button type="button" className="button small-button" onClick={result.refresh}>重新讀取</button></div>
-    {result.phase==='loading'?<Loading/>:result.phase==='error'?<OfflineState error={result.error} retry={result.refresh}/>:data&&a&&rev!==null&&(!visible?<DeletionControls controller={deletion} target={target}/>:<ImageDetail key={a.id+':'+rev} tab={tab} identity={<div className="image-inspector-identity"><h1>{a.post?'#'+a.post.postId:'Image '+id.slice(0,8)}</h1><span className="muted small">{a.post?.instanceId??a.id}</span></div>} onTab={next=>{setTab(next);if(next==='tags')setTagsVisited(true);}}
+    {result.phase==='loading'?<Loading/>:result.phase==='error'?<OfflineState error={result.error} retry={result.refresh}/>:data&&a&&rev!==null&&(!visible?<DeletionControls controller={deletion} target={target}/>:<ImageDetail key={a.id+':'+rev} tab={tab} pending={processing.checking} identity={<div className="image-inspector-identity"><h1>{a.post?'#'+a.post.postId:'Image '+id.slice(0,8)}</h1><span className="muted small">{a.post?.instanceId??a.id}</span></div>} onTab={next=>{setTab(next);if(next==='tags')setTagsVisited(true);}}
       media={<>{!current?<p>歷史版本不顯示目前媒體。</p>:concealed?<p>依內容分級偏好遮蔽圖片。</p>:<ImageDetailImage src={a.media.sample??a.media.preview??a.media.original??null} originalSrc={a.media.original??null} alt="目前授權資產"/>}
       </>}
       summary={<><div className="inspector-heading"><Badge>{current?'目前版本':'歷史版本'}</Badge><span className="small muted">Revision {rev}</span></div><ProcessingIndicator summary={processing} {...indicatorProps}/></>}>

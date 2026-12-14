@@ -2,6 +2,7 @@ import { useLayoutEffect,useRef,useState,type ReactNode,type CSSProperties,type 
 import { Icon } from './Icon.tsx';
 import { ImageFocusContext,useWorkspaceToggle } from './workspace-motion.ts';
 import { useAutoScrollbar } from './auto-scrollbar.ts';
+import { RevealContext,useCoordinatedReveal,StableResize } from './coordinated-reveal.tsx';
 import { adjacentInspectorTab } from '../../core/inspector-motion.ts';
 import { useInspectorTabSlide } from './inspector-motion.ts';
 import { ImageAnnotationProvider } from './ImageAnnotation.tsx';
@@ -20,8 +21,12 @@ export type ImageDetailTab=typeof imageDetailTabs[number]['id'];
 const tabOrder=imageDetailTabs.map(t=>t.id);
 
 /** One layout and one tab strip, irrespective of the authorized Post/Asset read adapter. */
-export function ImageDetail({media,summary,identity,tab,onTab,children,availableTabs}:{media:ReactNode;summary:ReactNode;identity?:ReactNode;tab:ImageDetailTab;onTab:(tab:ImageDetailTab)=>void;children:ReactNode;availableTabs?:readonly ImageDetailTab[]}){
+export function ImageDetail({media,summary,identity,tab,onTab,children,availableTabs,pending=false}:{media:ReactNode;summary:ReactNode;identity?:ReactNode;pending?:boolean;tab:ImageDetailTab;onTab:(tab:ImageDetailTab)=>void;children:ReactNode;availableTabs?:readonly ImageDetailTab[]}){
   const contentRef=useInspectorTabSlide(tab,tabOrder);
+  const reveal=useCoordinatedReveal(true,pending,tab);
+  const [initialShown,setInitialShown]=useState(false);
+  useLayoutEffect(()=>{if(reveal.revealed)setInitialShown(true);},[reveal.revealed]);
+  const shown=initialShown||reveal.revealed;
   const tabs=imageDetailTabs.filter(t=>!availableTabs||availableTabs.includes(t.id));
   const rootRef=useRef<HTMLDivElement>(null);
   const layoutRef=useRef<HTMLDivElement>(null),scrollRef=useRef<HTMLDivElement>(null),toggleRef=useRef<HTMLButtonElement>(null);
@@ -76,9 +81,10 @@ export function ImageDetail({media,summary,identity,tab,onTab,children,available
     doc.addEventListener('keydown',onKey);
     return ()=>doc.removeEventListener('keydown',onKey);
   });
-  return <ImageFocusContext.Provider value={full}><ImageAnnotationProvider mode={tab==='subjects'||tab==='related'?tab:null}><div ref={rootRef} className="image-workspace" data-testid="image-detail" data-full-image={full} data-workspace-moving={moving} data-resizing={dragging}>
+  return <RevealContext.Provider value={reveal.report}><ImageFocusContext.Provider value={full}><ImageAnnotationProvider mode={tab==='subjects'||tab==='related'?tab:null}><div ref={rootRef} className="image-workspace" data-testid="image-detail" data-initial-reveal={shown} data-full-image={full} data-workspace-moving={moving} data-resizing={dragging}>
     <div ref={layoutRef} className="image-detail-layout" style={{'--image-inspector-width':desktop?rightWidth+'px':'40%'} as CSSProperties}>
       <section className="panel image-media" aria-label="圖片">{media}
+        {!shown&&<span className="workspace-reveal-status small muted" role="status">正在準備圖片資訊…</span>}
         <button ref={toggleRef} type="button" className="image-focus-toggle" aria-label={full?'顯示圖片資訊':'檢視全圖'} aria-pressed={full} aria-disabled={moving||undefined} onClick={toggleMode}><Icon name={full?'minimize':'maximize'}/></button>
       </section>
       <div className="image-splitter" role="separator" aria-label="調整圖片與資訊欄寬度" aria-orientation="vertical" aria-valuemin={35} aria-valuemax={75} aria-valuenow={Math.round(left)} tabIndex={desktop&&!full?0:-1} aria-hidden={!desktop||full} inert={!desktop||full}
@@ -91,11 +97,13 @@ export function ImageDetail({media,summary,identity,tab,onTab,children,available
             <nav className="inspector-tabs image-detail-tabs" aria-label="圖片資訊分頁">{tabs.map(t=><button type="button" key={t.id} data-detail-tab={t.id} aria-pressed={tab===t.id} onClick={()=>onTab(t.id)}>{t.label}</button>)}</nav>
           </header>
           <div ref={scrollRef} className="image-inspector-scroll auto-scrollbar" tabIndex={0} aria-label="圖片資訊內容">
-            <div ref={contentRef} className="inspector-stack image-detail-content">{children}</div>
+            <div className="detail-reveal-region" data-revealed={reveal.revealed} inert={!reveal.revealed} aria-hidden={!reveal.revealed}>
+              <StableResize active={reveal.revealed&&!full&&!moving&&!dragging} scope={tab}><div ref={contentRef} className="inspector-stack image-detail-content">{children}</div></StableResize>
+            </div>
           </div>
         </section>
       </div>
     </div>
-  </div></ImageAnnotationProvider></ImageFocusContext.Provider>;
+  </div></ImageAnnotationProvider></ImageFocusContext.Provider></RevealContext.Provider>;
 }
 

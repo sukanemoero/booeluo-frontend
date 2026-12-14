@@ -84,3 +84,14 @@ export function motionCssTokens(flags: MotionFlags = motionFlags): Readonly<Reco
   css['--motion-upload-progress-name'] = motionEnabled('uploadProgress', flags) ? 'upload-slide' : 'none';
   return css;
 }
+
+/** A visual batching deadline measured from primary readiness, independent
+ * of read/decoder timeouts. Repeated task updates cannot extend the deadline. */
+export function revealWaitMs(elapsed:number,pending:boolean):number {
+  const t=motionTiming.reveal,remaining=Math.max(0,t.maxWait-Math.max(0,elapsed));
+  return pending?remaining:Math.min(remaining,t.settle);
+}
+export function workspaceGuardMs():number{
+  const t=motionTiming.workspace;
+  return Math.max(t.cooldown,t.delay+t.duration,t.delay+t.panel);
+}

@@ -1,4 +1,4 @@
-import { useCallback,useEffect } from 'react';
+import { useCallback,useEffect,useMemo } from 'react';
 import { Link } from '../../shared/navigation.tsx';
 import { Icon,type IconName } from '../../shared/ui/Icon.tsx';
 import { useRefreshingRequest } from '../../shared/use-request.ts';
@@ -17,7 +17,8 @@ export function useProcessingSummary(assetId:string|null,revision:number|null,vi
     return ()=>window.clearTimeout(timer);
   },[current,request.checking,request.refresh]);
   const kind=!visible?'unknown':!assetId?'unprocessed':summarizeProcessing(current,assetId,revision);
-  return {kind,label:processingLabels[kind],checking:request.checking,href:visible&&enabled&&assetId&&revision!==null&&Number.isSafeInteger(revision)&&revision>0?processingHref(assetId,revision):null};
+  const href=visible&&enabled&&assetId&&revision!==null&&Number.isSafeInteger(revision)&&revision>0?processingHref(assetId,revision):null;
+  return useMemo(()=>({kind,label:processingLabels[kind],checking:request.checking,href}),[kind,request.checking,href]);
 }
 export type ProcessingSummary=ReturnType<typeof useProcessingSummary>;
 export function ProcessingIndicator({summary,iconOnly=false,onOpen}:{summary:ProcessingSummary;iconOnly?:boolean;onOpen?:(href:string)=>void}){

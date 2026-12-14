@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useRevealPending } from '../../shared/ui/coordinated-reveal.tsx';
 import type { DeletionController, DeletionTarget } from './deletion.ts';
 import { deletionKey, emptyDeletionRecords, validDeletionReason } from './deletion.ts';
 const empty=()=>emptyDeletionRecords;
@@ -37,6 +38,7 @@ export function DeletionControls({controller,target}:{controller?:DeletionContro
     return()=>{if(modal.open)modal.close();button.current?.focus({preventScroll:true});};
   },[open]);
   const disabled=!controller||!target?'目前沒有可用的軟刪除契約或 Post。':record&&record.phase!=='rejected'?record.message:availability?.identity!==identity?'正在確認目前刪除能力。':availability.reason;
+  useRevealPending(!!controller&&!!target&&(!record||record.phase==='rejected')&&availability?.identity!==identity);
   function submit(){
     if(disabled||!confirmation||confirmation.identity!==identity||!controller||!validDeletionReason(reason))return;
     const confirmed=confirmation.target, message=reason.trim();

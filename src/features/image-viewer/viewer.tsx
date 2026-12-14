@@ -11,6 +11,7 @@ import type { ViewerCollection, ViewerEntry, ViewerImage, ViewerPage, ViewerRati
 import { bindViewerKeyboard, reducedViewerMotion, scheduleViewerSelection, viewerMotion } from './interaction.ts';
 import { useMotionAllowed } from '../../shared/ui/motion.ts';
 import { useAutoScrollbar } from '../../shared/ui/auto-scrollbar.ts';
+import { RevealContext,useCoordinatedReveal,StableResize } from '../../shared/ui/coordinated-reveal.tsx';
 import './viewer.css';
 
 export type ViewerSession = Readonly<{ source: ViewerCollection; key: string; origin: HTMLElement; panel?: boolean; loadedPages?: number }>;
@@ -84,6 +85,35 @@ function ImageStage({image,concealed,move,onSettled}: {image:ViewerImage;conceal
 }
 
 type ViewerReadState={key:string;attempt:number;image:ViewerImage|null;error:string|null};
+type ToolbarSummary={attempt:number;summary:ReturnType<typeof useProcessingSummary>};
+type ViewerActions=(image:ViewerImage,remove:(predicate:(entry:ViewerEntry)=>boolean)=>void)=>ReactNode;
+
+function ViewerInformation({state,entry,pending,decoded,concealed,onReveal,onSummary,onOpen,onDetail,actions,remove}:{state:ViewerReadState;entry:ViewerEntry|undefined;pending:boolean;decoded:boolean;concealed:boolean;onReveal:()=>void;onSummary:(value:ToolbarSummary)=>void;onOpen:(href:string)=>void;onDetail:(href:string)=>void;actions?:ViewerActions;remove:(predicate:(entry:ViewerEntry)=>boolean)=>void}){
+  const image=state.image!;
+  const processing=useProcessingSummary(image.asset?.assetId??null,image.asset?Number(image.asset.contentRevision):null,!concealed&&!!entry);
+  const gate=useCoordinatedReveal(!pending||decoded,processing.checking,state.attempt);
+  const fired=useRef(false);
+  useLayoutEffect(()=>{if(pending&&decoded&&gate.revealed&&!fired.current){fired.current=true;onReveal();}},[pending,decoded,gate.revealed,onReveal]);
+  useLayoutEffect(()=>{if(!pending&&!concealed&&entry)onSummary({attempt:state.attempt,summary:processing});},[pending,concealed,entry,state.attempt,processing,onSummary]);
+  return <RevealContext.Provider value={gate.report}><div className="viewer-info-stage" data-info-pending={pending} inert={pending} aria-hidden={pending}>
+    <div className="viewer-detail-heading"><span className="viewer-eyebrow">PICTURE DETAILS</span><h2>{image.title}</h2><span className="viewer-rating" data-rating={image.rating?.analysisState==='succeeded'?image.rating.rating:'unknown'}>{contentRatingLabel(image.rating)}</span>
+      {entry?<Link className="button viewer-full-link" href={entry.href} onClick={event=>{if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;event.preventDefault();if(!pending)onDetail(entry.href);}}>完整圖片資訊<Icon name="arrow"/></Link>:<button className="button viewer-full-link" disabled>完整圖片資訊<Icon name="arrow"/></button>}
+    </div>
+    <section className="viewer-detail-section"><h3>基本資料</h3><dl className="viewer-properties">{image.details.map(([name,value])=><div key={name}><dt>{name}</dt><dd>{value||'—'}</dd></div>)}</dl></section>
+    <section className="viewer-detail-section viewer-tags-section"><h3>正式標籤 <span className="viewer-tag-count">{image.tags.length}</span></h3><StableResize active={!pending}>{image.tags.length?<ul className="viewer-tags">{image.tags.map((tag,i)=><li key={tag+':'+i}>{tag}</li>)}</ul>:<p className="viewer-muted">未取得</p>}</StableResize></section>
+    <section className="viewer-detail-section viewer-caption-section"><h3>AI 描述</h3><StableResize active={!pending}><p className={image.caption?'viewer-caption':'viewer-muted'}>{image.caption??'未取得或尚未分析'}</p></StableResize></section>
+    {actions&&<div className="viewer-detail-section viewer-management"><StableResize active={!pending}>{actions(image,remove)}</StableResize></div>}
+    <div className="viewer-detail-section viewer-processing-section">{!concealed&&entry?<ProcessingIndicator summary={processing} onOpen={onOpen}/>:<span className="viewer-muted">目前未確認處理狀態。</span>}</div>
+  </div></RevealContext.Provider>;
+}
+function ViewerInformationPlaceholder({title,loading,actions}:{title:string;loading:boolean;actions:boolean}){
+  return <div className="viewer-info-placeholder"><div className="viewer-detail-heading"><span className="viewer-eyebrow">PICTURE DETAILS</span><h2>{title}</h2><span className="viewer-rating">{loading?'正在確認…':'尚未確認'}</span><button className="button viewer-full-link" disabled>完整圖片資訊<Icon name="arrow"/></button></div>
+    <section className="viewer-detail-section"><h3>基本資料</h3><dl className="viewer-properties">{['Instance','尺寸','格式','Booru Rating','來源','日期'].map(name=><div key={name}><dt>{name}</dt><dd>—</dd></div>)}</dl></section>
+    <section className="viewer-detail-section viewer-tags-section"><h3>正式標籤</h3><p className="viewer-muted">{loading?'正在讀取…':'未取得'}</p></section><section className="viewer-detail-section viewer-caption-section"><h3>AI 描述</h3><p className="viewer-muted">{loading?'正在讀取…':'未取得'}</p></section>
+    {actions&&<section className="viewer-detail-section viewer-management"><h3>圖片管理</h3><div className="button-row"><button className="button" disabled>Soft Delete / 軟刪除</button><button className="button" disabled>Hard Delete / 永久刪除</button></div><p className="viewer-muted">尚未確認圖片或刪除能力。</p></section>}
+    <div className="viewer-detail-section viewer-processing-section"><span className="viewer-muted">{loading?'正在確認處理狀態…':'處理狀態未確認'}</span></div>
+  </div>;
+}
 export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, actions, visibility}: {
   session:ViewerSession; ratingDisplay:ViewerRatingMode; onClose:()=>void; onDetail:(href:string,restore:ViewerSession)=>void;
   actions?:(image:ViewerImage, remove:(predicate:(entry:ViewerEntry)=>boolean)=>void)=>ReactNode;
@@ -108,6 +138,8 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
   const animateViewer=useMotionAllowed('viewer');
   const [loaded,setLoaded]=useState<ViewerReadState|null>(null);
   const [candidate,setCandidate]=useState<ViewerReadState|null>(null);
+  const [decodedAttempt,setDecodedAttempt]=useState<number|null>(null);
+  const [toolbarSummary,setToolbarSummary]=useState<ToolbarSummary|null>(null);
   const [outgoing,setOutgoing]=useState<ViewerReadState|null>(null);
   const [pageError,setPageError]=useState('');
   const [paging,setPaging]=useState(false);
@@ -134,7 +166,7 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
     const crossfade=decoded&&animateViewer&&!!readState&&!!image&&!!(image.sample??image.preview)&&
       !concealed&&value.key!==readState.key&&!!value.image&&!isConcealed(value.image,entry);
     setOutgoing(crossfade?readState:null);
-    setLoaded(value);
+    setLoaded(value);setDecodedAttempt(null);
     setCandidate(old=>old&&old.key===value.key&&old.attempt===value.attempt?null:old);
   }
   const outgoingEntry=page.items.find(item=>item.key===outgoing?.key);
@@ -154,21 +186,26 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
     if(pendingCandidate&&!candidateHasMedia)finishCandidate(pendingCandidate);
   },[pendingCandidate,candidateHasMedia]);
   useEffect(()=>{
-    if(!pendingCandidate||!candidateHasMedia)return;
+    if(!pendingCandidate||!candidateHasMedia||decodedAttempt===pendingCandidate.attempt)return;
     // Network/decoder timeout, not an animation delay.
     const timer=setTimeout(()=>finishCandidate({...pendingCandidate,image:null,error:'圖片載入逾時，請重新讀取。'}),15000);
     return ()=>clearTimeout(timer);
-  },[pendingCandidate,candidateHasMedia]);
+  },[pendingCandidate,candidateHasMedia,decodedAttempt]);
   const showProcessing=!!image&&!concealed&&!changing&&!closing&&!!displayedEntry;
-  const processing=useProcessingSummary(image?.asset?.assetId??null,image?.asset?Number(image.asset.contentRevision):null,showProcessing);
+  const processing=toolbarSummary?.attempt===readState?.attempt?toolbarSummary?.summary:null;
   function openProcessing(href:string){
     if(!showProcessing||closingRef.current)return;
     const restore={...session,source:{...session.source,...page},key:current,panel,loadedPages:loadedPages.current};
     close(()=>onDetail(href,restore));
   }
+  function openInfo(href:string){
+    if(changing||closingRef.current||!entry||href!==entry.href)return;
+    const restore={...session,source:{...session.source,...page},key:current,panel,loadedPages:loadedPages.current};
+    close(()=>onDetail(href,restore));
+  }
   function select(key:string) {
     const next={key,attempt:requested.current.attempt+1};
-    requested.current=next;setOutgoing(null);setCandidate(null);setSelection(next);
+    requested.current=next;setOutgoing(null);setCandidate(null);setDecodedAttempt(null);setSelection(next);
   }
   function close(after=onClose) {
     if(closingRef.current)return;
@@ -302,7 +339,7 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
       </div>
       <div className="viewer-toolbar-actions">
         <div className="viewer-source-group">
-          {showProcessing?<ProcessingIndicator summary={processing} iconOnly onOpen={openProcessing}/>:<span className="viewer-processing-spacer" aria-hidden="true"/>}
+          {showProcessing&&processing?<ProcessingIndicator summary={processing} iconOnly onOpen={openProcessing}/>:<span className="viewer-processing-spacer" aria-hidden="true"/>}
           <span className="viewer-source muted small" title={session.source.label}>{session.source.label}</span>
         </div>
         <button className="button viewer-tool-button" type="button" aria-expanded={panel} onClick={()=>{if(!panel)setPanelMounted(true);setPanel(v=>!v);}}>{panel?'收合資訊':'展開資訊'}</button>
@@ -315,30 +352,16 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
         {!image&&<div className="floating-image-viewport viewer-empty"><Icon name="image"/><p role="status">{changing?'正在確認圖片與版本…':readState?.error??'目前無可讀取的授權圖片。'}</p>{!changing&&readState?.error&&<button className="button" onClick={()=>select(current)}>重新讀取</button>}</div>}
         {stages.map(stage=><div key={stage.state.attempt} className="viewer-stage-layer" data-pending={stage.pending} data-outgoing={stage.outgoing} inert={stage.pending||stage.outgoing} aria-hidden={stage.pending||stage.outgoing}
           onAnimationEnd={event=>{if(stage.outgoing&&event.target===event.currentTarget&&event.animationName==='viewer-image-swap')setOutgoing(old=>old===stage.state?null:old);}}>
-          <ImageStage image={stage.image} concealed={stage.concealed} move={d=>void move(d)} onSettled={decoded=>{if(stage.pending)finishCandidate(decoded?stage.state:{...stage.state,image:null,error:'目前無可讀取的授權圖片。'},decoded);}}/>
+          <ImageStage image={stage.image} concealed={stage.concealed} move={d=>void move(d)} onSettled={decoded=>{if(!stage.pending||requested.current.attempt!==stage.state.attempt||closingRef.current)return;if(decoded)setDecodedAttempt(stage.state.attempt);else finishCandidate({...stage.state,image:null,error:'目前無可讀取的授權圖片。'});}}/>
         </div>)}
         {changing&&image&&!concealed&&<span className="viewer-switch-status small" role="status">正在讀取選取圖片；暫時顯示上一張。</span>}
       </div>
       <aside ref={detailsRef} className="floating-image-details auto-scrollbar" hidden={!panelMounted} data-panel-visible={panel} inert={!panel} aria-label="圖片資訊">
-        <div className="viewer-detail-heading">
-          <span className="viewer-eyebrow">PICTURE DETAILS</span>
-          <h2>{image?.title??displayedEntry?.title??entry?.title??'圖片'}</h2>
-          {image&&<span className="viewer-rating" data-rating={image.rating?.analysisState==='succeeded'?image.rating.rating:'unknown'}>{contentRatingLabel(image.rating)}</span>}
-          {entry&&!changing&&<Link className="button viewer-full-link" href={entry.href} onClick={e=>{
-            if(e.button!==0||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
-            e.preventDefault();
-            const restore={...session,source:{...session.source,...page},key:current,panel,loadedPages:loadedPages.current};
-            close(()=>onDetail(entry.href,restore));
-          }}>完整圖片資訊<Icon name="arrow"/></Link>}
+        <div className="viewer-info-slot">
+          {!image&&<ViewerInformationPlaceholder title={entry?.title??'圖片'} loading={changing} actions={!!actions}/>}
+          {stages.filter(stage=>!stage.outgoing).map(stage=><ViewerInformation key={stage.state.attempt} state={stage.state} entry={stage.pending?entry:displayedEntry} pending={stage.pending} decoded={!stage.pending||decodedAttempt===stage.state.attempt} concealed={stage.concealed}
+            onReveal={()=>finishCandidate(stage.state,true)} onSummary={setToolbarSummary} onOpen={openProcessing} onDetail={openInfo} actions={actions} remove={remove}/>)}
         </div>
-        {image&&<>
-          <section className="viewer-detail-section"><h3>基本資料</h3><dl className="viewer-properties">{image.details.map(([name,value])=><div key={name}><dt>{name}</dt><dd>{value||'—'}</dd></div>)}</dl></section>
-          <section className="viewer-detail-section"><h3>正式標籤 <span className="viewer-tag-count">{image.tags.length}</span></h3>{image.tags.length?<ul className="viewer-tags">{image.tags.map((tag,i)=><li key={tag+':'+i}>{tag}</li>)}</ul>:<p className="viewer-muted">未取得</p>}</section>
-          <section className="viewer-detail-section"><h3>AI 描述</h3><p className={image.caption?'viewer-caption':'viewer-muted'}>{image.caption??'未取得或尚未分析'}</p></section>
-          {!changing&&actions&&<div className="viewer-detail-section viewer-management">{actions(image,remove)}</div>}
-          {showProcessing&&<div className="viewer-detail-section"><ProcessingIndicator summary={processing} onOpen={openProcessing}/></div>}
-        </>}
-        {!image&&<section className="viewer-detail-section"><h3>圖片管理</h3><div className="button-row"><button className="button" type="button" disabled>Soft Delete / 軟刪除</button><button className="button" type="button" disabled>Hard Delete / 永久刪除</button></div><p className="viewer-muted">尚未確認圖片或刪除能力。</p></section>}
       </aside>
     </div>
   </dialog>;

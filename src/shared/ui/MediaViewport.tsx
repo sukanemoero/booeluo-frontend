@@ -1,5 +1,6 @@
 import { useLayoutEffect,useRef,useState,type PointerEvent,type ReactNode } from 'react';
 import { useImageFocus } from './workspace-motion.ts';
+import { useRevealPending } from './coordinated-reveal.tsx';
 import { boundView,containSize,fitView,pixelZoom,zoomAt,zoomRange,type MediaView,type Size } from '../../core/media-viewport.ts';
 
 type Overlay=Readonly<{source:string;size:Size;render:(ready:boolean)=>ReactNode}>;
@@ -47,6 +48,7 @@ export function MediaViewport({src,originalSrc,alt,locked,overlay,annotationCont
   const mismatch=!!overlay&&!!requestedLoaded&&requested===overlay.source&&!sameSize(requestedLoaded.size,overlay.size);
   const failed=alternate?alternateFailed:baseFailed;
   const ready=!!requestedLoaded&&!mismatch;
+  useRevealPending(!!requested&&!ready&&failed!==requested&&!mismatch);
   // Keep the authorized base sample mounted while the same revision's alternate
   // source is decoded. Drop an alternate immediately when it is no longer
   // requested/authorized. Never project overlay geometry onto the fallback.

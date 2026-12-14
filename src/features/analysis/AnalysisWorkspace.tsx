@@ -2,6 +2,7 @@ import { viewerConcealed, type ViewerRatingMode } from '../image-viewer/index.ts
 import { useCallback,useMemo } from 'react';
 import type { ImageDetailTab } from '../../shared/ui/ImageDetail.tsx';
 import { useRequest } from '../../shared/use-request.ts';
+import { useRevealPending } from '../../shared/ui/coordinated-reveal.tsx';
 import { Loading,OfflineState } from '../../shared/ui/common.tsx';
 import { Badge, EmptyState, formatBytes } from '../../shared/ui/common.tsx';
 import { CollapsibleSection, PropertyList, TechnicalDetails } from '../../shared/ui/Information.tsx';
@@ -61,12 +62,14 @@ function AssetTags({data,nativePost}:{data:LiveEvidence;nativePost:boolean}) {
 function EvidenceSection({api,data}:{api:LiveAnalysisRead;data:LiveEvidence}){
   const id=data.assetId!,revision=data.revision!;
   const read=useRequest(useCallback((signal:AbortSignal)=>api.readObservations(id,revision,{signal}),[api,id,revision]));
+  useRevealPending(read.phase==='loading');
   return read.phase==='loading'?<Loading/>:read.phase==='error'?<OfflineState error={read.error} retry={read.refresh}/>:<ObservationInspector items={read.data} snapshot={data.snapshot}/>;
 }
 function RelatedSection({api,data,ratingDisplay,media}:{api:LiveAnalysisRead;data:LiveEvidence;ratingDisplay:ViewerRatingMode;media:RelatedMediaOptions}){
   const a=data.asset!,rev=data.revision!;
   const concealed=viewerConcealed({rating:data.snapshot?.content?.nsfw??null,requireRating:true},ratingDisplay);
   const read=useRequest(useCallback((signal:AbortSignal)=>api.readRelated(a.id,rev,{signal}),[api,a.id,rev]));
+  useRevealPending(read.phase==='loading');
   return <div className="inspector-stack">
     {read.phase==='loading'?<Loading/>:read.phase==='error'?<OfflineState error={read.error} retry={read.refresh}/>:<>
       {concealed?<p>依內容分級偏好遮蔽局部預覽。</p>:read.data.regions.value?<Regions key={a.id+':'+rev+':'+a.generation} sets={read.data.regions.value} asset={a} revision={rev}/>:<p>Regions 未取得：{read.data.regions.error}</p>}
