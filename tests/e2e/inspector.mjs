@@ -115,7 +115,7 @@ try{
   await overlay.waitFor();assert.equal(await overlay.getAttribute('data-mode'),'subjects');
   await inspector.getByTestId('region-crop-preview').first().scrollIntoViewIfNeeded();
   await inspector.locator('canvas[data-ready="true"]').first().waitFor();
-  await inspector.getByRole('button',{name:'定位 s1',exact:true}).click();
+  await inspector.getByRole('button',{name:'聚焦 s1 的裁切預覽',exact:true}).click();
   assert.equal(await overlay.getByRole('button',{name:'定位 s1',exact:true}).getAttribute('aria-pressed'),'true');
   await page.getByRole('button',{name:'概覽',exact:true}).click();
   assert.equal(await overlay.count(),0);
@@ -128,6 +128,8 @@ try{
   await cropCard.getByRole('button',{name:'重試原圖',exact:true}).click();
   await overlay.waitFor();assert.equal(await overlay.getAttribute('data-mode'),'related');
   assert.equal(await overlay.locator('.annotation-box').count(),1,'out-of-bounds region cannot be marked');
+  await cropCard.getByRole('button',{name:'聚焦 R1 的裁切預覽',exact:true}).click();
+  assert.equal(await overlay.getByRole('button',{name:'定位 R1',exact:true}).getAttribute('aria-pressed'),'true');
   const canvas=cropCard.locator('canvas[data-ready="true"]');
   await canvas.waitFor();
   const drawn=await canvas.evaluate(c=>({width:c.width,height:c.height,pixel:[...c.getContext('2d').getImageData(15,20,1,1).data]}));

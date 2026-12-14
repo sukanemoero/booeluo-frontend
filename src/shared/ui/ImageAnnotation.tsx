@@ -16,6 +16,7 @@ export function ImageAnnotationProvider({mode,children}:{mode:AnnotationMode|nul
   const [selection,setSelection]=useState<{mode:AnnotationMode|null;key:string|null}>({mode:null,key:null});
   const [hovered,setHovered]=useState<string|null>(null);
   const root=useRef<HTMLDivElement>(null);
+  useLayoutEffect(()=>{setSelection({mode,key:null});setHovered(null);},[mode]);
   const publish=useCallback((layer:AnnotationLayer)=>{
     setPublished(layer);
     return ()=>setPublished(old=>old===layer?null:old);
@@ -44,6 +45,13 @@ export function AnnotationSelect({item,children}:{item:Pick<AnnotationItem,'key'
     onClick={()=>context?.select(active?null:item.key)} onPointerEnter={()=>context?.hover(item.key)} onPointerLeave={()=>context?.hover(null)}>
     <span className="annotation-dot" style={{background:item.color}}/>{children}
   </button>;
+}
+export function AnnotationCropSelect({item,children}:{item:Pick<AnnotationItem,'key'|'label'|'color'>;children:ReactNode}){
+  const context=useImageAnnotation();
+  const usable=!!context?.layer?.items.some(i=>i.key===item.key);
+  const active=usable&&context?.selected===item.key;
+  return <button type="button" className="annotation-crop-select" aria-label={'聚焦 '+item.label+' 的裁切預覽'} aria-pressed={active} disabled={!usable}
+    style={active?{borderColor:item.color}:undefined} onClick={()=>context?.select(active?null:item.key)} onPointerEnter={()=>context?.hover(item.key)} onPointerLeave={()=>context?.hover(null)}>{children}</button>;
 }
 function OverlayImage({layer,alt,original}:{layer:AnnotationLayer;alt:string;original:boolean}){
   const context=useImageAnnotation();

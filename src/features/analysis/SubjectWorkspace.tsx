@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { annotationColor,normalizedSubjectBox,type ImageDimensions } from '../../core/image-annotation.ts';
-import { AnnotationSelect,usePublishAnnotation,type AnnotationItem,type AnnotationLayer } from '../../shared/ui/ImageAnnotation.tsx';
+import { AnnotationSelect,AnnotationCropSelect,usePublishAnnotation,type AnnotationItem,type AnnotationLayer } from '../../shared/ui/ImageAnnotation.tsx';
 import { TechnicalDetails,PropertyList } from '../../shared/ui/Information.tsx';
 import type { AssetSummary } from './evidence-model.ts';
 import type { SnapshotContent } from './snapshot-model.ts';
@@ -42,7 +42,7 @@ export function SubjectWorkspace({asset,revision,content}:{asset:AssetSummary;re
       <div className="inspector-heading"><h4>主體來源{(classifications?.length??0)>1?' '+(group+1):''}</h4><span className="small muted">{c.understanding.coverage??'未提供'}</span></div>
       {items.filter(i=>i.group===group).map(item=><article key={item.key} className="inspector-stack image-result-group" data-annotation-key={item.key}>
         <div className="annotation-result-row">
-          <div className="annotation-crop-column">{size&&item.box?<CropPreview size={size} box={item.box} source={source} label={item.label}/>:<div className="annotation-missing-preview small muted">{subjectPosition(item.subject.box)?'位置尚未核對':'未定位'}</div>}</div>
+          <div className="annotation-crop-column">{size&&item.box?<AnnotationCropSelect item={item}><CropPreview size={size} box={item.box} source={source} label={item.label}/></AnnotationCropSelect>:<div className="annotation-missing-preview small muted">{subjectPosition(item.subject.box)?'位置尚未核對':'未定位'}</div>}</div>
           <div className="annotation-row-details inspector-stack"><AnnotationSelect item={item}>{item.label} · {item.subject.kind}</AnnotationSelect><span className="small muted">{subjectPosition(item.subject.box)?'AI 位置提議':'未定位'}</span></div>
         </div>
         <FacetRows facets={item.subject.facets} expected={subjectDimensions}/>

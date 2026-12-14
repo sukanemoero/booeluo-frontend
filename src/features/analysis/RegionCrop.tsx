@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { AnnotationCropSelect,type AnnotationItem } from '../../shared/ui/ImageAnnotation.tsx';
 import type { Region, RegionSet } from './evidence-model.ts';
 import { planRegionCrop, validRegionGeometry, REGION_CROP_THUMB_EDGE, REGION_CROP_EXPANDED_EDGE, type RegionCropPlan } from './region-crop.ts';
 
@@ -90,13 +91,13 @@ export function CropPreview({size,box,source,label,expanded=false}:{size:Pick<Re
     {visible&&image&&plan?<CropCanvas key={String(expanded)} image={image} plan={plan} label={'瀏覽器裁切 '+label}/>:<span className="small muted" role="status">{message}</span>}
   </div>;
 }
-export function RegionCropCard({set,region,source,children,selection}:{set:RegionSet;region:Region;source:SourceResult;children:ReactNode;selection?:ReactNode}){
+export function RegionCropCard({set,region,source,children,selection,annotation}:{set:RegionSet;region:Region;source:SourceResult;children:ReactNode;selection?:ReactNode;annotation?:AnnotationItem}){
   const [expanded,setExpanded]=useState(false);
   const image=source.state.kind==='ready'?source.state.image:null;
   const valid=validRegionGeometry(set,region.box);
   const plan=image?planRegionCrop(set,region.box,image.naturalWidth,image.naturalHeight,REGION_CROP_THUMB_EDGE):null;
   return <article className="region-crop-card annotation-result-row" data-expanded={expanded}>
-    <div className="annotation-crop-column"><CropPreview size={set} box={region.box} source={source} label={region.label} expanded={expanded}/>
+    <div className="annotation-crop-column">{annotation?<AnnotationCropSelect item={annotation}><CropPreview size={set} box={region.box} source={source} label={region.label} expanded={expanded}/></AnnotationCropSelect>:<CropPreview size={set} box={region.box} source={source} label={region.label} expanded={expanded}/>} 
       {plan&&<button type="button" className="button small-button" aria-pressed={expanded} onClick={()=>setExpanded(v=>!v)}>{expanded?'縮小預覽':'放大預覽'}</button>}
       {valid&&source.state.kind==='error'&&<button type="button" className="button small-button" onClick={source.retry}>重試原圖</button>}
     </div>

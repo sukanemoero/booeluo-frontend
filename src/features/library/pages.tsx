@@ -1,6 +1,7 @@
 import { FavoritedByPanel } from './FavoritedByPanel.tsx';
+import { RelatedImageGallery } from './RelatedGallery.tsx';
 import type { FavoritedByAPI } from './favorited-by.ts';
-import { ProcessingIndicator,useProcessingSummary,RelatedImages } from '../image-recovery/ui.ts';
+import { ProcessingIndicator,useProcessingSummary } from '../image-recovery/ui.ts';
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { Link, useNavigate } from '../../shared/navigation.tsx';
@@ -24,7 +25,7 @@ import { ImageDetail,imageDetailTabs,type ImageDetailTab } from '../../shared/ui
 import { CollapsibleSection,PropertyList } from '../../shared/ui/Information.tsx';
 import { ErrorBoundary } from '../../shared/ui/ErrorBoundary.tsx';
 import { FloatingImageViewer, useImageViewer, ViewerBackLink,useViewerRoute } from '../image-viewer/ui.ts';
-import type { ViewerCollection, ViewerEntry } from '../image-viewer/index.ts';
+import type { ReadAssetViewer,ViewerCollection, ViewerEntry } from '../image-viewer/index.ts';
 import { postViewerEntry, postViewerKey } from './viewer-source.ts';
 import { DeletionControls, useDeletionRecords } from './DeletionControls.tsx';
 import { deletionVisibility, type DeletionController } from './deletion.ts';
@@ -132,10 +133,11 @@ export function LinkedPostTags({api,refId,assetId,revision,deletion=null}:{api:L
   if(post.ref.instanceId!==refId.instanceId||post.ref.postId!==refId.postId||post.asset?.assetId!==assetId||post.asset.contentRevision!==String(revision)||post.status==='deleted'||deletionVisibility(deleted,refId,assetId)!=='visible')return <p className="muted">尚未確認目前原生圖片與資產版本的關聯，不能編輯標籤。</p>;
   return <><TagInspector tags={post.tags} types={post.tagTypes}/><MetadataEditor key={post.ref.postId+':'+(post.change??'unknown')} api={api} post={post} reload={result.refresh}/></>;
 }
-export function PostDetailPage({api,refId,analysis,hasLiveAnalysis=false,ratingDisplay,deletion=null,favoritedBy=null}:{
+export function PostDetailPage({api,refId,analysis,hasLiveAnalysis=false,ratingDisplay,deletion=null,favoritedBy=null,readImage=null}:{
   api:LibraryAPI;refId:PostRef;
   analysis?:(tab:ImageDetailTab,asset:AssetRef|null)=>ReactNode;
   hasLiveAnalysis?:boolean;
+  readImage?:ReadAssetViewer|null;
   deletion?:DeletionController|null;favoritedBy?:FavoritedByAPI|null;
 } & Pick<ContentRatingDisplayProps,'ratingDisplay'>){
   const [selectedTab,setTab]=useState<ImageDetailTab>('overview');
@@ -166,7 +168,7 @@ export function PostDetailPage({api,refId,analysis,hasLiveAnalysis=false,ratingD
       </>}
       {tagsVisited&&<div className="inspector-stack" hidden={tab!=='tags'} inert={tab!=='tags'}><TagInspector tags={post.tags} types={post.tagTypes}/><ContentRatingDetails summary={post.nsfw}/>{!deletionBlocked&&<MetadataEditor key={post.ref.postId+':'+(post.change??'unknown')} api={api} post={post} reload={result.refresh}/>}</div>}
       {tab==='evidence'&&<section className="inspector-stack"><h3>圖片詳細資料</h3><PropertyList items={[[`Booru ${t.rating}`,post.rating],['AI Content Rating',<ContentRatingBadge summary={post.nsfw}/>],[t.dimensions,`${post.width??'—'} × ${post.height??'—'}`],[t.format,post.format??'—'],[t.source,post.source??'—'],['Post ID',post.ref.postId],['Instance',post.ref.instanceId],['Change',post.change??'—'],['Asset／版本',post.asset?<Link href={'/asset/'+post.asset.assetId+'?revision='+post.asset.contentRevision}>查看資產版本</Link>:'未連結']]}/></section>}
-      {tab==='related'&&!deletionBlocked&&post.asset&&<><Link className="button small-button" href={'/search?asset='+post.asset.assetId+'&revision='+post.asset.contentRevision}>搜尋相似圖片</Link><RelatedImages assetId={post.asset.assetId} revision={Number(post.asset.contentRevision)}/></>}
+      {tab==='related'&&!deletionBlocked&&post.asset&&<><Link className="button small-button" href={'/search?asset='+post.asset.assetId+'&revision='+post.asset.contentRevision}>搜尋相似圖片</Link><RelatedImageGallery assetId={post.asset.assetId} revision={Number(post.asset.contentRevision)} readImage={readImage} ratingDisplay={ratingDisplay} deletion={deletion}/></>}
       {!concealed&&analysis&&<ErrorBoundary><Suspense fallback={<Loading/>}>{analysis(tab,post.asset)}</Suspense></ErrorBoundary>}
       {concealed&&(tab==='structure'||tab==='subjects'||tab==='mood'||tab==='evidence')&&<p className="muted">依內容分級偏好或圖片狀態遮蔽分析內容。</p>}
       {tab==='related'&&!post.asset&&<p className="muted">此圖片尚未連結 Processing 資產。</p>}

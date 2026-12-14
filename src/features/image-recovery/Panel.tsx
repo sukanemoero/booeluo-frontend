@@ -1,4 +1,4 @@
-import { useCallback,useEffect,useRef,useState,type ReactNode,type MouseEvent } from 'react';
+import { useCallback,useEffect,useMemo,useRef,useState,type ReactNode,type MouseEvent } from 'react';
 import { Link } from '../../shared/navigation.tsx';
 import { useRequest } from '../../shared/use-request.ts';
 import { safeError } from '../../core/errors.ts';
@@ -255,15 +255,21 @@ function JobHistory({api,assetId,revision,first,loading,error,onOpenJob}:{api:Re
   </div>;
 }
 /** Mounted only on the dedicated image relationship tab. */
-export function RelatedImages({assetId,revision}:{assetId:string;revision:number}){
+export type RelatedImageLink=Readonly<{key:string;assetId:string;revision:number;label:string}>;
+type RenderRelated=(items:readonly RelatedImageLink[])=>ReactNode;
+export function RelatedImages({assetId,revision,renderItems}:{assetId:string;revision:number;renderItems?:RenderRelated}){
   const {api}=useRecovery();
-  return <section className="inspector-stack"><h3>關聯圖片</h3>{api?<RelatedList key={assetId+':'+revision} api={api} assetId={assetId} revision={revision}/>:<p className="muted small">尚未取得圖片關聯服務。</p>}</section>;
+  return <section className="inspector-stack"><h3>關聯圖片</h3>{api?<RelatedList key={assetId+':'+revision} api={api} assetId={assetId} revision={revision} renderItems={renderItems}/>:<p className="muted small">尚未取得圖片關聯服務。</p>}</section>;
 }
-function RelatedList({api,assetId,revision}:{api:RecoveryAPI;assetId:string;revision:number}){
+function RelatedList({api,assetId,revision,renderItems}:{api:RecoveryAPI;assetId:string;revision:number;renderItems?:RenderRelated|undefined}){
   const [cursor,setCursor]=useState<string|undefined>(undefined);
+  return <RelatedPage key={cursor??'first'} api={api} assetId={assetId} revision={revision} cursor={cursor} setCursor={setCursor} renderItems={renderItems}/>;
+}
+function RelatedPage({api,assetId,revision,cursor,setCursor,renderItems}:{api:RecoveryAPI;assetId:string;revision:number;cursor:string|undefined;setCursor:(cursor:string|undefined)=>void;renderItems?:RenderRelated|undefined}){
   const rel=useRequest(useCallback((signal:AbortSignal)=>api.relationships(assetId,cursor,{signal}),[api,assetId,cursor]));
+  const items=useMemo(()=>rel.phase==='success'&&rel.data.revision===revision?rel.data.items.map(e=>({key:e.id,assetId:e.assetId,revision:e.revision,label:relations[e.relation]??e.relation})):[],[rel.data,rel.phase,revision]);
   return <div className="recovery-content">{rel.phase==='loading'?<p>讀取中…</p>:rel.phase==='error'?<p className="muted">{rel.error.message}</p>:rel.data.revision!==revision?<p>歷史版本不顯示目前版本的關聯。</p>:<>
-    {rel.data.items.length===0?<p>{rel.data.state==='not_computed'?'尚無關聯分析':'目前沒有可見關聯'}</p>:<ul className="processing-stage-list">{rel.data.items.map(e=><li key={e.id}><Link href={'/asset/'+e.assetId+'?revision='+e.revision}>{relations[e.relation]??e.relation}</Link></li>)}</ul>}
-    <div className="button-row"><button className="button small-button" disabled={!cursor} onClick={()=>setCursor(undefined)}>第一頁</button><button className="button small-button" disabled={!rel.data.next} onClick={()=>setCursor(rel.data.next??undefined)}>下一頁</button></div>
+    {items.length===0?<p>{rel.data.state==='not_computed'?'尚無關聯分析':'目前沒有可見關聯'}</p>:renderItems?renderItems(items):<ul className="processing-stage-list">{items.map(e=><li key={e.key}><Link href={'/asset/'+e.assetId+'?revision='+e.revision}>{e.label}</Link></li>)}</ul>}
+    {(cursor||rel.data.next)&&<div className="button-row"><button className="button small-button" disabled={!cursor} onClick={()=>setCursor(undefined)}>第一頁</button><button className="button small-button" disabled={!rel.data.next} onClick={()=>setCursor(rel.data.next??undefined)}>下一頁</button></div>}
   </>}</div>;
 }

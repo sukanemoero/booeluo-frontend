@@ -16,6 +16,7 @@ import { regionCropSource,validRegionGeometry } from './region-crop.ts';
 import { annotationColor } from '../../core/image-annotation.ts';
 import { AnnotationSelect,usePublishAnnotation,type AnnotationLayer } from '../../shared/ui/ImageAnnotation.tsx';
 import { SubjectWorkspace } from './SubjectWorkspace.tsx';
+import { RelatedImageStrip,type RelatedMediaOptions } from '../library/ui.ts';
 import '../../shared/ui/image-inspector.css';
 
 const verdicts: Readonly<Record<string,string>> = { likely_same:'可能相同',likely_different:'可能不同',inconclusive:'無法確定' };
@@ -30,12 +31,13 @@ function Regions({sets,asset,revision}:{sets:readonly RegionSet[];asset:AssetSum
   return <section className="inspector-stack"><h3>局部區域</h3>{!sets.length && <p>此 Revision 沒有回報區域紀錄。</p>}{sets.map(s => <section key={s.id} className="image-result-group inspector-stack"><div className="inspector-heading"><h4>區域集 {sets.indexOf(s)+1} · {s.outcome}</h4><span className="muted small">{s.synthetic?'合成測試框':s.detected?'偵測提議':'未偵測'} · {s.regions.length} 個區域</span></div>
     {s.reason && <p>{s.reason}</p>}
     <p className="muted small">瀏覽器依 oriented source pixel 座標即時裁切授權原圖；預覽不等同於後端 AI Crop Artifact，不會儲存或上傳。</p>
-    <div className="inspector-stack">{entries.filter(e=>e.set===s).map(e=><div key={e.key} data-annotation-key={e.key}><RegionCropCard set={s} region={e.region} source={source} selection={<AnnotationSelect item={e}>{e.label} · {e.region.label}{e.region.synthetic?' · synthetic':''}</AnnotationSelect>}><span className="small muted">Crop embedding：{e.region.embeddingStatus??'尚未提交'}</span><TechnicalDetails title="區域證據"><PropertyList items={[[ 'Region ID',e.region.id ],['座標',`${e.box.x}, ${e.box.y}, ${e.box.w} × ${e.box.h}`],['原始分數',`${e.region.scoreKind}: ${e.region.score??'未提供'}`]]}/></TechnicalDetails></RegionCropCard></div>)}</div>
+    <div className="inspector-stack">{entries.filter(e=>e.set===s).map(e=><div key={e.key} data-annotation-key={e.key}><RegionCropCard set={s} region={e.region} source={source} annotation={e} selection={<AnnotationSelect item={e}>{e.label} · {e.region.label}{e.region.synthetic?' · synthetic':''}</AnnotationSelect>}><span className="small muted">Crop embedding：{e.region.embeddingStatus??'尚未提交'}</span><TechnicalDetails title="區域證據"><PropertyList items={[[ 'Region ID',e.region.id ],['座標',`${e.box.x}, ${e.box.y}, ${e.box.w} × ${e.box.h}`],['原始分數',`${e.region.scoreKind}: ${e.region.score??'未提供'}`]]}/></TechnicalDetails></RegionCropCard></div>)}</div>
     <TechnicalDetails title="區域集與主體幾何關聯"><PropertyList items={[[ 'Region set ID',s.id ],['Oriented source',`${s.width??'—'} × ${s.height??'—'}`],['Input artifact',s.inputArtifactId??'—'],['Detector',s.detector??'—']]}/>{s.bindings.map((b,i)=><p className="small" key={i}>{b.subjectRef} → {b.regionId} · IoU {b.iou??'—'} · snapshot {b.snapshotId} ({b.method})</p>)}</TechnicalDetails><p className="muted small">Subject Binding 為幾何關聯，不是角色辨識；crop embedding 狀態不代表獨立 Region Representation 已建立。</p>
   </section>)}</section>;
 }
-function Comparisons({items,hidden}:{items:readonly Comparison[];hidden:number}) {
-  return <section className="inspector-stack"><h3>圖片比較</h3><p className="muted small">{hidden} 筆 pair 未顯示。模型判斷與政策裁決不代表已確認身分或作品合併。</p>{!items.length && <p>沒有已取得的比較紀錄。</p>}{items.map(c=><article className="inspector-classification inspector-stack" key={c.id}><div className="inspector-heading"><Link className="text-link" href={`/asset/${c.other.assetId}?revision=${c.other.revision}`}>查看另一張圖片</Link><Badge>{c.state}</Badge></div>{c.reason&&<p>{c.reason}</p>}{c.realPersonExcluded?<p>真人比較排除，沒有身分判定。</p>:<><PropertyList items={c.judgments.map(j=>[j.dimension,verdictLabel(j.verdict)] as const)}/><TechnicalDetails title="比較依據與原始分數"><PropertyList items={[[ 'Comparison ID',c.id ],['另一 Asset / Revision',`${c.other.assetId} / ${c.other.revision}`]]}/>{c.judgments.map((j,i)=><PropertyList key={i} items={[[ '判斷維度',j.dimension ],['最終裁決',j.verdict],['模型原判斷',j.modelVerdict??'—'],['政策調整',j.adjustment??'—'],['原始分數',`${j.scoreKind??'—'} / ${j.confidence??'—'}`]]}/>)}{c.evidence.map((e,i)=><p className="small" key={i}>{e.dimension} · {e.image} · {e.relation} · {e.cue}: {e.note}</p>)}</TechnicalDetails></>}</article>)}</section>;
+function Comparisons({items,hidden,media}:{items:readonly Comparison[];hidden:number;media:RelatedMediaOptions}) {
+  const links=useMemo(()=>items.map(c=>({key:c.id,assetId:c.other.assetId,revision:c.other.revision,label:c.state})),[items]);
+  return <section className="inspector-stack"><h3>圖片比較</h3><p className="muted small">{hidden} 筆 pair 未顯示。模型判斷與政策裁決不代表已確認身分或作品合併。</p>{!items.length && <p>沒有已取得的比較紀錄。</p>}{links.length>0&&<RelatedImageStrip items={links} {...media} label="圖片比較"/>}{items.map(c=><article className="inspector-classification inspector-stack" key={c.id}><div className="inspector-heading"><Link className="text-link" href={`/asset/${c.other.assetId}?revision=${c.other.revision}`}>查看另一張圖片</Link><Badge>{c.state}</Badge></div>{c.reason&&<p>{c.reason}</p>}{c.realPersonExcluded?<p>真人比較排除，沒有身分判定。</p>:<><PropertyList items={c.judgments.map(j=>[j.dimension,verdictLabel(j.verdict)] as const)}/><TechnicalDetails title="比較依據與原始分數"><PropertyList items={[[ 'Comparison ID',c.id ],['另一 Asset / Revision',`${c.other.assetId} / ${c.other.revision}`]]}/>{c.judgments.map((j,i)=><PropertyList key={i} items={[[ '判斷維度',j.dimension ],['最終裁決',j.verdict],['模型原判斷',j.modelVerdict??'—'],['政策調整',j.adjustment??'—'],['原始分數',`${j.scoreKind??'—'} / ${j.confidence??'—'}`]]}/>)}{c.evidence.map((e,i)=><p className="small" key={i}>{e.dimension} · {e.image} · {e.relation} · {e.cue}: {e.note}</p>)}</TechnicalDetails></>}</article>)}</section>;
 }
 function StorageDetails({data}:{data:LiveEvidence}) {
   const a=data.asset;
@@ -60,21 +62,21 @@ function EvidenceSection({api,data}:{api:LiveAnalysisRead;data:LiveEvidence}){
   const read=useRequest(useCallback((signal:AbortSignal)=>api.readObservations(id,revision,{signal}),[api,id,revision]));
   return read.phase==='loading'?<Loading/>:read.phase==='error'?<OfflineState error={read.error} retry={read.refresh}/>:<ObservationInspector items={read.data} snapshot={data.snapshot}/>;
 }
-function RelatedSection({api,data,ratingDisplay}:{api:LiveAnalysisRead;data:LiveEvidence;ratingDisplay:ViewerRatingMode}){
+function RelatedSection({api,data,ratingDisplay,media}:{api:LiveAnalysisRead;data:LiveEvidence;ratingDisplay:ViewerRatingMode;media:RelatedMediaOptions}){
   const a=data.asset!,rev=data.revision!;
   const concealed=viewerConcealed({rating:data.snapshot?.content?.nsfw??null,requireRating:true},ratingDisplay);
   const read=useRequest(useCallback((signal:AbortSignal)=>api.readRelated(a.id,rev,{signal}),[api,a.id,rev]));
   return <div className="inspector-stack">
     {read.phase==='loading'?<Loading/>:read.phase==='error'?<OfflineState error={read.error} retry={read.refresh}/>:<>
       {concealed?<p>依內容分級偏好遮蔽局部預覽。</p>:read.data.regions.value?<Regions key={a.id+':'+rev+':'+a.generation} sets={read.data.regions.value} asset={a} revision={rev}/>:<p>Regions 未取得：{read.data.regions.error}</p>}
-      {read.data.comparisons.value?<Comparisons items={read.data.comparisons.value.items} hidden={read.data.comparisons.value.hidden}/>:<p>Comparisons 未取得：{read.data.comparisons.error}</p>}
+      {read.data.comparisons.value?<Comparisons items={read.data.comparisons.value.items} hidden={read.data.comparisons.value.hidden} media={media}/>:<p>Comparisons 未取得：{read.data.comparisons.error}</p>}
     </>}
     <EntityMentions content={data.snapshot?.content??null}/>
     <p className="muted small">Backend 尚未提供完整的每 Asset、每 Space 的有效向量狀態；不從成功 Job 推定所有向量有效。</p>
   </div>;
 }
 /** Content sections for the shared ImageDetail; never creates a nested tab strip. */
-export function AnalysisWorkspace({api,data,tab,nativePost=false,ratingDisplay='show'}:{api:LiveAnalysisRead;data:LiveEvidence;tab:ImageDetailTab;nativePost?:boolean;ratingDisplay?:ViewerRatingMode}){
+export function AnalysisWorkspace({api,data,tab,nativePost=false,ratingDisplay='show',relatedMedia}:{api:LiveAnalysisRead;data:LiveEvidence;tab:ImageDetailTab;nativePost?:boolean;ratingDisplay?:ViewerRatingMode;relatedMedia?:RelatedMediaOptions}){
   if(!data.assetId||!data.asset||data.revision===null)return <EmptyState title="尚無分析資產" description="仍可瀏覽圖片，尚未取得分析連結。"/>;
   const a=data.asset,rev=data.revision,content=data.snapshot?.content??null;
   const concealed=viewerConcealed({rating:content?.nsfw??null,requireRating:!nativePost},ratingDisplay);
@@ -88,6 +90,6 @@ export function AnalysisWorkspace({api,data,tab,nativePost=false,ratingDisplay='
     {(tab==='structure'||tab==='mood')&&(concealed?<p className="muted">依內容分級偏好遮蔽分析內容。</p>:<SnapshotUnderstanding content={content} view={tab}/>)}
     {tab==='subjects'&&(concealed?<p className="muted">依內容分級偏好遮蔽主體分析。</p>:<SubjectWorkspace asset={a} revision={rev} content={content}/>)}
     {tab==='evidence'&&<><StorageDetails data={data}/>{concealed?<p className="muted">依內容分級偏好遮蔽原始分析證據。</p>:<EvidenceSection api={api} data={data}/>}</>}
-    {tab==='related'&&<RelatedSection api={api} data={data} ratingDisplay={ratingDisplay}/>}
+    {tab==='related'&&<RelatedSection api={api} data={data} ratingDisplay={ratingDisplay} media={relatedMedia??{readImage:null,ratingDisplay,deletion:null}}/>}
   </div>;
 }
