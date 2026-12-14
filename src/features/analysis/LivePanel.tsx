@@ -68,7 +68,6 @@ export function LiveAnalysisPanel({api,asset,tab,ratingDisplay='show',correction
 export function AssetDetailPage({api,id,revision,deletion=null,ratingDisplay='show',corrections=null,library,readImage=null}:{api:LiveAnalysisRead;id:string;revision:number|null;deletion?:DeletionController|null;ratingDisplay?:ViewerRatingMode;corrections?:KnowledgeCorrectionAPI|null;library?:LibraryAPI;readImage?:ReadAssetViewer|null}){
   const [tab,setTab]=useState<ImageDetailTab>('overview');
   const [tagsVisited,setTagsVisited]=useState(false);
-  const [original,setOriginal]=useState(false);
   const result=useRequest(useCallback((signal:AbortSignal)=>api.readAsset(id,revision,{signal},'image'),[api,id,revision]));
   const records=useDeletionRecords(deletion),route=useViewerRoute();
   const data=result.phase==='success'?result.data:null,a=data?.asset??null,rev=data?.revision??null;
@@ -80,9 +79,9 @@ export function AssetDetailPage({api,id,revision,deletion=null,ratingDisplay='sh
   const target=a?.post&&current?{ref:a.post,asset:{assetId:a.id,contentRevision:String(rev),generation:String(a.generation)}}:null;
   return <><ViewerBackLink>返回圖庫</ViewerBackLink>
     <PageHeader eyebrow="LIBRARY / IMAGE" title={a?.post?'#'+a.post.postId:'Image '+id.slice(0,8)} description={rev===null?'':(current?'Revision ':'歷史 Revision ')+rev} action={<div className="button-row">{visible&&<ProcessingIndicator summary={processing} iconOnly {...indicatorProps}/>}<button className="button" onClick={result.refresh}>重新讀取</button></div>}/>
-    {result.phase==='loading'?<Loading/>:result.phase==='error'?<OfflineState error={result.error} retry={result.refresh}/>:data&&a&&rev!==null&&(!visible?<DeletionControls controller={deletion} target={target}/>:<ImageDetail tab={tab} onTab={next=>{setTab(next);if(next==='tags')setTagsVisited(true);}}
-      media={<>{!current?<p>歷史版本不顯示目前媒體。</p>:concealed?<p>依內容分級偏好遮蔽圖片。</p>:<ImageDetailImage original={original} src={(original?a.media.original:null)??a.media.sample??a.media.preview??a.media.original??null} alt="目前授權資產"/>}
-      {!concealed&&current&&a.media.original&&<div className="button-row"><button type="button" className="button small-button" onClick={()=>setOriginal(v=>!v)}>{original?'適應視窗 / Sample':'顯示原始解析度'}</button><a className="button small-button" href={a.media.original} target="_blank" rel="noreferrer">開啟原圖</a></div>}</>}
+    {result.phase==='loading'?<Loading/>:result.phase==='error'?<OfflineState error={result.error} retry={result.refresh}/>:data&&a&&rev!==null&&(!visible?<DeletionControls controller={deletion} target={target}/>:<ImageDetail key={a.id+':'+rev} tab={tab} onTab={next=>{setTab(next);if(next==='tags')setTagsVisited(true);}}
+      media={<>{!current?<p>歷史版本不顯示目前媒體。</p>:concealed?<p>依內容分級偏好遮蔽圖片。</p>:<ImageDetailImage src={a.media.sample??a.media.preview??a.media.original??null} originalSrc={a.media.original??null} alt="目前授權資產"/>}
+      </>}
       summary={<><div className="inspector-heading"><Badge>{current?'目前版本':'歷史版本'}</Badge><span className="small muted">Revision {rev}</span></div><ProcessingIndicator summary={processing} {...indicatorProps}/></>}>
       {tab==='tags'&&<ContentRatingDetails summary={data.snapshot?.content?.nsfw}/>}
       {tab==='related'&&<><Link className="button small-button" href={'/search?asset='+a.id+'&revision='+rev}>搜尋相似圖片</Link><RelatedImageGallery key={a.id+':'+rev} assetId={a.id} revision={rev} readImage={readImage} ratingDisplay={ratingDisplay} deletion={deletion}/></>}

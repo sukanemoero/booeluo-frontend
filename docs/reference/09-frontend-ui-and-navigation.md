@@ -192,3 +192,11 @@ P6.1 基礎 Booru client（Posts、Detail、Tags、Upload、可用的 Pools/Favo
 - 尚未驗證的 API、具體 route/schema、函式庫相容性及效能須在實作時標記。沒有正式 UI 設計稿、前端測試或 API live tests。
 
 相關：`06-api-and-ui.md`、`05-data-knowledge-graph.md`、`04-ai-providers.md`、`10-unified-upload-and-recovery.md`、`11-upload-security-gateway.md`。不開始實作直到使用者明確要求。
+
+
+## Image Detail viewport — 2026-12-14 decision
+
+- Post Detail / Asset Detail 採固定外框及欄位比例；圖片依實際可用尺寸等比例 contain，不以圖片或分頁內容撐開視窗。桌面資訊面板獨立捲動，窄容器單欄。Fit 可放大小 Sample，但不為此自動取得原圖；原始大小 1:1 必須使用已授權且成功解碼的 Original，與獨立開啟原圖區分。
+- 概覽、結構、意境、標籤、證據等一般分頁可使用縮放滑桿、按鈕、滾輪、放大後拖曳及 Fit/原始大小切換。進入主體（subjects）或關聯（related）立即鎖定手動變換並平滑恢復 Fit/置中；禁用縮放、平移、雙擊、原尺寸等入口，只允許已驗證標記的點選及原有資訊區操作。離開後從 Fit 重新啟用手動控制，不恢復舊放大位置。
+- 圖片、遮罩及區域標記共用同一 stage 及 transform；保留現有標記進出、區域點選和右側 crop 動畫。圖片讀取或幾何核對失敗不畫標記；不可繞過分級、Revision、刪除及原圖授權。尊重 reduced motion，直接拖曳無動畫遲滯。此項不改 Backend API、Gallery 或浮動 Viewer 的既有操作。
+- 驗收：橫直圖與小 Sample fit、Original 1:1、pan 邊界、固定容器、快速分頁切換時重設與鎖定、標記與原圖幾何一致、無未授權媒體讀取。實際瀏覽器驗收以測試結果為準。

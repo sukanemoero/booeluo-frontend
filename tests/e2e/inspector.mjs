@@ -135,8 +135,22 @@ try{
     assert.equal(await page.locator('.viewer-route-frame:not([hidden])[inert]').count(),0,'visible route cannot remain inert');
   }
   assert.equal(reads.filter(p=>p===originalPath).length,0,'crop source is lazy until related view');
+  const mediaViewport=page.getByTestId('media-viewport');
+  await page.getByRole('button',{name:'放大圖片',exact:true}).click();
+  assert.ok(Number(await mediaViewport.getAttribute('data-zoom'))>1);
+  const frameBefore=await mediaViewport.boundingBox();
   originalMode='success';
   await page.getByRole('button',{name:'主體',exact:true}).click();
+  assert.equal(await mediaViewport.getAttribute('data-locked'),'true');
+  assert.equal(Number(await mediaViewport.getAttribute('data-zoom')),1);
+  assert.equal(await page.getByRole('button',{name:'放大圖片',exact:true}).isDisabled(),true);
+  assert.equal(await page.getByRole('button',{name:'原始大小 1:1',exact:true}).isDisabled(),true);
+  assert.equal(await page.getByRole('slider',{name:'圖片縮放比例'}).isDisabled(),true);
+  const frameAfter=await mediaViewport.boundingBox();
+  assert.ok(frameBefore&&frameAfter&&Math.abs(frameBefore.width-frameAfter.width)<1&&Math.abs(frameBefore.height-frameAfter.height)<1,'analysis tab preserves viewport dimensions');
+  await mediaViewport.hover();
+  await page.mouse.wheel(0,-200);
+  assert.equal(Number(await mediaViewport.getAttribute('data-zoom')),1,'locked viewport ignores wheel zoom');
   const overlay=page.getByTestId('image-annotation-layer');
   await page.getByTestId('subject-coordinates').first().waitFor();
   assert.equal(await page.getByTestId('subject-coordinates').first().textContent(),'10, 20 → 300, 400 · 0–1000');
@@ -178,8 +192,14 @@ try{
   assert.equal(reads.filter(p=>p===originalPath).length,subjectSourceReads,'subject zoom reuses the verified original');
   await page.getByRole('button',{name:'概覽',exact:true}).click();
   assert.equal(await overlay.count(),0);
+  assert.equal(await mediaViewport.getAttribute('data-locked'),'false');
+  await page.getByRole('button',{name:'放大圖片',exact:true}).click();
+  assert.ok(Number(await mediaViewport.getAttribute('data-zoom'))>1);
   originalMode='error';
   await page.getByRole('button',{name:'關聯',exact:true}).click();
+  assert.equal(await mediaViewport.getAttribute('data-locked'),'true');
+  assert.equal(Number(await mediaViewport.getAttribute('data-zoom')),1);
+  assert.equal(await page.getByRole('button',{name:'縮小圖片',exact:true}).isDisabled(),true);
   const strip=page.getByTestId('related-image-strip');
   const related=strip.locator('a[href="/asset/'+relatedAsset+'?revision=1"]');
   await related.locator('img').waitFor();
@@ -282,6 +302,18 @@ try{
   assert.ok(!(await inspector.innerText()).includes('0.934216'));
   await evidence.click();await inspector.getByText(/0\.934216/).waitFor();
   for(const width of [320,390,768,1024,1440]){await page.setViewportSize({width,height:900});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),`Inspector overflow at ${width}px`);}
+  // Actual pixels require the authorized original, not a scaled sample.
+  originalMode='oriented';
+  await page.goto(new URL(`/asset/${asset}?revision=2`,origin).href);
+  const currentViewport=page.getByTestId('media-viewport');
+  await currentViewport.waitFor();
+  await page.getByRole('button',{name:'原始大小 1:1',exact:true}).click();
+  await page.waitForFunction(()=>document.querySelector('button[aria-pressed="true"]')?.textContent==='原始大小 1:1'||[...document.querySelectorAll('button[aria-pressed="true"]')].some(b=>b.textContent==='原始大小 1:1'));
+  const actualPixels=await currentViewport.locator('img').boundingBox();
+  assert.ok(actualPixels&&Math.abs(actualPixels.width-60)<1&&Math.abs(actualPixels.height-80)<1,'1:1 displays decoded oriented original CSS pixels');
+  await page.getByRole('button',{name:'主體',exact:true}).click();
+  assert.equal(await currentViewport.getAttribute('data-locked'),'true');
+  assert.equal(Number(await currentViewport.getAttribute('data-zoom')),1);
   const originalReadsBeforeHistory=reads.filter(p=>p===originalPath).length;
   await page.goto(new URL(`/asset/${asset}?revision=1`,origin).href);
   await page.getByText('歷史版本不顯示目前媒體。',{exact:true}).waitFor();assert.equal(await page.locator('.image-media img').count(),0);

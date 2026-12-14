@@ -142,7 +142,6 @@ export function PostDetailPage({api,refId,analysis,hasLiveAnalysis=false,ratingD
 } & Pick<ContentRatingDisplayProps,'ratingDisplay'>){
   const [selectedTab,setTab]=useState<ImageDetailTab>('overview');
   const [tagsVisited,setTagsVisited]=useState(false);
-  const [original,setOriginal]=useState(false);
   const result=usePost(api,refId),route=useViewerRoute();
   const deleted=useDeletionRecords(deletion);
   const deletionBlocked=deletionVisibility(deleted,refId,result.data?.asset?.assetId)!=='visible'||result.data?.status==='deleted';
@@ -157,10 +156,9 @@ export function PostDetailPage({api,refId,analysis,hasLiveAnalysis=false,ratingD
   return <>
     <ViewerBackLink className="text-link back-link">{t.back}</ViewerBackLink>
     <PageHeader eyebrow="LIBRARY / IMAGE" title={`#${refId.postId}`} description={refId.instanceId} action={<div className="button-row">{post&&!deletionBlocked&&<ProcessingIndicator summary={processing} iconOnly {...indicatorProps}/>}<button type="button" className="button" onClick={result.refresh}>重新讀取</button></div>}/>
-    {result.phase==='loading'?<Loading/>:result.phase==='error'?<OfflineState error={result.error} retry={result.refresh}/>:post&&<ImageDetail tab={tab} availableTabs={availableTabs} onTab={next=>{setTab(next);if(next==='tags')setTagsVisited(true);}}
+    {result.phase==='loading'?<Loading/>:result.phase==='error'?<OfflineState error={result.error} retry={result.refresh}/>:post&&<ImageDetail key={refId.instanceId+':'+refId.postId+':'+(post.asset?.contentRevision??post.change??'unknown')} tab={tab} availableTabs={availableTabs} onTab={next=>{setTab(next);if(next==='tags')setTagsVisited(true);}}
       media={<>
-        {concealed?<ConcealedMedia/>:<ImageDetailImage original={original} src={(original?post.media?.original:null)??post.media?.sample??post.media?.preview??post.media?.original??null} alt={'#'+refId.postId} fallback={<><Icon name="image"/><p>沒有可讀取的授權圖片</p></>}/>}
-        {!concealed&&post.media?.original&&<div className="button-row"><button type="button" className="button small-button" onClick={()=>setOriginal(v=>!v)}>{original?'適應視窗 / Sample':'顯示原始解析度'}</button><a className="button small-button" href={post.media.original} target="_blank" rel="noreferrer">開啟原圖</a></div>}
+        {concealed?<ConcealedMedia/>:<ImageDetailImage src={post.media?.sample??post.media?.preview??post.media?.original??null} originalSrc={post.media?.original??null} alt={'#'+refId.postId} fallback={<><Icon name="image"/><p>沒有可讀取的授權圖片</p></>}/>}
       </>} summary={<><div className="inspector-heading"><ContentRatingBadge summary={post.nsfw}/><span className="muted small">{post.width??'—'} × {post.height??'—'}</span></div>{!deletionBlocked&&<ProcessingIndicator summary={processing} {...indicatorProps}/>}</>}>
       {tab==='overview'&&<>
         <section className="inspector-stack"><h3>基本資訊</h3><PropertyList items={[[t.dimensions,`${post.width??'—'} × ${post.height??'—'}`],[t.format,post.format??'—'],['Revision',post.asset?.contentRevision??'—'],[t.source,post.source??'—'],[`Booru ${t.rating}`,post.rating]]}/></section>

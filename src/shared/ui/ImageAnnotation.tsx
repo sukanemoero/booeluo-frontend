@@ -1,4 +1,5 @@
 import { createContext,useContext,useLayoutEffect,useMemo,useRef,useState,useCallback,type ReactNode,type CSSProperties } from 'react';
+import { MediaViewport } from './MediaViewport.tsx';
 import { annotationMotion,annotationDelay } from '../../core/annotation-motion.ts';
 import { annotationPercent,type ImageDimensions,type PixelBox } from '../../core/image-annotation.ts';
 
@@ -95,22 +96,14 @@ function GhostBoxes({layer}:{layer:AnnotationLayer}){
     return style&&<div key={item.key} className="annotation-ghost-box" style={{...style,borderColor:item.color}}><span style={{background:item.color}}>{item.label}</span></div>;
   })}</div>;
 }
-function OverlayImage({layer,enabled,mode,alt,original,fallback}:{layer:AnnotationLayer;enabled:boolean;mode:AnnotationMode|null;alt:string;original:boolean;fallback:ReactNode}){
+function AnnotationOverlay({layer,enabled,mode,ready}:{layer:AnnotationLayer;enabled:boolean;mode:AnnotationMode|null;ready:boolean}){
   const context=useImageAnnotation();
-  const [loaded,setLoaded]=useState(false),[failed,setFailed]=useState(false);
-  const {width,height}=layer.size,ratio=width/height;
   const active=context?.hovered??context?.selected;
-  const motion=useFocusMotion(layer,enabled,mode,loaded&&!failed);
-  const widthStyle=original?'min(100%, '+width+'px)':'min(100%, '+width+'px, '+78*ratio+'vh, '+1200*ratio+'px)';
-  if(failed)return <div className="annotation-media-stack">{fallback}<span className="small muted" role="status">原圖尺寸或讀取未確認，已停用標記。</span></div>;
-  return <div className="annotation-media-stack">
-    <div className="annotation-stage" style={{width:widthStyle,aspectRatio:width+'/'+height}}>
-      <img src={layer.source} alt={alt} className="annotation-original" referrerPolicy="no-referrer" decoding="async"
-        onLoad={e=>{const ok=e.currentTarget.naturalWidth===width&&e.currentTarget.naturalHeight===height;setLoaded(ok);setFailed(!ok);}}
-        onError={()=>{setLoaded(false);setFailed(true);}}/>
+  const motion=useFocusMotion(layer,enabled,mode,ready);
+  return <>
       <div className="annotation-shade" data-dark={motion.dark} aria-hidden="true"/>
       {motion.ghost&&<GhostBoxes key={motion.ghost.mode} layer={motion.ghost}/>}
-      {loaded&&!failed&&enabled&&<div className="annotation-layer" key={layer.mode} data-testid="image-annotation-layer" data-mode={layer.mode} data-revealed={!!motion.reveal}>
+      {ready&&enabled&&<div className="annotation-layer" key={layer.mode} data-testid="image-annotation-layer" data-mode={layer.mode} data-revealed={!!motion.reveal}>
         {layer.items.map((item,index)=>{
           const style=annotationPercent(layer.size,item.box);
           if(!style)return null;
@@ -121,14 +114,12 @@ function OverlayImage({layer,enabled,mode,alt,original,fallback}:{layer:Annotati
           </button>;
         })}
       </div>}
-    </div>
-    {enabled&&<div className="annotation-toolbar"><span className="small muted">{layer.mode==='subjects'?'AI 主體位置提議 · 對應授權原圖':'局部區域 · 對應授權原圖'}</span><button type="button" className="button small-button" disabled={!context?.selected} onClick={()=>context?.select(null)}>顯示全部</button></div>}
-  </div>;
+  </>;
 }
 /** Keep only an already verified, same-media layer briefly for exit animation.
  * Concealment/deletion unmounts this component; a same-mode invalidation or
  * changed media identity never retains its prior original. */
-export function ImageDetailImage({src,alt,original,fallback}:{src:string|null;alt:string;original:boolean;fallback?:ReactNode}){
+export function ImageDetailImage({src,originalSrc,alt,fallback}:{src:string|null;originalSrc:string|null;alt:string;fallback?:ReactNode}){
   const context=useImageAnnotation(),layer=context?.layer??null,mode=context?.mode??null;
   const [cached,setCached]=useState<{layer:AnnotationLayer;src:string|null}|null>(null);
   useLayoutEffect(()=>{
@@ -138,7 +129,9 @@ export function ImageDetailImage({src,alt,original,fallback}:{src:string|null;al
     const timer=setTimeout(()=>setCached(null),annotationMotion.restore);
     return ()=>clearTimeout(timer);
   },[layer,mode,src,cached]);
-  const plain=src?<img className={'live-original'+(original?' image-media-original':'')} src={src} alt={alt}/>:fallback??<p>沒有可讀取的授權圖片。</p>;
   const shown=layer??(cached&&cached.src===src&&cached.layer.mode!==mode&&!reducedMotion()?cached.layer:null);
-  return shown?<OverlayImage key={shown.source+':'+shown.size.width+':'+shown.size.height} layer={shown} enabled={!!layer} mode={mode} alt={alt} original={original} fallback={plain}/>:plain;
+  const overlay=shown?{source:shown.source,size:shown.size,render:(ready:boolean)=><AnnotationOverlay key={shown.source+':'+shown.size.width+':'+shown.size.height} layer={shown} enabled={!!layer} mode={mode} ready={ready}/>} :null;
+  return <MediaViewport src={src} originalSrc={originalSrc} alt={alt} locked={mode!==null} overlay={overlay}
+    fallback={fallback??<p>沒有可讀取的授權圖片。</p>}
+    annotationControls={layer?<div className="annotation-toolbar"><span className="small muted">{layer.mode==='subjects'?'主體標記 · 僅可點選':'關聯區域 · 僅可點選'}</span><button type="button" className="button small-button" disabled={!context?.selected} onClick={()=>context?.select(null)}>顯示全部</button></div>:null}/>;
 }
