@@ -199,7 +199,7 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
     close(()=>onDetail(href,restore));
   }
   function openInfo(href:string){
-    if(changing||closingRef.current||!entry||href!==entry.href)return;
+    if(changing||paging||closingRef.current||!image||!entry||href!==entry.href||requested.current.key!==current||requested.current.attempt!==attempt||visibility?.(entry)==='deleted'||image.status==='deleted')return;
     const restore={...session,source:{...session.source,...page},key:current,panel,loadedPages:loadedPages.current};
     close(()=>onDetail(href,restore));
   }
@@ -324,7 +324,7 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
   // Rebind after each commit so native key events always use the current page and entry.
   useLayoutEffect(()=>{
     if(closing||!dialog.current||!toolbar.current)return;
-    return bindViewerKeyboard(dialog.current,toolbar.current,direction=>void move(direction));
+    return bindViewerKeyboard(dialog.current,toolbar.current,direction=>void move(direction),()=>{if(entry)openInfo(entry.href);});
   });
   const stages:{state:ViewerReadState;image:ViewerImage;pending:boolean;outgoing:boolean;concealed:boolean}[]=[];
   if(outgoingVisible&&outgoing?.image)stages.push({state:outgoing,image:outgoing.image,pending:false,outgoing:true,concealed:false});

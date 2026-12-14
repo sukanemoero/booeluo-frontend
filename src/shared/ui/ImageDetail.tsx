@@ -68,6 +68,8 @@ export function ImageDetail({media,summary,identity,tab,onTab,children,available
       const target=event.target;
       if(!(target instanceof Element))return;
       if(target!==doc.body&&target!==doc.documentElement&&target!==main&&!route.contains(target))return;
+      // A focused related thumbnail owns its arrows; the active tab does not.
+      if(target.closest('[data-thumbnail-target]'))return;
       const tabButton=target.closest<HTMLButtonElement>('.image-detail-tabs button[data-detail-tab]');
       if(!tabButton&&target.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"],[role="combobox"],[role="slider"],[role="spinbutton"],[role="listbox"],[role="menu"],[role="tree"],[role="grid"],[role="tablist"],[role="separator"]'))return;
       if(event.key!=='ArrowLeft'&&event.key!=='ArrowRight'&&!(tabButton&&(event.key==='Home'||event.key==='End')))return;

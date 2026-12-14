@@ -7,7 +7,7 @@
        .text-link, .information-disclosure-button, .information-tabs > button:not(:disabled),
        .operations-tabs > button:not(:disabled), .tabs > button:not(:disabled),
        .inspector-tabs > button:not(:disabled), .search-mode-picker > button:not(:disabled),
-       .review-select:not(:disabled), .post-card, .global-upload) {
+       .review-select:not(:disabled), .global-upload) {
   transition: background-color var(--motion-controls-duration) var(--motion-easing-ease-out) var(--motion-controls-delay),
               border-color var(--motion-controls-duration) var(--motion-easing-ease-out) var(--motion-controls-delay),
               color var(--motion-controls-duration) var(--motion-easing-ease-out) var(--motion-controls-delay);

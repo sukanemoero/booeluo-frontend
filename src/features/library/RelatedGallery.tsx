@@ -62,13 +62,13 @@ export function RelatedImageStrip({items,readImage,ratingDisplay,deletion,label=
       return fresh;
     }} satisfies ViewerEntry;
   })}),[items,values,records,readImage,deletion,label]);
-  return <><div className="related-image-strip" data-testid="related-image-strip">{items.map(item=>{
+  return <><div className="related-image-strip" data-thumbnail-navigation="nested" data-testid="related-image-strip">{items.map(item=>{
     const image=values?.get(item.key)??null;
     const blocked=deletionVisibility(records,image?.post,item.assetId)!=='visible';
     const concealed=blocked||!!image&&viewerConcealed(image,ratingDisplay);
     const canOpen=collection.items.some(i=>i.key===item.key);
     const content=<><Thumb image={image} concealed={concealed} pending={!!readImage&&!values?.has(item.key)}/><span className="related-thumb-label">{item.label}</span>{item.score&&<><span className="small muted related-score" data-testid="relationship-score" title={item.score.kind==='distance'?'Raw: '+item.score.distance+(item.score.maxDistance===null?'':' · 顯示門檻 '+item.score.maxDistance):relationshipScoreText(item.score)}>{relationshipScoreText(item.score)}</span>{item.score.kind==='distance'&&<span className="small muted related-score-space" title={item.score.space}>{item.score.space}{item.score.metric?' · '+item.score.metric:''}</span>}</>}{image&&<span className="small muted">{image.title.startsWith('#')?image.title:'Revision '+item.revision}</span>}</>;
-    return blocked?<div key={item.key} className="related-thumb-card">{content}</div>:<Link key={item.key} className="related-thumb-card" href={href(item)} onClick={e=>{if(canOpen)viewer.open(e,collection,item.key);}}>{content}</Link>;
+    return blocked?<div key={item.key} className="related-thumb-card">{content}</div>:<Link key={item.key} className="related-thumb-card" data-thumbnail-target="" href={href(item)} onClick={e=>{if(canOpen)viewer.open(e,collection,item.key);}}>{content}</Link>;
   })}</div>{viewer.session&&<FloatingImageViewer session={viewer.session} ratingDisplay={ratingDisplay} onClose={viewer.close} onDetail={viewer.openDetail} visibility={entry=>deletionVisibility(records,entry.post,entry.assetId)}/>}</>;
 }
 export function RelatedImageGallery({assetId,revision,...options}:RelatedMediaOptions&{assetId:string;revision:number}){

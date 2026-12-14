@@ -94,11 +94,11 @@ export function SearchResults({ result, busy, assetViewer = null, ratingDisplay 
         </CollapsibleSection>)}
       </TechnicalDetails>
     </div>
-    {visibleItems.length === 0 ? <EmptyState title="沒有符合的可見結果" description="可調整搜尋條件，或擴大候選範圍；未提供的證據不代表不符合。" /> : <div className="post-results grid search-result-grid">
+    {visibleItems.length === 0 ? <EmptyState title="沒有符合的可見結果" description="可調整搜尋條件，或擴大候選範圍；未提供的證據不代表不符合。" /> : <div className="post-results grid search-result-grid" data-thumbnail-navigation="primary">
       {visibleItems.map((item, i) => {
         const score = presentResult(result, item);
         return <article className="post-card search-result-card" key={item.candidateId}>
-          <Link href={`/asset/${item.assetId}?revision=${item.revision}`} aria-label={`開啟搜尋結果 ${i + 1} 的圖片`} data-viewer-key={item.candidateId} onClick={e=>{if(source)viewer.open(e,source,item.candidateId);}}>
+          <Link data-thumbnail-target="" href={`/asset/${item.assetId}?revision=${item.revision}`} aria-label={`開啟搜尋結果 ${i + 1} 的圖片`} data-viewer-key={item.candidateId} onClick={e=>{if(source)viewer.open(e,source,item.candidateId);}}>
             <ResultPreview key={`${item.assetId}:${item.revision}`} item={item} concealed={ratingDisplay!=='show'||deletionVisibility(deleted,null,item.assetId)==='blocked'} />
           </Link>
           <div className="search-card-summary"><strong className="search-rank">#{i + 1}</strong>{score.index !== null && <span className="search-index" aria-label={`排序指數 ${score.index}，滿分 100，非機率`}><strong>{score.index}</strong><span>/100</span></span>}</div>

@@ -10,6 +10,7 @@ import { ErrorBoundary } from './shared/ui/ErrorBoundary.tsx';
 import { Loading } from './shared/ui/common.tsx';
 import { t } from './shared/text.ts';
 import { installMotionTokens } from './shared/ui/motion.ts';
+import { bindThumbnailKeyboard } from './shared/ui/thumbnail-navigation.ts';
 import './styles.css';
 import './stabilization.css';
 import './information.css';
@@ -20,6 +21,7 @@ import './scrollbar.css';
 import './workspace.css';
 import './reveal.css';
 installMotionTokens(document.documentElement);
+const unbindThumbnailKeyboard = bindThumbnailKeyboard(document);
 const element = document.getElementById('root');
 if (!element) throw new Error('Missing root element.');
 const root = createRoot(element);
@@ -34,4 +36,4 @@ void loadRuntimeConfig(parseConfig).then((config) => {
 }, () => {
   if (active) root.render(<section className="fatal" role="alert"><p className="eyebrow">CONFIGURATION ERROR</p><h1>{t.startupError}</h1><p>{t.startupHelp}</p><button className="button" onClick={() => window.location.reload()}>{t.reload}</button></section>);
 });
-if (import.meta.hot) import.meta.hot.dispose(() => { active = false; scope?.dispose(); root.unmount(); });
+if (import.meta.hot) import.meta.hot.dispose(() => { active = false; unbindThumbnailKeyboard(); scope?.dispose(); root.unmount(); });
