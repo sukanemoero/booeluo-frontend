@@ -1,10 +1,8 @@
 import { useLayoutEffect, useRef } from 'react';
-import { motionEasing, motionTiming } from '../../core/motion.ts';
+import { motionEasing, motionLimits, motionTiming } from '../../core/motion.ts';
 import { useMotionAllowed } from '../../shared/ui/motion.ts';
 
 type Position = { node: HTMLLIElement; top: number };
-const MAX_ROWS=48;
-const MAX_DISTANCE=320;
 
 /** FLIP only surviving queue rows on structural changes. Live progress and
  * row disclosure height updates are not list changes. Removed rows disappear
@@ -26,11 +24,11 @@ export function useQueueListMotion(present:boolean) {
     function update(){
       if(!list)return;
       const rows=Array.from(list.querySelectorAll<HTMLLIElement>(':scope > li[data-motion-row]'));
-      if(rows.length>MAX_ROWS||rows.some(row=>row.classList.contains('is-transitioning'))){
+      if(rows.length>motionLimits.listRows||rows.some(row=>row.classList.contains('is-transitioning'))){
         cancelAll();previous.clear();order=[];initialized=false;return;
       }
       const nextOrder=rows.map(row=>row.dataset.motionRow!);
-      const next=new Map(nextOrder.map((key,i)=>[key,{node:rows[i]!,top:rows[i]!.offsetTop}]));
+      const next=new Map<string,Position>(nextOrder.map((key,i)=>[key,{node:rows[i]!,top:rows[i]!.offsetTop}]));
       const changed=initialized&&(nextOrder.length!==order.length||nextOrder.some((key,i)=>key!==order[i]));
       if(changed){
         const starts=new Map<HTMLLIElement,number>();
@@ -45,7 +43,7 @@ export function useQueueListMotion(present:boolean) {
             }catch{/* use previous layout position */}
           }
           const delta=old.top+translation-position.top;
-          if(Math.abs(delta)>=1&&Math.abs(delta)<=MAX_DISTANCE)starts.set(position.node,delta);
+          if(Math.abs(delta)>=1&&Math.abs(delta)<=motionLimits.listDistance)starts.set(position.node,delta);
         }
         cancelAll();
         for(const [node,delta] of starts){

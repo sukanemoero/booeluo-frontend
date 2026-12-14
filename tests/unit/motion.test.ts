@@ -1,0 +1,65 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { disclosureGuardMs, motionCssTokens, motionEnabled, motionFlags, motionPolicy, motionTiming, uploadRowGuardMs, type MotionEffect } from '../../src/core/motion.ts';
+
+const effects=Object.keys(motionFlags.effects) as MotionEffect[];
+
+test('every motion effect has a policy and timing; defaults are enabled',()=>{
+  assert.equal(motionFlags.enabled,true);
+  for(const effect of effects){
+    assert.equal(motionEnabled(effect),true,effect);
+    assert.ok(effect in motionTiming,effect);
+    assert.ok(effect in motionPolicy,effect);
+  }
+  assert.equal(motionPolicy.disclosure,'guarded');
+  assert.equal(motionPolicy.uploadRow,'guarded');
+  for(const effect of ['tabs','page','list','viewer','inspectorTab','annotation'] as const)assert.equal(motionPolicy[effect],'visual');
+});
+
+test('global off resolves every CSS time to zero and stops looping effects',()=>{
+  const flags={...motionFlags,enabled:false};
+  for(const effect of effects)assert.equal(motionEnabled(effect,flags),false);
+  const css=motionCssTokens(flags);
+  for(const [key,value] of Object.entries(css)){
+    if(value.endsWith('ms'))assert.equal(value,'0ms',key);
+  }
+  assert.equal(css['--motion-loading-name'],'none');
+  assert.equal(css['--motion-upload-progress-name'],'none');
+});
+
+test('one effect can be turned off independently',()=>{
+  const flags={...motionFlags,effects:{...motionFlags.effects,disclosure:false}};
+  const css=motionCssTokens(flags);
+  assert.equal(motionEnabled('disclosure',flags),false);
+  assert.equal(css['--motion-disclosure-open'],'0ms');
+  assert.equal(css['--motion-disclosure-reveal-delay'],'0ms');
+  assert.equal(motionEnabled('tabs',flags),true);
+  assert.equal(css['--motion-tabs-duration'],motionTiming.tabs.duration+'ms');
+});
+
+test('visual input guards outlast all their related animations',()=>{
+  const d=motionTiming.disclosure,r=motionTiming.uploadRow;
+  assert.ok(disclosureGuardMs()>=Math.max(d.open+d.delay,d.close+d.delay,d.reveal+d.revealDelay,d.cooldown));
+  assert.ok(uploadRowGuardMs()>=Math.max(r.open+r.delay,r.close+r.delay,r.reveal+r.revealDelay,r.cooldown));
+});
+
+test('CSS motion token references resolve from the single source',()=>{
+  const css=motionCssTokens();
+  const root=fileURLToPath(new URL('../../src/',import.meta.url));
+  function walk(directory:string){
+    for(const entry of readdirSync(directory,{withFileTypes:true})){
+      const path=join(directory,entry.name);
+      if(entry.isDirectory())walk(path);
+      else if(entry.name.endsWith('.css')){
+        const source=readFileSync(path,'utf8');
+        for(const match of source.matchAll(/var\((--motion-[\w-]+)/g)){
+          assert.ok(Object.hasOwn(css,match[1]!),path+': '+match[1]);
+        }
+      }
+    }
+  }
+  walk(root);
+});

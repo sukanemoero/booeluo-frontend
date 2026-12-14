@@ -158,3 +158,30 @@ configuration or persisted state. Upload batches and search/job provenance
 remain with their existing features; publication does not rewrite their state.
 
 The app-scoped CapabilityCatalog registers the management workspace and the write capability. The latter uses actual local gateway diagnostics as evidence; each resource/control additionally requires its own successful backend read, exact revision and confirmation. Worker health alone never grants admin mutation availability.
+
+
+## Shared frontend motion
+
+`src/core/motion.ts` is the code-level source for global and per-effect
+switches, semantic delays, durations, easing, bounded-list limits and policy.
+All switches default to true. `src/shared/ui/motion.ts` installs CSS custom
+properties on the document before the application mounts. Change the flags
+and timing in code and rebuild; no new preference persistence or Settings
+controls are introduced. OS reduced motion takes precedence, including for
+in-flight visual guards and WAAPI work.
+
+Guarded motion is local to a disclosure or upload row. The first action
+commits immediately; duplicate local gestures are ignored until the bounded
+motion window ends. Disabling the effect releases its visual guard. Visual-only
+motion (tabs, routes, native modal entry, authorized preview reveal, list reflow,
+inspector, progress and controls) never queues or delays a selection or write.
+Only current mounted content is animated; list removal, permission loss,
+concealment, destructive confirmation dismissal and ordinary modal close may
+snap immediately rather than retaining stale content or a top-layer input
+lock. Queue reflow uses surviving rows only and skips moving disclosures, long
+jumps and large lists. Direct manipulation and keyboard focus stay immediate.
+
+Viewer read coalescing and region-crop decode dwell are independent of visual
+configuration, as are the capability catalog, API request scheduling, receipt
+reconciliation, write locks, retries, and server-side safety rules. No additional
+animation dependency is introduced.

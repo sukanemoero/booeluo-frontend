@@ -9,6 +9,7 @@ import { contentRatingLabel } from '../../core/content-rating.ts';
 import { adjacentViewerEntry, extendViewerPage, viewerConcealed } from './index.ts';
 import type { ViewerCollection, ViewerEntry, ViewerImage, ViewerPage, ViewerRatingMode } from './index.ts';
 import { bindViewerKeyboard, reducedViewerMotion, scheduleViewerSelection, viewerMotion } from './interaction.ts';
+import { useMotionAllowed } from '../../shared/ui/motion.ts';
 import './viewer.css';
 
 export type ViewerSession = Readonly<{ source: ViewerCollection; key: string; origin: HTMLElement; panel?: boolean; loadedPages?: number }>;
@@ -90,6 +91,8 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
   const [closing,setClosing]=useState(false);
   const closingRef=useRef(false);
   const closeTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
+  const closeFinish=useRef<(()=>void)|null>(null);
+  const animateViewer=useMotionAllowed('viewer');
   const [loaded,setLoaded]=useState<{key:string;attempt:number;image:ViewerImage|null;error:string|null}|null>(null);
   const [pageError,setPageError]=useState('');
   const [paging,setPaging]=useState(false);
@@ -118,11 +121,16 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
     closingRef.current=true;setClosing(true);setVisible(false);
     request.current?.abort();request.current=null;
     const finish=()=>{
+      if(closeFinish.current!==finish)return;
+      closeFinish.current=null;
+      if(closeTimer.current!==null)clearTimeout(closeTimer.current);
+      closeTimer.current=null;
       // Release the native modal's top-layer input lock before changing route.
       const modal=dialog.current;
       if(modal?.open)modal.close();
       after();
     };
+    closeFinish.current=finish;
     if(reducedViewerMotion()){finish();return;}
     closeTimer.current=setTimeout(finish,viewerMotion.close + viewerMotion.delay);
   }
@@ -144,6 +152,7 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
     return ()=>{
       if(frame!==null)cancelAnimationFrame(frame);
       if(closeTimer.current!==null)clearTimeout(closeTimer.current);
+      closeTimer.current=null;closeFinish.current=null;
       if(modal.open)modal.close();
       document.body.style.overflow=overflow;
       if(session.origin.isConnected&&!session.origin.closest('[hidden],[inert]'))session.origin.focus({preventScroll:true});
@@ -156,11 +165,17 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
     return scheduleViewerSelection(selection,setSettled);
   },[selection,closing]);
   useEffect(()=>{
+    if(!animateViewer){
+      if(closingRef.current)closeFinish.current?.();
+      else setVisible(true);
+    }
+  },[animateViewer]);
+  useEffect(()=>{
     if(panel){setPanelMounted(true);return;}
-    if(reducedViewerMotion()){setPanelMounted(false);return;}
+    if(!animateViewer){setPanelMounted(false);return;}
     const timer=setTimeout(()=>setPanelMounted(false),viewerMotion.fadeOut + viewerMotion.delay);
     return()=>clearTimeout(timer);
-  },[panel]);
+  },[panel,animateViewer]);
   useEffect(()=>()=>{request.current?.abort();request.current=null;},[]);
   useEffect(()=>{
     if(closing||settled!==selection||!entry)return;

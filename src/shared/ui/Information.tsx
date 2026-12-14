@@ -30,7 +30,7 @@ function Disclosure({ title, summary, children, open, onOpen, animated = true, d
   const bodyRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const animate = animated && motionEnabled('disclosure');
-  const { moving, run } = useDisclosureMotion(animate);
+  const { moving, run } = useDisclosureMotion(animate,open);
   const body = <div ref={bodyRef} className="information-disclosure-body" id={id} hidden={!open && !moving} inert={!open} aria-hidden={!open || undefined}>{!deferContent||open||moving?children:null}</div>;
   return <div className={'information-disclosure' + (animate ? ' is-animated' : '')}>
     <button ref={buttonRef} type="button" className="information-disclosure-button" aria-expanded={open} aria-controls={id} aria-disabled={moving || undefined} onClick={() => run(() => {

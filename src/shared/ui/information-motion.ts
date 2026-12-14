@@ -3,7 +3,8 @@ import { motionAllowed } from './motion.ts';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 /** A lock for disclosure gestures only. Tabs must never use this lock. */
-export function useDisclosureMotion(enabled: boolean) {
+export function useDisclosureMotion(enabled: boolean, open: boolean) {
+  const previousOpen=useRef(open);
   const locked = useRef(false);
   const timer = useRef<number | null>(null);
   const [moving, setMoving] = useState(false);
@@ -27,16 +28,27 @@ export function useDisclosureMotion(enabled: boolean) {
     return () => media.removeEventListener('change', changed);
   }, [enabled, moving, finish]);
 
+  const start=useCallback(()=>{
+    if(timer.current!==null)window.clearTimeout(timer.current);
+    locked.current=true;
+    setMoving(true);
+    timer.current=window.setTimeout(finish,disclosureGuardMs());
+  },[finish]);
+  // Group controls and a live density default can also change open. Keep the
+  // current DOM present for its close effect, but never defer the new state.
+  const changed=previousOpen.current!==open;
+  useLayoutEffect(()=>{
+    if(previousOpen.current===open)return;
+    previousOpen.current=open;
+    if(enabled&&motionAllowed('disclosure'))start();else finish();
+  },[open,enabled,start,finish]);
   const run = (action: () => void) => {
-    if (locked.current) return;
-    if (enabled && motionAllowed('disclosure')) {
-      locked.current = true;
-      setMoving(true);
-      timer.current = window.setTimeout(finish, disclosureGuardMs());
-    }
+    const allowed=enabled&&motionAllowed('disclosure');
+    if(locked.current&&allowed)return;
+    if(allowed)start();else if(locked.current)finish();
     action();
   };
-  return { moving: enabled && moving, run };
+  return { moving: enabled && (moving || changed && motionAllowed('disclosure')), run };
 }
 
 /** One decorative indicator, following the controlled selection. CSS retargets

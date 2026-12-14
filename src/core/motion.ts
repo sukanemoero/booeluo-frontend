@@ -25,7 +25,7 @@ export const motionPolicy = {
 } as const satisfies Record<MotionEffect, 'guarded' | 'visual'>;
 export const motionTiming = {
   controls: { delay: 40, duration: 120, press: 80 },
-  page: { delay: 40, duration: 180, exit: 120 },
+  page: { delay: 40, duration: 180 },
   drawer: { delay: 20, duration: 200 },
   gallery: { delay: 30, duration: 180 },
   list: { delay: 40, duration: 180, reflow: 200 },
@@ -34,14 +34,16 @@ export const motionTiming = {
   disclosure: { delay: 20, open: 280, close: 240, icon: 160, fade: 160, reveal: 180, revealDelay: 60, cooldown: 320 },
   tabs: { delay: 40, duration: 200 },
   uploadRow: { delay: 20, open: 280, close: 240, previewOpen: 260, previewClose: 240, pipeline: 220, reveal: 180, revealDelay: 60, exit: 160, icon: 160, cooldown: 320 },
-  uploadProgress: { delay: 40, width: 120, fill: 180, indeterminate: 1150, pipeline: 1050 },
+  uploadProgress: { delay: 40, fill: 180, indeterminate: 1150, pipeline: 1050 },
   viewer: { delay: 20, fadeOut: 120, fadeIn: 180, close: 150 },
   inspectorTab: { delay: 150, duration: 180, distance: 8 },
   inspectorCrop: { delay: 20, duration: 200 },
-  annotation: { settle: 150, shade: 120, enter: 100, stagger: 60, maxStagger: 240, exit: 120, restore: 180, dim: 90 },
+  annotation: { settle: 150, shade: 120, enter: 100, stagger: 60, maxStagger: 240, exit: 120, restore: 180, dim: 90, dimDelay: 40 },
   mediaViewport: { delay: 20, transform: 220, reveal: 160 },
   loading: { delay: 120, duration: 1000 },
 } as const satisfies Record<MotionEffect, Readonly<Record<string, number>>>;
+/** Avoid layout animation of long/offscreen jumps or unbounded lists. */
+export const motionLimits = { listRows: 48, listDistance: 320 } as const;
 export const motionEasing = {
   standard: 'cubic-bezier(.2,.65,.35,1)',
   inspector: 'cubic-bezier(.2,.75,.25,1)',

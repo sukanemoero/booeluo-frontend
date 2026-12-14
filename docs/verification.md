@@ -261,8 +261,8 @@ environment; visual acceptance remains pending.
 The upload detail and plan disclosure sections opt into the shared intrinsic
 height animation: 280ms open, 240ms close, 160ms chevron rotation, delayed
 detail reveal and a 320ms per-disclosure input guard. Closing content is inert;
-the reduced-motion path remains immediate. Other uses of the shared component
-remain unchanged unless they explicitly opt in.
+the reduced-motion path remains immediate. The later shared-motion migration makes the shared components animated by default,
+while preserving their explicit opt-out and reduced-motion paths.
 
 Upload filter tabs opt into a single noninteractive sliding selection frame
 (200ms transition with 40ms visual-only delay). Selection and enabled tab
@@ -277,3 +277,30 @@ Extended the intercepted browser fixture for rapid tab changes, frame
 alignment, inner disclosure interpolation and lock/inert behavior. Full
 repository build and browser execution remain pending because github.com
 cannot be resolved for a local checkout in the authoring environment.
+
+
+### Global motion migration (implementation, execution pending)
+
+The shared motion flags and timings in `src/core/motion.ts` now apply to
+existing CSS transitions, inspector, annotations, viewer, queue row FLIP and
+disclosure guards. Shared tab indicators, route entry, dialog/drawer entry,
+authorized image reveal, bounded queue reflow, controls, tooltips and progress
+use the same configuration. All effect flags default to true; no Settings UI
+or dependency was added. The global false switch and individual false switches
+remove visual waits/locks but preserve nonvisual request coalescing and
+mutation protection. Reduced motion is an overriding system preference.
+
+The unit fixture `tests/unit/motion.test.ts` covers default flags/policies,
+global off, independent off, guard bounds and CSS token references. The
+existing browser fixtures continue to exercise rapid input, disclosure,
+viewer, inspector and upload workflows. This migration has not been built,
+typechecked or browser-tested by the author; the owner will perform acceptance.
+
+Acceptance: run `yarn check` and `yarn test:e2e` in a checkout with dependencies
+and the normal intercepted backend setup. Manually check all-on, global-off
+(after rebuilding), each individual effect off, and OS reduced-motion changes
+during a transition. Check keyboard focus and rapid input, queue item
+add/removal/reordering, no stale/unauthorized media, no double mutation,
+no stuck visual guard and no replay of obsolete animation events. Restore all
+flags to true after the off-switch checks. Confirm normal direct drag/zoom and
+loading/failed/disabled states remain meaningful with motion off.

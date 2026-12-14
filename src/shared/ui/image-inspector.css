@@ -94,7 +94,7 @@
 .annotation-layer{position:absolute;inset:0;pointer-events:none}
 .annotation-shade{position:absolute;inset:0;pointer-events:none;background:#000;opacity:0;transition:opacity var(--motion-annotation-restore) var(--motion-easing-ease-out)}
 .annotation-shade[data-dark=true]{opacity:.4;transition-duration:var(--motion-annotation-shade)}
-.annotation-box{position:absolute;box-sizing:border-box;padding:0;min-width:0;min-height:0;border:0;border-radius:0;background:transparent;pointer-events:auto;overflow:visible;cursor:pointer;opacity:1;transition:opacity var(--motion-annotation-dim) var(--motion-easing-ease-out)}
+.annotation-box{position:absolute;box-sizing:border-box;padding:0;min-width:0;min-height:0;border:0;border-radius:0;background:transparent;pointer-events:auto;overflow:visible;cursor:pointer;opacity:1;transition:opacity var(--motion-annotation-dim) var(--motion-easing-ease-out) var(--motion-annotation-dim-delay)}
 .annotation-layer[data-revealed=false] .annotation-box{pointer-events:none}
 .annotation-box[data-dimmed=true]{opacity:.22}
 .annotation-box[data-active=true]{z-index:2}
