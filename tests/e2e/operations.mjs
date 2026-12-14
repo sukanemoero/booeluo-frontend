@@ -16,7 +16,8 @@ try{
   const job={id,asset:{id:asset,revision:1},plan_version:'fixture-plan',state:'failed',outcome:'failed',last_event_seq:8,storage:{state:'stored',booru_instance:'demo',post_id:1},dimensions:{security:{state:'passed'},ai:'failed'},steps:[{id:parent,name:'fixture-parent',state:'succeeded',attempt:1},{id:child,name:'fixture-child',state:'failed',attempt:1,parent_step_id:parent,error:{code:'fixture_failure',class:'permanent'}},{id:finished,name:'fixture-complete',state:'succeeded',attempt:1}],progress:{completed:3,known:3,expansion_final:true,state_counts:{succeeded:2,failed:1},active_step_ids:[]},failures:{}};
   const now='2026-12-08T01:00:00Z';
   const messaging={generated_at:now,backends:[{name:'fixture-broker',outbox:{pending:3,claimed:0,dead:2,published_last_hour:8},routes:[],broker:{status:'ok',truncated:true,streams:[{name:'fixture-stream',messages:3,bytes:100,consumers:[{name:'fixture-consumer',num_pending:3,num_ack_pending:0,num_redelivered:1}]}]}}]};
-  await page.route('**/*',route=>{
+  let holdProcessing=null,holdJobs=null;
+  await page.route('**/*',async route=>{
     const req=route.request(),url=new URL(req.url()),p=url.pathname;
     if(url.origin!==origin.origin){external.push(url.origin);return route.abort();}
     const json=(body,status=200)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(body)});
@@ -26,10 +27,10 @@ try{
     if(p===`/v1/jobs/${id}`)return json(job);
     if(p===`/v1/jobs/${id}/failures`)return json({items:[{id:1,step_id:child,code:'fixture_failure',class:'permanent',category:'provider',source:'worker',retryable:false,attempt:1,occurred_at:now,next_action:'manual_review'}],next_after:null});
     if(p==='/v1/jobs'&&url.searchParams.has('asset_id'))return json({items:[job],next_cursor:null});
-    if(p===`/v1/assets/${asset}/processing`)return json({asset_id:asset,asset_revision:1,generation:1,storage_state:'stored',busy:false,blocked_reason:null,stages:[{capability:'vision',latest_execution:{job_id:id,step_id:child,state:'failed',job_state:'failed',attempt:1,max_attempts:3,updated_at:now},result_state:'missing',retry:{supported:true,allowed:true,affected_steps:['vision']},reprocess:{supported:true,allowed:true}}]});
-    if(p==='/v1/jobs')return json(url.searchParams.has('cursor')
+    if(p===`/v1/assets/${asset}/processing`){if(holdProcessing)await holdProcessing;return json({asset_id:asset,asset_revision:1,generation:1,storage_state:'stored',busy:false,blocked_reason:null,stages:[{capability:'vision',latest_execution:{job_id:id,step_id:child,state:'failed',job_state:'failed',attempt:1,max_attempts:3,updated_at:now},result_state:'missing',retry:{supported:true,allowed:true,affected_steps:['vision']},reprocess:{supported:true,allowed:true}}]});}
+    if(p==='/v1/jobs'){if(holdJobs)await holdJobs;return json(url.searchParams.has('cursor')
       ? { items: [], next_cursor: null }
-      : { items: [job, { ...job, id: uuid(7) }, { ...job, id: uuid(8), asset: { id: asset, revision: 2 } }], next_cursor: 'fixture-next' });
+      : { items: [job, { ...job, id: uuid(7) }, { ...job, id: uuid(8), asset: { id: asset, revision: 2 } }], next_cursor: 'fixture-next' });}
     if(p==='/health/live')return json({status:'ok'});
     if(p==='/health/ready')return json({status:'ready'});
     if(p==='/v1/booru/posts')return json({instance_id:'demo',page:1,has_more:false,posts:[]});
@@ -66,6 +67,18 @@ try{
   await page.locator('.job-image-group').filter({ hasText: 'Revision 1 · 2 個本頁任務' }).waitFor();
   await page.locator('.job-image-group').filter({ hasText: 'Revision 2 · 1 個本頁任務' }).waitFor();
   assert.equal(await page.locator('.job-image-group img').count(), 0);
+  const groupFrame=await page.locator('.job-image-group .job-image-preview').first().elementHandle();
+  const listBox=await groupFrame.boundingBox();
+  let resumeJobs;
+  holdJobs=new Promise(resolve=>{resumeJobs=resolve;});
+  await page.locator('.jobs-workspace .information-toolbar').first().getByRole('button',{name:'重新讀取',exact:true}).click();
+  await page.getByText('正在更新工作列表；以下為最近取得的資料。',{exact:true}).waitFor();
+  assert.equal(await page.locator('.job-image-group').count(),2);
+  assert.ok(await groupFrame.evaluate(el=>el.isConnected));
+  const duringBox=await groupFrame.boundingBox();
+  assert.equal(duringBox.width,listBox.width);assert.equal(duringBox.height,listBox.height);
+  resumeJobs();holdJobs=null;
+  await page.getByText('最近取得的工作列表。',{exact:true}).waitFor();
   await page.screenshot({ path: output + '/jobs.png', fullPage: true });
   await page.locator('.jobs-group-rows').first().getByRole('link',{name:'處理異常',exact:true}).first().click();
   const drawer=page.getByRole('dialog',{name:'工作詳情'});await drawer.waitFor();await drawer.getByRole('heading',{name:'處理步驟',exact:true}).waitFor();
@@ -79,6 +92,22 @@ try{
   const processingTabs=page.getByRole('navigation',{name:'Processing 分頁'});await processingTabs.waitFor();
   assert.equal(await processingTabs.getByRole('button').count(),2);
   await page.getByTestId('job-progress').getByText(/成功 2 · 失敗 1/).waitFor();
+  const thumb=page.getByTestId('processing-thumbnail');
+  const thumbNode=await thumb.elementHandle(),thumbBox=await thumb.boundingBox();
+  const stage=page.locator('.processing-stage-row[data-state="failed"]').first();
+  await stage.waitFor();
+  const stageNode=await stage.elementHandle();
+  let resumeProcessing;
+  holdProcessing=new Promise(resolve=>{resumeProcessing=resolve;});
+  await page.getByRole('button',{name:'重新讀取',exact:true}).first().click();
+  await page.getByText('重新確認中；以下為最近取得的狀態，暫停提交。',{exact:true}).waitFor();
+  assert.ok(await stageNode.evaluate(el=>el.isConnected));
+  assert.ok(await thumbNode.evaluate(el=>el.isConnected));
+  const duringThumb=await thumb.boundingBox();
+  assert.equal(duringThumb.width,thumbBox.width);assert.equal(duringThumb.height,thumbBox.height);
+  assert.equal(await page.getByRole('button',{name:/批次重試/}).isDisabled(),true);
+  resumeProcessing();holdProcessing=null;
+  await page.getByText('已取得目前處理狀態。',{exact:true}).waitFor();
   await page.getByRole('button',{name:'工作紀錄',exact:true}).click();
   await page.getByRole('link',{name:'查看工作',exact:true}).first().click();
   await drawer.waitFor();await drawer.getByRole('heading',{name:'處理步驟',exact:true}).waitFor();

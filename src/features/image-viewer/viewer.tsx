@@ -30,7 +30,7 @@ export function useImageViewer() {
   return {session:route.active?session:null,open,close:()=>setSession(null),openDetail};
 }
 
-function ImageStage({image,concealed,move}: {image:ViewerImage;concealed:boolean;move:(direction:-1|1)=>void}) {
+function ImageStage({image,concealed,move,onSettled}: {image:ViewerImage;concealed:boolean;move:(direction:-1|1)=>void;onSettled:()=>void}) {
   const [zoom,setZoom] = useState(1);
   const [pan,setPan] = useState({x:0,y:0});
   const [failed,setFailed] = useState(false);
@@ -62,7 +62,15 @@ function ImageStage({image,concealed,move}: {image:ViewerImage;concealed:boolean
   return <div className="floating-image-stage">
     <div className={'floating-image-viewport'+(zoom>1?' is-zoomed':'')} ref={stage} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerEnd} onPointerCancel={e=>pointerEnd(e,true)} onLostPointerCapture={()=>{drag.current=null;}}>
       {concealed?<p role="status" data-testid="viewer-concealed">已依分級偏好或目前圖片狀態遮蔽。</p>:!path||failed?<p role="status">目前無可讀取的授權圖片。</p>:
-        <img src={path} alt={image.title} draggable={false} decoding="async" data-ready={ready} onError={()=>setFailed(true)} style={{transform:'translate('+pan.x+'px,'+pan.y+'px) scale('+zoom+')'}} onLoad={()=>setReady(true)}/>}
+        <img src={path} alt={image.title} draggable={false} decoding="async" data-ready={ready} onError={()=>{setFailed(true);onSettled();}} style={{transform:'translate('+pan.x+'px,'+pan.y+'px) scale('+zoom+')'}} onLoad={event=>{
+          const node=event.currentTarget;
+          const finish=()=>{
+            if(!node.isConnected)return;
+            if(!node.naturalWidth||!node.naturalHeight)setFailed(true);else setReady(true);
+            onSettled();
+          };
+          if(typeof node.decode==='function')void node.decode().then(finish,finish);else finish();
+        }}/>}
     </div>
     <div className="button-row floating-image-zoom" aria-label="圖片縮放">
       <button type="button" className="button small-button" disabled={concealed||!path||failed||zoom===1} onClick={()=>changeZoom(zoom-.5)}>縮小</button>
@@ -73,6 +81,7 @@ function ImageStage({image,concealed,move}: {image:ViewerImage;concealed:boolean
   </div>;
 }
 
+type ViewerReadState={key:string;attempt:number;image:ViewerImage|null;error:string|null};
 export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, actions, visibility}: {
   session:ViewerSession; ratingDisplay:ViewerRatingMode; onClose:()=>void; onDetail:(href:string,restore:ViewerSession)=>void;
   actions?:(image:ViewerImage, remove:(predicate:(entry:ViewerEntry)=>boolean)=>void)=>ReactNode;
@@ -93,19 +102,41 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
   const closeTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
   const closeFinish=useRef<(()=>void)|null>(null);
   const animateViewer=useMotionAllowed('viewer');
-  const [loaded,setLoaded]=useState<{key:string;attempt:number;image:ViewerImage|null;error:string|null}|null>(null);
+  const [loaded,setLoaded]=useState<ViewerReadState|null>(null);
+  const [candidate,setCandidate]=useState<ViewerReadState|null>(null);
   const [pageError,setPageError]=useState('');
   const [paging,setPaging]=useState(false);
   const request=useRef<AbortController|null>(null);
   const loadedPages=useRef(session.loadedPages??0);
   const entry=page.items.find(i=>i.key===current);
   const index=page.items.findIndex(i=>i.key===current);
-  const displayedEntry=page.items.find(i=>i.key===settled?.key);
-  const readState=loaded&&settled&&loaded.key===settled.key&&loaded.attempt===settled.attempt?loaded:null;
+  // Keep the last still-authorized display while the newest selection is
+  // read and decoded. A pending selection is not a displayed image or an
+  // operation target. A blocked/deleted/concealed source is removed at once.
+  const displayedEntry=page.items.find(i=>i.key===loaded?.key);
+  const readState=loaded;
   const image=readState?.image??null;
-  const changing=settled!==selection;
-  const concealed=!!image&&(viewerConcealed(image,ratingDisplay)||!displayedEntry||visibility?.(displayedEntry)==='blocked'||visibility?.(displayedEntry)==='deleted');
-  const showProcessing=!!image&&!changing&&!closing&&!!displayedEntry&&visibility?.(displayedEntry)!=='blocked'&&visibility?.(displayedEntry)!=='deleted';
+  const changing=!loaded||loaded.key!==current||loaded.attempt!==attempt;
+  const isConcealed=(value:ViewerImage,item:ViewerEntry|undefined)=>viewerConcealed(value,ratingDisplay)||value.status==='deleted'||!item||visibility?.(item)==='blocked'||visibility?.(item)==='deleted';
+  const concealed=!!image&&isConcealed(image,displayedEntry);
+  const pendingCandidate=candidate&&candidate.key===current&&candidate.attempt===attempt?candidate:null;
+  const candidateConcealed=!!pendingCandidate?.image&&isConcealed(pendingCandidate.image,entry);
+  const candidateHasMedia=!!pendingCandidate?.image&&!candidateConcealed&&!!(pendingCandidate.image.sample??pendingCandidate.image.preview);
+  function finishCandidate(value:ViewerReadState){
+    if(closingRef.current||requested.current.key!==value.key||requested.current.attempt!==value.attempt)return;
+    setLoaded(value);
+    setCandidate(old=>old===value?null:old);
+  }
+  useLayoutEffect(()=>{
+    if(pendingCandidate&&!candidateHasMedia)finishCandidate(pendingCandidate);
+  },[pendingCandidate,candidateHasMedia]);
+  useEffect(()=>{
+    if(!pendingCandidate||!candidateHasMedia)return;
+    // Network/decoder timeout, not an animation delay.
+    const timer=setTimeout(()=>finishCandidate({...pendingCandidate,image:null,error:'圖片載入逾時，請重新讀取。'}),15000);
+    return ()=>clearTimeout(timer);
+  },[pendingCandidate,candidateHasMedia]);
+  const showProcessing=!!image&&!concealed&&!changing&&!closing&&!!displayedEntry;
   const processing=useProcessingSummary(image?.asset?.assetId??null,image?.asset?Number(image.asset.contentRevision):null,showProcessing);
   function openProcessing(href:string){
     if(!showProcessing||closingRef.current)return;
@@ -114,7 +145,7 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
   }
   function select(key:string) {
     const next={key,attempt:requested.current.attempt+1};
-    requested.current=next;setSelection(next);
+    requested.current=next;setCandidate(null);setSelection(next);
   }
   function close(after=onClose) {
     if(closingRef.current)return;
@@ -182,8 +213,8 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
     const ctrl=new AbortController();
     let active=true;
     void entry.read(ctrl.signal).then(value=>{
-      if(active&&!ctrl.signal.aborted&&requested.current===selection&&!closingRef.current)setLoaded({key:entry.key,attempt,image:value.key===entry.key?value:null,error:value.key===entry.key?null:'圖片識別已變更。'});
-    },error=>{if(active&&!ctrl.signal.aborted&&requested.current===selection&&!closingRef.current)setLoaded({key:entry.key,attempt,image:null,error:safeError(error).message});});
+      if(active&&!ctrl.signal.aborted&&requested.current===selection&&!closingRef.current)setCandidate({key:entry.key,attempt,image:value.key===entry.key?value:null,error:value.key===entry.key?null:'圖片識別已變更。'});
+    },error=>{if(active&&!ctrl.signal.aborted&&requested.current===selection&&!closingRef.current)setCandidate({key:entry.key,attempt,image:null,error:safeError(error).message});});
     return ()=>{active=false;ctrl.abort();};
   },[entry,attempt,selection,settled,closing]);
   // At most two adjacent authorized previews. Re-read authorization and
@@ -235,11 +266,14 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
     if(closing||!dialog.current||!toolbar.current)return;
     return bindViewerKeyboard(dialog.current,toolbar.current,direction=>void move(direction));
   });
+  const stages:{state:ViewerReadState;image:ViewerImage;pending:boolean;concealed:boolean}[]=[];
+  if(readState&&image)stages.push({state:readState,image,pending:false,concealed});
+  if(pendingCandidate?.image&&candidateHasMedia&&pendingCandidate.attempt!==readState?.attempt)stages.push({state:pendingCandidate,image:pendingCandidate.image,pending:true,concealed:false});
   return <dialog ref={dialog} className="floating-image-viewer" data-visible={visible} data-closing={closing} aria-label="圖片瀏覽器" onCancel={e=>{if(e.target!==e.currentTarget)return;e.preventDefault();close();}}>
     <header ref={toolbar} tabIndex={-1} className="floating-image-toolbar" inert={closing}>
       <div className="viewer-navigation">
         <button type="button" className="button viewer-nav-button" aria-label="上一張" disabled={paging||!canMove(-1)} onClick={()=>void move(-1)}><Icon name="chevron" className="viewer-prev-icon"/><span>上一張</span></button>
-        <div className="viewer-position"><strong aria-live="polite">{index+1} <span>/ {page.items.length}</span></strong><small>已載入</small></div>
+        <div className="viewer-position"><strong aria-live="polite">{index+1} <span>/ {page.items.length}</span></strong><small>{changing?'讀取中':'已載入'}</small></div>
         <button type="button" className="button viewer-nav-button" aria-label="下一張" disabled={paging||!canMove(1)} onClick={()=>void move(1)}><span>下一張</span><Icon name="chevron"/></button>
       </div>
       <div className="viewer-toolbar-actions">
@@ -249,8 +283,14 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
       </div>
     </header>
     {(pageError||paging||loadedPages.current>=12)&&<div className="viewer-notice">{pageError&&<p role="alert">{pageError}</p>}{paging&&<p role="status">正在讀取相鄰頁面…</p>}{loadedPages.current>=12&&<p className="small muted">已達本次跨頁載入上限，請返回集合繼續瀏覽。</p>}</div>}
-    <div className={'floating-image-layout'+(panelMounted?'':' panel-collapsed')} data-changing={changing} inert={closing||changing}>
-      {image?<ImageStage key={settled?.attempt} image={image} concealed={concealed} move={d=>void move(d)}/>:<div className="floating-image-viewport viewer-empty"><Icon name="image"/><p role="status">{readState?.error??'正在確認圖片與版本…'}</p>{readState?.error&&<button className="button" onClick={()=>select(current)}>重新讀取</button>}</div>}
+    <div className={'floating-image-layout'+(panelMounted?'':' panel-collapsed')} data-changing={changing} aria-busy={changing} inert={closing||changing}>
+      <div className="viewer-media-slot">
+        {!image&&<div className="floating-image-viewport viewer-empty"><Icon name="image"/><p role="status">{changing?'正在確認圖片與版本…':readState?.error??'目前無可讀取的授權圖片。'}</p>{!changing&&readState?.error&&<button className="button" onClick={()=>select(current)}>重新讀取</button>}</div>}
+        {stages.map(stage=><div key={stage.state.attempt} className="viewer-stage-layer" data-pending={stage.pending} inert={stage.pending} aria-hidden={stage.pending}>
+          <ImageStage image={stage.image} concealed={stage.concealed} move={d=>void move(d)} onSettled={()=>{if(stage.pending)finishCandidate(stage.state);}}/>
+        </div>)}
+        {changing&&image&&!concealed&&<span className="viewer-switch-status small" role="status">正在讀取選取圖片；暫時顯示上一張。</span>}
+      </div>
       <aside className="floating-image-details" hidden={!panelMounted} data-panel-visible={panel} inert={!panel} aria-label="圖片資訊">
         <div className="viewer-detail-heading">
           <span className="viewer-eyebrow">PICTURE DETAILS</span>
