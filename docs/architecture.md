@@ -167,7 +167,7 @@ The app-scoped CapabilityCatalog registers the management workspace and the writ
 
 `src/core/motion.ts` is the code-level source for global and per-effect
 switches, semantic delays, durations, easing, bounded-list limits and policy.
-All 17 effect switches and the global switch default to true.
+All 22 effect switches and the global switch default to true.
 `src/shared/ui/motion.ts` installs CSS custom properties on the document before
 the application mounts; `src/motion.css` supplies shared visual rules. Change
 the flags and timing in code and rebuild as described in
@@ -175,7 +175,7 @@ the flags and timing in code and rebuild as described in
 persistence or Settings control. OS reduced motion takes precedence, including
 for in-flight visual guards and Web Animations API work.
 
-Guarded motion is local to a disclosure or upload row. The first action
+Guarded motion is local to a disclosure, upload row or image-focus toggle. The first action
 commits immediately; duplicate local gestures are ignored until the bounded
 motion window ends. Disabling the effect releases its visual guard. Visual-only
 motion (tabs, routes, native modal entry, authorized preview reveal, list reflow,
@@ -217,7 +217,8 @@ The detail viewport keeps a verified base sample while its currently
 authorized alternate source decodes. The floating viewer keeps only one
 still-visible previous image and one hidden candidate while a new selection
 is checked and decoded. The previous selection is identified as such and
-cannot be acted on. Once the replacement is decoded, the still-authorized
+cannot be acted on. Once decoding and bounded information preparation finish,
+the still-authorized
 previous image fades out over the fully opaque replacement using the existing
 viewer timing (20ms delay, 180ms duration). Only one outgoing image is retained
 for the bounded fade; another selection, closing, disabled/reduced motion or
@@ -233,3 +234,44 @@ as such while checking and gates stage mutations. Changing query/identity or
 receiving an error clears the affected data. Same-revision thumbnails can
 remain during revalidation only while the source job and visibility checks
 still permit them. Live status updates do not replay page-entry motion.
+
+### Image workstation and coordinated presentation
+
+Post and Asset detail routes use the actual remaining shell height on wide
+desktop windows, a compact back/refresh row, and a resizable image/inspector
+split (60:40 initially, subject to minimum pane widths). The image ID and
+available identity label are in the inspector header; the existing read
+projection does not invent an image filename. The header and tab strip stay
+fixed while the inspector body scrolls independently. Narrow containers
+stack the panes; short viewports keep the normal page scroll.
+
+The icon-only image-focus control is anchored to the preview's upper left.
+Hovering the preview reveals it at half opacity, hovering or keyboard
+focusing the control reveals it fully. Touch and forced-colors users retain
+a visible entry point. Entering focus mode immediately removes the inspector
+from input, fits the current authorized image to the larger pane, and
+temporarily suppresses analysis overlays and zoom locks without changing
+the selected tab, annotation selection or visibility policy. The inspector
+remains mounted. Leaving restores its width, scroll position and analysis
+mode. Grid and opacity transitions share a bounded local 320ms guard.
+
+The shared coordinated-reveal controller batches registered read readiness
+for the current presentation. Detail entry and tab content use a stable
+shell and an 80ms settle window, capped at 300ms after primary data arrives.
+The floating viewer prepares a hidden, inert candidate inspector alongside
+its candidate image, including the existing Processing and management
+capability reads. After actual image decoding, it waits at most another
+300ms for these reads, then swaps the decoded image and inspector together.
+Later data uses truthful pending/unavailable states and local section height
+motion. Another selection discards obsolete candidates; the reveal timer
+does not schedule backend work or defer authorization invalidation. Reduced
+motion or the reveal off switch skips visual batching, not primary decoding.
+
+`StableResize` animates bounded natural section-height changes without
+cloning old content. Width changes and focused content snap to their real
+layout. Native auto-scrollbars reserve the gutter and only change thumb
+color/visibility on hover, scrolling and idle; wheel, keyboard and native
+thumb dragging remain browser-owned. Platform scrollbar behavior can differ.
+Same-identity detail refreshes retain the last confirmed display while
+gating inspector actions; errors and identity invalidation clear it.
+All layout/focus/scroll state is local memory, not persisted.

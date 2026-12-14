@@ -110,6 +110,15 @@ testing a single switch.
 Changes require a new application load and, for a built preview or container,
 a rebuild. Do not put these keys in `.env` or runtime configuration. Follow
 [Motion acceptance](testing.md#motion-acceptance) for a safe off/on comparison.
+The workstation adds `workspace` (guarded image-focus layout), `overlayControl`
+(preview button visibility), `scrollbar` (native thumb color transition),
+`reveal` (bounded presentation batching and fade) and `resize` (section
+height motion). The workspace switch does not disable the focus feature;
+it only removes its transition and local visual guard. Disabling reveal
+removes its batching delay, not image decoding or access checks. The scrollbar
+switch removes its visual transition while retaining native scrolling and the
+visibility hint.
+
 These switches do not alter request coalescing, write protection, backend
 permissions or upload/processing state. Theme remains the only persisted
 browser preference.

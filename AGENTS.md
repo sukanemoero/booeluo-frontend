@@ -47,7 +47,7 @@ and verification distinct.
   state and releases animation-specific guards; it does not grant permission
   or release in-flight business operation protection. No Settings controls
   or persisted motion preferences are in scope.
-- Guarded motion is local to a disclosure or upload row: accept the first
+- Guarded motion is local to a disclosure, upload row or image-focus toggle: accept the first
   action immediately and ignore repeated local gestures during the bounded
   transition. Visual-only motion is interruptible and never queues obsolete
   selections. Preserve the viewer's explicit modal close lifecycle.
@@ -56,6 +56,13 @@ and verification distinct.
   indicator with an unmarked control. Preserve forced-colors accessibility.
   The active image detail route handles Left/Right while form controls and
   modals retain their own keyboard interaction.
+- Keep the active image workstation within the available desktop height;
+  use a compact header, fixed tab strip and independently scrolling body.
+  Preserve native scrolling and stable scrollbar gutters. Focus mode is
+  presentation only: preserve analysis state and media authorization.
+- Use bounded coordinated reveal for actual registered read readiness; never
+  block on all optional data or replay obsolete candidates. Animate bounded
+  section-height changes without delaying concealment or mutation gates.
 - Keep thumbnail geometry in the outer preview container, not in the image.
   Retain only same-scope, still-authorized display data during refresh or
   decoding; label previous snapshots, gate writes, and clear invalidated

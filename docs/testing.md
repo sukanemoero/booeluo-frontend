@@ -159,6 +159,25 @@ wide layouts, with authorized, pending, failed and concealed media. The
 content-rating, inspector, operations and upload-confirmation fixtures
 include focused regression cases for these paths.
 
+For the workstation, use a wide desktop window and check that the compact
+header, fixed tab strip and preview controls stay in view while the inspector
+body scrolls. Drag the divider and use its keyboard arrows; confirm the
+preview keeps its aspect ratio. Enter image focus from both Subjects and
+Related: the same top-left icon must stay anchored, the image must fit the
+expanded pane without gray annotation shading, and rapid duplicate toggles
+must be ignored only during the visual guard. Exit and check the selected
+item, tab, splitter width and inspector scroll position. With reduced motion,
+the toggle should settle immediately. Check narrow and short viewports,
+keyboard focus and touch behavior, including restoration from full mode.
+
+Delay secondary responses in the intercepted viewer/inspector fixtures.
+The previous image and information must remain stable until the bounded
+presentation commits; a slow secondary response must not indefinitely hold
+the image. Check the pending and failed states, image concealment, and
+rapid cancellation. Hover, scroll, drag the native scrollbar and wait for
+idle in both inspectors; the thumb must not change content width or impair
+native input. Check same-image reload and failed/invalidated reads as well.
+
 Then compare the off paths in a separate local checkout or with a clean
 working tree. Stop the preview, edit only the intended switch in
 `src/core/motion.ts`, and use `corepack yarn build` followed by the explicit

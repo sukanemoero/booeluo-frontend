@@ -352,3 +352,20 @@ The Processing status icon is positioned before the collection label with a
 reserved icon slot. The content-rating browser fixture covers the restored
 transition and reduced-motion path; execution remains pending. No installation
 or backend changes are included.
+
+## Image workstation and coordinated reveal follow-up — 2026-12-14
+
+The Post/Asset workstation now uses a compact desktop shell, resizable split
+and fixed inspector header, with an icon-only guarded image-focus mode.
+Analysis overlays and input locks are suppressed only within that mode;
+media authorization and selected analysis state are retained.
+The floating viewer batches candidate image decoding and secondary inspector
+readiness within the bounded reveal window, while both inspectors use stable
+section geometry and native auto-scrollbar visibility. New shared motion
+flags default to enabled. The actual backend read projection supplies the
+identity label; no missing filename is fabricated.
+
+The unit motion contract and browser fixtures for inspector, isolated layout
+and viewer navigation have been updated. Full build, typecheck, unit tests and
+browser acceptance remain pending owner execution. No dependency, toolchain,
+installation, backend or runtime configuration schema change is included.

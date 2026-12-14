@@ -33,7 +33,9 @@ follow processing jobs, and explore AI-assisted search through the Go API.
   AI workflows. Administrator writes are disabled by default; the explicit
   local opt-in does not replace backend authorization.
 - **Interface.** Shared, interruptible transitions for navigation, tabs, previews
-  and progress; local input guards for expandable rows. Motion is enabled by
+  and progress; local input guards for expandable rows and image focus.
+  The detail workstation has a resizable split, independent inspector scroll,
+  icon-only full-image fit and bounded coordinated data reveal. Motion is enabled by
   default and respects the operating system's reduced-motion preference.
 
 AI is optional. Storage and native library reads do not require a model account.

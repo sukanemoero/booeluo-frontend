@@ -1,3 +1,4 @@
+import { useRevealPending } from '../../shared/ui/coordinated-reveal.tsx';
 import { MotionImage } from '../../shared/ui/MotionImage.tsx';
 import { compareRelationshipScores,relationshipWithinLimit,type RelationshipScore } from '../../core/relationship-score.ts';
 import { useCallback,useEffect,useMemo,useRef,useState,type ReactNode,type MouseEvent } from 'react';
@@ -281,6 +282,7 @@ function RelatedList({api,assetId,revision,renderItems}:{api:RecoveryAPI;assetId
 }
 function RelatedPage({api,assetId,revision,cursor,setCursor,renderItems}:{api:RecoveryAPI;assetId:string;revision:number;cursor:string|undefined;setCursor:(cursor:string|undefined)=>void;renderItems?:RenderRelated|undefined}){
   const rel=useRequest(useCallback((signal:AbortSignal)=>api.relationships(assetId,cursor,{signal}),[api,assetId,cursor]));
+  useRevealPending(rel.phase==='loading');
   const items=useMemo(()=>rel.phase==='success'&&rel.data.revision===revision?rel.data.items.filter(e=>relationshipWithinLimit(e.score)).sort((a,b)=>compareRelationshipScores(a.score,b.score)).map(e=>({key:e.id,assetId:e.assetId,revision:e.revision,label:relations[e.relation]??e.relation,score:e.score})):[],[rel.data,rel.phase,revision]);
   return <div className="recovery-content">{rel.phase==='loading'?<p>讀取中…</p>:rel.phase==='error'?<p className="muted">{rel.error.message}</p>:rel.data.revision!==revision?<p>歷史版本不顯示目前版本的關聯。</p>:<>
     {items.length===0?<p>{rel.data.state==='not_computed'?'尚無關聯分析':'本頁沒有符合條件的關聯圖片'}</p>:renderItems?renderItems(items):<ul className="processing-stage-list">{items.map(e=><li key={e.key}><Link href={'/asset/'+e.assetId+'?revision='+e.revision}>{e.label}</Link></li>)}</ul>}
