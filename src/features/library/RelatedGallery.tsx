@@ -18,7 +18,7 @@ function verifiedImage(image:ViewerImage,item:RelatedImageLink){
 function Thumb({image,concealed,pending}:{image:ViewerImage|null;concealed:boolean;pending:boolean}){
   const src=!concealed?image?.preview??image?.sample??null:null;
   const [failed,setFailed]=useState<string|null>(null);
-  return <div className="related-thumb">
+  return <div className="related-thumb thumbnail-frame">
     {src&&src!==failed?<MotionImage src={src} alt={image?.title??'關聯圖片'} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={()=>setFailed(src)}/>:<><Icon name="image"/><span className="small muted">{concealed?'已遮蔽':pending?'讀取中…':'縮圖未確認'}</span></>}
   </div>;
 }

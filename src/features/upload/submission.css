@@ -188,7 +188,7 @@
   height: 64px;
 }
 .upload-row-visual .upload-preview-link { cursor: pointer; }
-.upload-row-visual .upload-preview-link:hover { border-color: var(--focus); }
+.upload-row-visual .queue-preview:has(.upload-preview-link:hover) { border-color: var(--focus); }
 .upload-row-main .upload-info {
   grid-area: info;
   gap: 3px;

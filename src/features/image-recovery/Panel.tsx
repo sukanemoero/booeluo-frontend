@@ -84,6 +84,14 @@ function ConnectedWorkspace({api,assetId,revision,back,advanced,renderAdvanced,r
     const image=await readImage(assetId,revision,imageKey,signal);
     return image.key===imageKey&&image.asset?.assetId===assetId&&image.asset.contentRevision===String(revision)?image:null;
   },[readImage,previewAllowed,assetId,revision,imageKey]));
+  const lastMediaCheck=useRef<typeof current>(null);
+  useEffect(()=>{
+    const previous=lastMediaCheck.current;
+    lastMediaCheck.current=previewAllowed?current:null;
+    // Refresh media authorization on a new confirmed status, without dropping
+    // the same-revision preview during the check. A failed read clears it.
+    if(previewAllowed&&previous&&current&&previous!==current)imageRead.refresh();
+  },[current,previewAllowed,imageRead.refresh]);
   const image=previewAllowed&&imageRead.phase==='success'?imageRead.data:null;
   const preview=image&&!viewerConcealed(image,ratingDisplay)?image.preview:null;
   const [failedPreview,setFailedPreview]=useState<string|null>(null);

@@ -363,9 +363,9 @@ function UploadRowView({ item, live, receipt = false, selection, controls, actio
     <div className="upload-row-main">
       <div className="upload-row-visual">
         <button type="button" className="upload-details-toggle" aria-expanded={expanded} aria-controls={detailsId} aria-disabled={moving || undefined} aria-label={expanded ? '收合詳細' : '詳細資料'} title={expanded ? '收合詳細' : '展開詳細'} onClick={toggle}><Icon name="chevron"/></button>
-        {previewHref
-          ? <Link className="file-placeholder queue-preview upload-preview-link" href={previewHref} aria-label={primaryImageLabel} title={primaryImageLabel + '：' + item.name}>{previewContent}</Link>
-          : <div className="file-placeholder queue-preview" title={previewTitle}>{previewContent}</div>}
+        <div className="file-placeholder queue-preview thumbnail-frame" title={previewTitle}>
+          {previewHref?<Link className="thumbnail-link upload-preview-link" href={previewHref} aria-label={primaryImageLabel} title={primaryImageLabel + '：' + item.name}>{previewContent}</Link>:previewContent}
+        </div>
       </div>
       <div className="upload-info">
         <strong className="upload-row-filename" title={item.name}>{item.name}</strong>

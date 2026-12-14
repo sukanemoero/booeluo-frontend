@@ -29,7 +29,7 @@ export function ConcealedMedia() {
 
 /** Preserve the card/ID/order; do not mount a media element when concealed. */
 export function PostPreview({ post, ratingDisplay }: Pick<ContentRatingDisplayProps, 'ratingDisplay'> & { post: Post }) {
-  return <div className="post-placeholder">{!post.media?.preview ? <Icon name="image" />
+  return <div className="post-placeholder thumbnail-frame">{!post.media?.preview ? <Icon name="image" />
     : concealContentRating(post.nsfw, ratingDisplay) ? <ConcealedMedia />
     : <MotionImage className="live-thumbnail" src={post.media.preview} alt={`#${post.ref.postId}`} loading="lazy" />}</div>;
 }

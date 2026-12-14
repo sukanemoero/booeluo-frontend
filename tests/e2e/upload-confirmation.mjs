@@ -166,9 +166,9 @@ try {
   await recoveredRows.filter({hasText:'rejected.png'}).getByRole('group', {name:'階段狀態'}).getByText('安全：已拒絕', {exact:true}).waitFor();
   await recoveredRows.filter({hasText:longFilename}).getByText('須完成儲存對帳才能移除', {exact:true}).waitFor();
   assert.equal(await recoveredRows.locator('img').count(),3);
-  assert.equal(await recoveredRows.locator('a.queue-preview').count(),3);
+  assert.equal(await recoveredRows.locator('.queue-preview a.upload-preview-link').count(),3);
   assert.equal(await localRows.locator('img').count(),0);
-  assert.equal(await localRows.locator('a.queue-preview').count(),0);
+  assert.equal(await localRows.locator('.queue-preview a.upload-preview-link').count(),0);
   assert.equal(await recoveredRows.getByRole('checkbox').count(),0,'receipt rows are not batch-selectable');
   assert.equal(await recoveredRows.locator('.upload-selection-indicator').count(),0);
   const firstLocal = localRows.first();
@@ -281,7 +281,7 @@ try {
   const rejectedRow = recoveredRows.filter({hasText:'rejected.png'});
   await rejectedRow.getByRole('button',{name:'詳細資料',exact:true}).click();
   assert.equal(await rejectedRow.locator('img').count(),0,'expanded rejected upload must remain a placeholder');
-  assert.equal(await rejectedRow.locator('a.queue-preview').count(),0,'placeholder must not become a media link');
+  assert.equal(await rejectedRow.locator('.queue-preview a.upload-preview-link').count(),0,'placeholder must not become a media link');
   await rejectedRow.getByRole('button',{name:'收合詳細'}).click();
   const longRow = recoveredRows.filter({hasText:longFilename});
   await longRow.getByRole('button',{name:'詳細資料',exact:true}).click();
@@ -436,7 +436,7 @@ try {
   assert.equal(await page.locator('.upload-item:not(.upload-receipt-item)').count(),0);
   assert.equal(uploads.length,sentCount,'local removal must not send another upload');
   assert.equal(await recoveredRows.count(),5,'local removal and clear must preserve receipts');
-  const storedPreview = recoveredRows.filter({hasText:'processing.png'}).locator('a.queue-preview');
+  const storedPreview = recoveredRows.filter({hasText:'processing.png'}).locator('.queue-preview a.upload-preview-link');
   await Promise.all([page.waitForURL(url=>url.pathname==='/posts/fixture/1'), storedPreview.click()]);
   assert.deepEqual(unexpectedWrites,[]);assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
   console.log('Upload confirmation and compact queue fixture passed.');
