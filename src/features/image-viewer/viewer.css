@@ -1,4 +1,5 @@
-/* Opacity-only motion. Image transforms are explicitly user-controlled zoom/pan. */
+/* Image swaps and dialog entry use opacity; the guarded information pane
+ * animates its grid track. Image transforms remain user-controlled zoom/pan. */
 .floating-image-viewer {
   width: min(96vw, 1600px); max-width: 96vw; height: min(94dvh, 1100px); max-height: 94dvh;
   margin: auto; padding: 0; overflow: hidden; color: var(--text);
@@ -30,7 +31,7 @@
 .viewer-prev-icon { transform: rotate(180deg); }
 .viewer-notice { padding: 6px 18px; font-size: 12px; border-bottom: 1px solid var(--border); }
 .floating-image-layout {
-  display: grid; grid-template-columns: minmax(0, 1fr) clamp(290px, 28%, 420px);
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0,var(--viewer-info-width,clamp(290px,28%,420px)));
   min-height: 0; min-width: 0; flex: 1; overflow: hidden;
 }
 /* Keep the layout and decoded outgoing pixels stable. The pending stage is
@@ -45,7 +46,13 @@
 .viewer-stage-layer[data-outgoing="true"] .floating-image-zoom { visibility: hidden; }
 @keyframes viewer-image-swap { from { opacity: 1; } to { opacity: 0; } }
 .viewer-switch-status { position: absolute; z-index: 2; inset: 8px 8px auto auto; padding: 5px 8px; border-radius: 4px; background: var(--surface); color: var(--text); pointer-events: none; }
-.floating-image-layout.panel-collapsed { grid-template-columns: minmax(0, 1fr); }
+.floating-image-layout.panel-collapsed { grid-template-columns: minmax(0,1fr) minmax(0,0px); }
+.floating-image-layout[data-panel-moving=true] { transition:grid-template-columns var(--motion-workspace-duration) var(--motion-easing-standard) var(--motion-workspace-delay),grid-template-rows var(--motion-workspace-duration) var(--motion-easing-standard) var(--motion-workspace-delay); }
+.viewer-info-clip{min-width:0;min-height:0;overflow:hidden;opacity:1}
+.viewer-info-clip[data-panel-moving=true]{transition:opacity var(--motion-workspace-panel) var(--motion-easing-ease-out) var(--motion-workspace-delay)}
+.viewer-info-clip[data-panel-visible=false]{opacity:0;pointer-events:none}
+.viewer-info-clip[data-panel-visible=false][data-panel-moving=false]{visibility:hidden}
+.viewer-panel-toggle[aria-disabled=true]{cursor:default}
 .floating-image-stage { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; background: var(--bg); }
 .floating-image-viewport {
   min-width: 0; min-height: 0; flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center;
@@ -56,12 +63,8 @@
 .floating-image-viewport img[data-ready="true"] { visibility: inherit; }
 .viewer-empty { gap: 10px; color: var(--muted); text-align: center; }
 .viewer-empty > .icon { width: 30px; height: 30px; }
-.floating-image-zoom { justify-content: center; flex-wrap: wrap; padding: 10px; background: var(--surface); border-top: 1px solid var(--border); gap: 8px; }
-.floating-image-zoom > span { min-width: 52px; text-align: center; font-variant-numeric: tabular-nums; }
-.floating-image-details { min-width: 0; overflow: auto; border-left: 1px solid var(--border); padding: 20px; overflow-wrap: anywhere; background: var(--surface); opacity: 1; transition: opacity var(--motion-viewer-fade-in) var(--motion-easing-ease-out) var(--motion-viewer-delay); }
-.floating-image-details[data-panel-visible="false"] { opacity: 0; transition-duration: var(--motion-viewer-fade-out); }
-.floating-image-details[hidden] { display: none; }
-.floating-image-details[data-panel-visible="true"]:not([hidden]) { animation: viewer-opacity-in var(--motion-viewer-fade-in) var(--motion-easing-ease-out) var(--motion-viewer-delay); }
+.floating-image-zoom { justify-content:center; flex-wrap:wrap; padding:6px; background:var(--surface); border-top:1px solid var(--border); gap:4px; }
+.floating-image-details { box-sizing:border-box; width:var(--viewer-info-width,100%); height:100%; min-width:0; min-height:0; overflow:auto; border-left:1px solid var(--border); padding:20px; overflow-wrap:anywhere; background:var(--surface); }
 .viewer-detail-heading { display: grid; gap: 12px; margin-bottom: 20px; }
 .viewer-eyebrow { font-size: 10px; font-weight: 650; letter-spacing: .12em; color: var(--muted); }
 .viewer-detail-heading h2 { font-size: 23px; font-weight: 650; letter-spacing: -.02em; line-height: 1.25; }
@@ -97,9 +100,9 @@
 @keyframes viewer-opacity-out { from { opacity: 1; } to { opacity: 0; } }
 @media(max-width: 760px) {
   .floating-image-viewer { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; }
-  .floating-image-layout { grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr) minmax(0,40%); }
-  .floating-image-layout.panel-collapsed { grid-template-rows: minmax(0,1fr); }
-  .floating-image-details { border-left: 0; border-top: 1px solid var(--border); padding: 16px; }
+  .floating-image-layout { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr) minmax(0,var(--viewer-info-height,40%)); }
+  .floating-image-layout.panel-collapsed { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr) minmax(0,0px); }
+  .floating-image-details { width:100%;height:var(--viewer-info-height,100%);border-left:0;border-top:1px solid var(--border);padding:16px; }
   .floating-image-toolbar { padding: 8px 12px; gap: 8px; }
   .viewer-source { display: none; }
   .floating-image-viewport { padding: 8px; }
@@ -110,14 +113,11 @@
   .floating-image-toolbar .button { padding: 6px 9px; }
 }
 @media(prefers-reduced-motion: reduce) {
-  .floating-image-viewer, .floating-image-viewer::backdrop, .floating-image-layout, .floating-image-viewport img, .floating-image-details, .viewer-stage-layer[data-outgoing="true"] { transition: none !important; animation: none !important; }
+  .floating-image-viewer, .floating-image-viewer::backdrop, .floating-image-layout, .floating-image-viewport img, .floating-image-details, .viewer-info-clip, .viewer-stage-layer[data-outgoing="true"] { transition: none !important; animation: none !important; }
   .viewer-route-frame { animation: none !important; }
 }
 
-.floating-image-details.auto-scrollbar{scrollbar-gutter:stable;transition:opacity var(--motion-viewer-fade-in) var(--motion-easing-ease-out) var(--motion-viewer-delay),scrollbar-color var(--motion-scrollbar-exit) var(--motion-easing-ease-out)}
-.floating-image-details.auto-scrollbar[data-panel-visible=false]{transition-duration:var(--motion-viewer-fade-out),var(--motion-scrollbar-exit)}
-.floating-image-details.auto-scrollbar:is(:hover,[data-scroll-active],[data-scroll-thumb],:focus-visible){transition-duration:var(--motion-viewer-fade-in),var(--motion-scrollbar-enter)}
-.floating-image-details.auto-scrollbar[data-panel-visible=false]:is(:hover,[data-scroll-active],[data-scroll-thumb],:focus-visible){transition-duration:var(--motion-viewer-fade-out),var(--motion-scrollbar-enter)}
+.floating-image-details.auto-scrollbar{scrollbar-gutter:stable}
 .viewer-info-slot{position:relative;min-width:0}
 .viewer-info-stage[data-info-pending=true]{position:absolute;inset:0;overflow:hidden;opacity:0;visibility:hidden;pointer-events:none;contain:layout paint}
 .viewer-info-stage[data-info-pending=false]{animation:coordinated-reveal var(--motion-reveal-duration) var(--motion-easing-ease-out) var(--motion-reveal-delay) both}
@@ -127,3 +127,5 @@
 .viewer-management{min-height:148px}
 .viewer-processing-section{min-height:66px}
 :root[data-motion-reveal=false] .viewer-info-stage{animation:none}
+
+:root:is([data-motion-viewer=false],[data-motion-workspace=false]) :is(.floating-image-layout,.viewer-info-clip){transition:none}

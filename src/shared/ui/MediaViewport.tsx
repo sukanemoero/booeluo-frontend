@@ -1,5 +1,6 @@
 import { useLayoutEffect,useRef,useState,type PointerEvent,type ReactNode } from 'react';
-import { useImageFocus } from './workspace-motion.ts';
+import { useImageFocus,useImageViewScope } from './workspace-motion.ts';
+import { ImageZoomControls } from './ImageZoomControls.tsx';
 import { useRevealPending } from './coordinated-reveal.tsx';
 import { boundView,containSize,fitView,pixelZoom,zoomAt,zoomRange,type MediaView,type Size } from '../../core/media-viewport.ts';
 
@@ -15,7 +16,7 @@ export function MediaViewport({src,originalSrc,alt,locked,overlay,annotationCont
   src:string|null;originalSrc:string|null;alt:string;locked:boolean;
   overlay:Overlay|null;annotationControls:ReactNode;fallback:ReactNode;
 }){
-  const full=useImageFocus();
+  const full=useImageFocus(),scope=useImageViewScope();
   const frame=useRef<HTMLDivElement>(null),stage=useRef<HTMLDivElement>(null);
   const [viewport,setViewport]=useState<Size>(emptySize);
   const [view,setView]=useState<MediaView>(fitView);
@@ -25,8 +26,6 @@ export function MediaViewport({src,originalSrc,alt,locked,overlay,annotationCont
   const [baseFailed,setBaseFailed]=useState<string|null>(null),[alternateFailed,setAlternateFailed]=useState<string|null>(null);
   const [attempt,setAttempt]=useState(0);
   const drag=useRef<{id:number;x:number;y:number;view:MediaView}|null>(null);
-  const saved=useRef<{view:MediaView;original:boolean;actual:boolean}|null>(null);
-  const previousFull=useRef(false);
 
   useLayoutEffect(()=>{
     const node=frame.current;
@@ -76,19 +75,13 @@ export function MediaViewport({src,originalSrc,alt,locked,overlay,annotationCont
     if(id!==undefined&&frame.current?.hasPointerCapture(id))frame.current.releasePointerCapture(id);
     setDirect(false);
   }
+  // Zoom/pan are temporary presentation state. Every tab, route, focus
+  // mode or source identity change starts at Fit, including unlocked tabs.
+  // Explicit original sizing is not restored; analysis can still request its
+  // own verified overlay source through the existing authorization path.
   useLayoutEffect(()=>{
-    if(previousFull.current===full)return;
-    previousFull.current=full;stopDrag();
-    if(full){saved.current={view,original,actual};setView(fitView);setActual(false);}
-    else if(saved.current){const old=saved.current;saved.current=null;setView(locked?fitView:old.view);setOriginal(old.original);setActual(!locked&&old.actual);}
-  },[full]);
-  // The lock is also enforced in the rendered transform and every input handler,
-  // not only in an effect after the tab changes.
-  useLayoutEffect(()=>{
-    if(!locked)return;
-    // Retain an explicitly opened, authorized original; only the view resets.
-    stopDrag();setView(fitView);setActual(false);
-  },[locked]);
+    stopDrag();setView(fitView);setOriginal(false);setActual(false);
+  },[scope,full,locked,src,originalSrc]);
 
   function visualView():MediaView{
     const box=stage.current?.getBoundingClientRect(),bounds=frame.current?.getBoundingClientRect();
@@ -168,7 +161,7 @@ export function MediaViewport({src,originalSrc,alt,locked,overlay,annotationCont
       data-zoom={effective.zoom} data-pannable={interactive&&!!fitted&&(fitted.width*effective.zoom>viewport.width+.5||fitted.height*effective.zoom>viewport.height+.5)}
       data-direct={direct&&!locked} aria-label={locked?'圖片（僅可點選區域）':'圖片（滾輪縮放，放大後拖曳）'}
       onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerEnd} onPointerCancel={pointerEnd} onLostPointerCapture={pointerEnd}
-      onDoubleClick={()=>{if(!interactive)return;if(Math.abs(effective.zoom-1)>.001||actualReady)fit();else if(originalSrc)originalPixels();else changeZoom(2);}}>
+      onDoubleClick={()=>{if(!interactive)return;if(Math.abs(effective.zoom-1)>.001||actualReady)fit();else changeZoom(2);}}>
       <div ref={stage} className={'media-viewport-stage'+(activeOverlay?' annotation-stage':'')}
         style={{width:fitted?.width??viewport.width,height:fitted?.height??viewport.height,transform:'translate(-50%, -50%) translate('+effective.x+'px, '+effective.y+'px) scale('+effective.zoom+')'}}>
         {src&&baseFailed!==src&&media(src,true)}
@@ -179,17 +172,14 @@ export function MediaViewport({src,originalSrc,alt,locked,overlay,annotationCont
       {requested&&failed!==requested&&!ready&&!mismatch&&<span className={'media-viewport-loading small muted'+(displayed?' is-over-media':'')} role="status">{displayed?'正在載入另一個授權圖片來源…':'圖片載入中…'}</span>}
     </div>
     <div className="media-viewport-controls" aria-label="圖片縮放">
-      <button type="button" className="button small-button" disabled={!interactive} onClick={fit}>適應視窗</button>
-      <button type="button" className="button small-button" aria-label="縮小圖片" disabled={!interactive||effective.zoom<=range.min+.001} onClick={()=>changeZoom(effective.zoom/1.25)}>−</button>
-      <input type="range" aria-label="圖片縮放比例" disabled={!interactive} min={Math.log2(range.min)} max={Math.log2(range.max)} step=".01"
-        value={Math.log2(effective.zoom)} onChange={event=>changeZoom(2**Number(event.currentTarget.value),true)}/>
-      <button type="button" className="button small-button" aria-label="放大圖片" disabled={!interactive||effective.zoom>=range.max-.001} onClick={()=>changeZoom(effective.zoom*1.25)}>+</button>
-      <output className="small muted" aria-label="目前縮放比例">{actualReady?'1:1':Math.round(effective.zoom*100)+'% Fit'}</output>
+      <ImageZoomControls label={actualReady?'1:1':Math.round(effective.zoom*100)+'%'} enabled={interactive}
+        canDecrease={effective.zoom>range.min+.001} canIncrease={effective.zoom<range.max-.001}
+        onDecrease={()=>changeZoom(effective.zoom/1.25)} onIncrease={()=>changeZoom(effective.zoom*1.25)} onFit={fit}/>
       <button type="button" className="button small-button" disabled={locked||!originalSrc} aria-pressed={actualReady} onClick={originalPixels}>原始大小 1:1</button>
       {originalSrc&&(locked?<button type="button" className="button small-button" disabled>開啟原圖</button>:<a className="button small-button" href={originalSrc} target="_blank" rel="noreferrer">開啟原圖</a>)}
     </div>
     <div className="media-viewport-status" aria-live="polite">
-      {locked?<>{annotationControls??<span className="small muted">分析模式：圖片固定適應視窗，僅可點選區域。</span>}</>:<span className="small muted">{failed===requested&&requested?'圖片讀取失敗；可重試原始大小或恢復適應視窗。':original&&actual&&!actualReady?'正在載入授權原圖…':'拖曳滑桿或使用滾輪縮放；放大後拖曳圖片。'}</span>}
+      {locked?<>{annotationControls??<span className="small muted">分析模式：圖片固定適應視窗，僅可點選區域。</span>}</>:<span className="small muted">{failed===requested&&requested?'圖片讀取失敗；可重試原始大小或恢復適應視窗。':original&&actual&&!actualReady?'正在載入授權原圖…':'使用滾輪縮放，放大後拖曳；點擊比例恢復適應視窗。'}</span>}
       {locked&&overlay&&failed===overlay.source&&<span className="small muted" role="status">原圖尺寸或讀取未確認，已停用標記。</span>}
     </div>
   </div>;

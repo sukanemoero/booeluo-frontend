@@ -1,0 +1,4 @@
+/* Compact, fixed-width zoom entry points in both image viewers. */
+.media-zoom-group{display:inline-flex;align-items:center;gap:4px;flex:none;max-width:100%}
+.media-zoom-group>.button.media-zoom-step{display:grid;place-items:center;width:30px;min-width:30px;min-height:30px;height:30px;padding:0;font-size:16px;line-height:1}
+.media-zoom-group>.button.media-zoom-value{min-width:68px;height:30px;min-height:30px;padding:0 6px;text-align:center;font-variant-numeric:tabular-nums;font-size:12px;white-space:nowrap}

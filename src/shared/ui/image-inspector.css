@@ -204,8 +204,6 @@
 .media-viewport-loading.is-over-media{inset:auto 8px 8px auto;padding:5px 8px;border-radius:4px;background:var(--surface);color:var(--text)}
 .media-viewport-loading,.media-viewport-fallback{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;flex-direction:column;gap:8px;pointer-events:none}
 .media-viewport-controls{display:flex;align-items:center;flex-wrap:wrap;gap:6px;flex:none;min-height:36px}
-.media-viewport-controls input[type=range]{flex:1 1 84px;min-width:70px;max-width:160px;width:auto}
-.media-viewport-controls output{min-width:66px;text-align:center;font-variant-numeric:tabular-nums}
 .media-viewport-status{height:38px;flex:none;display:flex;align-items:center;gap:6px;overflow:auto}
 .media-viewport-status>.annotation-toolbar{flex:1}
 @container(max-width:880px){

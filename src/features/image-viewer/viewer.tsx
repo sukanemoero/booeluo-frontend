@@ -1,6 +1,6 @@
 import { ProcessingIndicator,useProcessingSummary } from '../image-recovery/ui.ts';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { MouseEvent, PointerEvent, ReactNode } from 'react';
+import type { CSSProperties, MouseEvent, PointerEvent, ReactNode } from 'react';
 import { Link, useNavigate } from '../../shared/navigation.tsx';
 import { Icon } from '../../shared/ui/Icon.tsx';
 import { useViewerRoute } from './route-frame.tsx';
@@ -11,6 +11,8 @@ import type { ViewerCollection, ViewerEntry, ViewerImage, ViewerPage, ViewerRati
 import { bindViewerKeyboard, reducedViewerMotion, scheduleViewerSelection, viewerMotion } from './interaction.ts';
 import { useMotionAllowed } from '../../shared/ui/motion.ts';
 import { useAutoScrollbar } from '../../shared/ui/auto-scrollbar.ts';
+import { useWorkspaceToggle } from '../../shared/ui/workspace-motion.ts';
+import { ImageZoomControls } from '../../shared/ui/ImageZoomControls.tsx';
 import { RevealContext,useCoordinatedReveal,StableResize } from '../../shared/ui/coordinated-reveal.tsx';
 import './viewer.css';
 
@@ -32,25 +34,48 @@ export function useImageViewer() {
   return {session:route.active?session:null,open,close:()=>setSession(null),openDetail};
 }
 
-function ImageStage({image,concealed,move,onSettled}: {image:ViewerImage;concealed:boolean;move:(direction:-1|1)=>void;onSettled:(decoded:boolean)=>void}) {
+function ImageStage({image,concealed,active,resetKey,move,onSettled}: {image:ViewerImage;concealed:boolean;active:boolean;resetKey:string;move:(direction:-1|1)=>void;onSettled:(decoded:boolean)=>void}) {
   const [zoom,setZoom] = useState(1);
   const [pan,setPan] = useState({x:0,y:0});
   const [failed,setFailed] = useState(false);
   const [ready,setReady] = useState(false);
   const stage = useRef<HTMLDivElement>(null);
   const drag = useRef<{id:number;x:number;y:number;panX:number;panY:number}|null>(null);
-  function changeZoom(value:number) {
-    const next=Math.max(1,Math.min(4,value));
-    setZoom(next); setPan({x:0,y:0});
+  const path=image.sample??image.preview;
+  const interactive=active&&!concealed&&!!path&&!failed&&ready;
+  function stopDrag(){
+    const id=drag.current?.id;drag.current=null;
+    if(id!==undefined&&stage.current?.hasPointerCapture(id))stage.current.releasePointerCapture(id);
   }
+  useLayoutEffect(()=>{
+    stopDrag();setZoom(1);setPan({x:0,y:0});
+  },[resetKey,concealed,path]);
+  useLayoutEffect(()=>{if(!active)stopDrag();},[active]);
+  function changeZoom(value:number) {
+    if(!interactive)return;
+    const next=Math.max(1,Math.min(4,value));
+    stopDrag();setZoom(next);setPan({x:0,y:0});
+  }
+  useLayoutEffect(()=>{
+    const node=stage.current;if(!node||!interactive)return;
+    const wheel=(event:WheelEvent)=>{
+      event.preventDefault();
+      const delta=event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?node.clientHeight:1);
+      if(!delta)return;
+      stopDrag();setZoom(old=>Math.max(1,Math.min(4,old*Math.exp(-Math.max(-200,Math.min(200,delta))*.003))));
+      setPan({x:0,y:0});
+    };
+    node.addEventListener('wheel',wheel,{passive:false});
+    return()=>node.removeEventListener('wheel',wheel);
+  },[interactive]);
   function pointerDown(e:PointerEvent<HTMLDivElement>){
-    if (concealed || !image.sample && !image.preview || drag.current || e.button!==0) return;
+    if (!interactive || drag.current || e.button!==0) return;
     drag.current={id:e.pointerId,x:e.clientX,y:e.clientY,panX:pan.x,panY:pan.y};
     e.currentTarget.setPointerCapture(e.pointerId);
   }
   function pointerMove(e:PointerEvent<HTMLDivElement>){
     const start=drag.current;
-    if (!start || start.id!==e.pointerId || zoom===1) return;
+    if (!interactive || !start || start.id!==e.pointerId || zoom===1) return;
     const bounds=stage.current?.getBoundingClientRect(); if(!bounds)return;
     const x=(bounds.width*(zoom-1))/2,y=(bounds.height*(zoom-1))/2;
     setPan({x:Math.max(-x,Math.min(x,start.panX+e.clientX-start.x)),y:Math.max(-y,Math.min(y,start.panY+e.clientY-start.y))});
@@ -58,11 +83,10 @@ function ImageStage({image,concealed,move,onSettled}: {image:ViewerImage;conceal
   function pointerEnd(e:PointerEvent<HTMLDivElement>,canceled=false){
     const start=drag.current; if(!start||start.id!==e.pointerId)return;drag.current=null;
     const dx=e.clientX-start.x,dy=e.clientY-start.y;
-    if(!canceled && e.pointerType==='touch' && zoom===1 && Math.abs(dx)>60 && Math.abs(dx)>Math.abs(dy)*1.5)move(dx<0?1:-1);
+    if(interactive && !canceled && e.pointerType==='touch' && zoom===1 && Math.abs(dx)>60 && Math.abs(dx)>Math.abs(dy)*1.5)move(dx<0?1:-1);
   }
-  const path = image.sample ?? image.preview;
   return <div className="floating-image-stage">
-    <div className={'floating-image-viewport'+(zoom>1?' is-zoomed':'')} ref={stage} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerEnd} onPointerCancel={e=>pointerEnd(e,true)} onLostPointerCapture={()=>{drag.current=null;}}>
+    <div className={'floating-image-viewport'+(zoom>1?' is-zoomed':'')} ref={stage} data-zoom={zoom} aria-label="圖片（滾輪縮放，放大後拖曳）" onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerEnd} onPointerCancel={e=>pointerEnd(e,true)} onLostPointerCapture={()=>{drag.current=null;}} onDoubleClick={()=>changeZoom(zoom===1?2:1)}>
       {concealed?<p role="status" data-testid="viewer-concealed">已依分級偏好或目前圖片狀態遮蔽。</p>:!path||failed?<p role="status">目前無可讀取的授權圖片。</p>:
         <img src={path} alt={image.title} draggable={false} decoding="async" data-ready={ready} onError={()=>{setFailed(true);onSettled(false);}} style={{transform:'translate('+pan.x+'px,'+pan.y+'px) scale('+zoom+')'}} onLoad={event=>{
           const node=event.currentTarget;
@@ -76,10 +100,8 @@ function ImageStage({image,concealed,move,onSettled}: {image:ViewerImage;conceal
         }}/>}
     </div>
     <div className="button-row floating-image-zoom" aria-label="圖片縮放">
-      <button type="button" className="button small-button" disabled={concealed||!path||failed||zoom===1} onClick={()=>changeZoom(zoom-.5)}>縮小</button>
-      <span aria-live="polite">{Math.round(zoom*100)}%</span>
-      <button type="button" className="button small-button" disabled={concealed||!path||failed||zoom===4} onClick={()=>changeZoom(zoom+.5)}>放大</button>
-      <button type="button" className="button small-button" disabled={zoom===1} onClick={()=>changeZoom(1)}>重設</button>
+      <ImageZoomControls label={Math.round(zoom*100)+'%'} enabled={interactive} canDecrease={zoom>1.001} canIncrease={zoom<3.999}
+        onDecrease={()=>changeZoom(zoom/1.25)} onIncrease={()=>changeZoom(zoom*1.25)} onFit={()=>changeZoom(1)}/>
     </div>
   </div>;
 }
@@ -128,14 +150,23 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
   const requested=useRef(selection);
   const {key:current,attempt}=selection;
   const [settled,setSettled]=useState<typeof selection|null>(null);
-  const [panel,setPanel]=useState(session.panel??true);
-  const [panelMounted,setPanelMounted]=useState(session.panel??true);
   const [visible,setVisible]=useState(false);
   const [closing,setClosing]=useState(false);
   const closingRef=useRef(false);
   const closeTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
   const closeFinish=useRef<(()=>void)|null>(null);
   const animateViewer=useMotionAllowed('viewer');
+  const panelMotion=useWorkspaceToggle(!(session.panel??true),animateViewer);
+  const panel=!panelMotion.full,panelMoving=panelMotion.moving;
+  const layoutRef=useRef<HTMLDivElement>(null);
+  const [layoutSize,setLayoutSize]=useState({width:0,height:0});
+  useLayoutEffect(()=>{
+    const node=layoutRef.current;if(!node)return;
+    const measure=()=>{const width=node.clientWidth,height=node.clientHeight;setLayoutSize(old=>old.width===width&&old.height===height?old:{width,height});};
+    measure();const observer=new ResizeObserver(measure);observer.observe(node);
+    return()=>observer.disconnect();
+  },[]);
+  const layoutStyle=layoutSize.width&&layoutSize.height?{'--viewer-info-width':Math.max(290,Math.min(420,layoutSize.width*.28))+'px','--viewer-info-height':layoutSize.height*.4+'px'} as CSSProperties:undefined;
   const [loaded,setLoaded]=useState<ViewerReadState|null>(null);
   const [candidate,setCandidate]=useState<ViewerReadState|null>(null);
   const [decodedAttempt,setDecodedAttempt]=useState<number|null>(null);
@@ -197,6 +228,12 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
     if(!showProcessing||closingRef.current)return;
     const restore={...session,source:{...session.source,...page},key:current,panel,loadedPages:loadedPages.current};
     close(()=>onDetail(href,restore));
+  }
+  function togglePanel(){
+    if(closingRef.current||!panelMotion.toggle())return;
+    // Only panel navigation is guarded. Keep the neutral Enter shortcut
+    // available even while the information pane is folding away.
+    setOutgoing(null);toolbar.current?.focus({preventScroll:true});
   }
   function openInfo(href:string){
     if(changing||paging||closingRef.current||!image||!entry||href!==entry.href||requested.current.key!==current||requested.current.attempt!==attempt||visibility?.(entry)==='deleted'||image.status==='deleted')return;
@@ -261,12 +298,6 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
       else setVisible(true);
     }
   },[animateViewer]);
-  useEffect(()=>{
-    if(panel){setPanelMounted(true);return;}
-    if(!animateViewer){setPanelMounted(false);return;}
-    const timer=setTimeout(()=>setPanelMounted(false),viewerMotion.fadeOut + viewerMotion.delay);
-    return()=>clearTimeout(timer);
-  },[panel,animateViewer]);
   useEffect(()=>()=>{request.current?.abort();request.current=null;},[]);
   useEffect(()=>{
     if(closing||settled!==selection||!entry)return;
@@ -295,7 +326,7 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
     else setPage(old=>({...old,items:old.items.filter(item=>visibility(item)!=='deleted')}));
   },[visibility,page,entry]);
   async function move(direction:-1|1){
-    if(request.current||closingRef.current)return;
+    if(request.current||closingRef.current||panelMotion.isMoving())return;
     const from=requested.current.key;
     const neighbor=adjacentViewerEntry(page.items,from,direction);setPageError('');
     if(neighbor){select(neighbor.key);return;}
@@ -324,7 +355,7 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
   // Rebind after each commit so native key events always use the current page and entry.
   useLayoutEffect(()=>{
     if(closing||!dialog.current||!toolbar.current)return;
-    return bindViewerKeyboard(dialog.current,toolbar.current,direction=>void move(direction),()=>{if(entry)openInfo(entry.href);});
+    return bindViewerKeyboard(dialog.current,toolbar.current,direction=>void move(direction),()=>{if(entry)openInfo(entry.href);},togglePanel);
   });
   const stages:{state:ViewerReadState;image:ViewerImage;pending:boolean;outgoing:boolean;concealed:boolean}[]=[];
   if(outgoingVisible&&outgoing?.image)stages.push({state:outgoing,image:outgoing.image,pending:false,outgoing:true,concealed:false});
@@ -333,36 +364,38 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
   return <dialog ref={dialog} className="floating-image-viewer" data-visible={visible} data-closing={closing} aria-label="圖片瀏覽器" onCancel={e=>{if(e.target!==e.currentTarget)return;e.preventDefault();close();}}>
     <header ref={toolbar} tabIndex={-1} className="floating-image-toolbar" inert={closing}>
       <div className="viewer-navigation">
-        <button type="button" className="button viewer-nav-button" aria-label="上一張" disabled={paging||!canMove(-1)} onClick={()=>void move(-1)}><Icon name="chevron" className="viewer-prev-icon"/><span>上一張</span></button>
+        <button type="button" className="button viewer-nav-button" aria-label="上一張" disabled={panelMoving||paging||!canMove(-1)} onClick={()=>void move(-1)}><Icon name="chevron" className="viewer-prev-icon"/><span>上一張</span></button>
         <div className="viewer-position"><strong aria-live="polite">{index+1} <span>/ {page.items.length}</span></strong><small>{changing?'讀取中':'已載入'}</small></div>
-        <button type="button" className="button viewer-nav-button" aria-label="下一張" disabled={paging||!canMove(1)} onClick={()=>void move(1)}><span>下一張</span><Icon name="chevron"/></button>
+        <button type="button" className="button viewer-nav-button" aria-label="下一張" disabled={panelMoving||paging||!canMove(1)} onClick={()=>void move(1)}><span>下一張</span><Icon name="chevron"/></button>
       </div>
       <div className="viewer-toolbar-actions">
         <div className="viewer-source-group">
           {showProcessing&&processing?<ProcessingIndicator summary={processing} iconOnly onOpen={openProcessing}/>:<span className="viewer-processing-spacer" aria-hidden="true"/>}
           <span className="viewer-source muted small" title={session.source.label}>{session.source.label}</span>
         </div>
-        <button className="button viewer-tool-button" type="button" aria-expanded={panel} onClick={()=>{if(!panel)setPanelMounted(true);setPanel(v=>!v);}}>{panel?'收合資訊':'展開資訊'}</button>
+        <button className="button viewer-tool-button viewer-panel-toggle" type="button" aria-expanded={panel} aria-keyshortcuts="Space" aria-disabled={panelMoving||undefined} onClick={togglePanel}>{panel?'收合資訊':'展開資訊'}</button>
         <button className="button viewer-tool-button" type="button" onClick={()=>close()}><Icon name="close"/>關閉</button>
       </div>
     </header>
     {(pageError||paging||loadedPages.current>=12)&&<div className="viewer-notice">{pageError&&<p role="alert">{pageError}</p>}{paging&&<p role="status">正在讀取相鄰頁面…</p>}{loadedPages.current>=12&&<p className="small muted">已達本次跨頁載入上限，請返回集合繼續瀏覽。</p>}</div>}
-    <div className={'floating-image-layout'+(panelMounted?'':' panel-collapsed')} data-changing={changing} aria-busy={changing} inert={closing||changing}>
+    <div ref={layoutRef} style={layoutStyle} className={'floating-image-layout'+(panel?'':' panel-collapsed')} data-panel-moving={panelMoving} data-changing={changing} aria-busy={changing} inert={closing||changing}>
       <div className="viewer-media-slot">
         {!image&&<div className="floating-image-viewport viewer-empty"><Icon name="image"/><p role="status">{changing?'正在確認圖片與版本…':readState?.error??'目前無可讀取的授權圖片。'}</p>{!changing&&readState?.error&&<button className="button" onClick={()=>select(current)}>重新讀取</button>}</div>}
         {stages.map(stage=><div key={stage.state.attempt} className="viewer-stage-layer" data-pending={stage.pending} data-outgoing={stage.outgoing} inert={stage.pending||stage.outgoing} aria-hidden={stage.pending||stage.outgoing}
           onAnimationEnd={event=>{if(stage.outgoing&&event.target===event.currentTarget&&event.animationName==='viewer-image-swap')setOutgoing(old=>old===stage.state?null:old);}}>
-          <ImageStage image={stage.image} concealed={stage.concealed} move={d=>void move(d)} onSettled={decoded=>{if(!stage.pending||requested.current.attempt!==stage.state.attempt||closingRef.current)return;if(decoded)setDecodedAttempt(stage.state.attempt);else finishCandidate({...stage.state,image:null,error:'目前無可讀取的授權圖片。'});}}/>
+          <ImageStage image={stage.image} concealed={stage.concealed} active={!stage.pending&&!stage.outgoing&&!changing&&!closing} resetKey={attempt+':'+panel+':'+paging} move={d=>void move(d)} onSettled={decoded=>{if(!stage.pending||requested.current.attempt!==stage.state.attempt||closingRef.current)return;if(decoded)setDecodedAttempt(stage.state.attempt);else finishCandidate({...stage.state,image:null,error:'目前無可讀取的授權圖片。'});}}/>
         </div>)}
         {changing&&image&&!concealed&&<span className="viewer-switch-status small" role="status">正在讀取選取圖片；暫時顯示上一張。</span>}
       </div>
-      <aside ref={detailsRef} className="floating-image-details auto-scrollbar" hidden={!panelMounted} data-panel-visible={panel} inert={!panel} aria-label="圖片資訊">
+      <div className="viewer-info-clip" data-panel-visible={panel} data-panel-moving={panelMoving} inert={!panel} aria-hidden={!panel}>
+      <aside ref={detailsRef} className="floating-image-details auto-scrollbar" data-panel-visible={panel} aria-label="圖片資訊">
         <div className="viewer-info-slot">
           {!image&&<ViewerInformationPlaceholder title={entry?.title??'圖片'} loading={changing} actions={!!actions}/>}
           {stages.filter(stage=>!stage.outgoing).map(stage=><ViewerInformation key={stage.state.attempt} state={stage.state} entry={stage.pending?entry:displayedEntry} pending={stage.pending} decoded={!stage.pending||decodedAttempt===stage.state.attempt} concealed={stage.concealed}
             onReveal={()=>finishCandidate(stage.state,true)} onSummary={setToolbarSummary} onOpen={openProcessing} onDetail={openInfo} actions={actions} remove={remove}/>)}
         </div>
       </aside>
+      </div>
     </div>
   </dialog>;
 }

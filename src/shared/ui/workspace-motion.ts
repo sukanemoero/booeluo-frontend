@@ -6,14 +6,17 @@ import { useMotionAllowed } from './motion.ts';
  * its selected item and current mode; authorization remains with the caller. */
 export const ImageFocusContext=createContext(false);
 export function useImageFocus(){return useContext(ImageFocusContext);}
+// A tab/route change resets presentation zoom even if both tabs are unlocked.
+export const ImageViewScopeContext=createContext('');
+export function useImageViewScope(){return useContext(ImageViewScopeContext);}
 
 /** Local guarded transition: the first action commits immediately. Repeated
  * clicks are ignored, never queued. Reduced motion cancels the visual lock. */
-export function useWorkspaceToggle(){
-  const [full,setFull]=useState(false),[moving,setMoving]=useState(false);
+export function useWorkspaceToggle(initialFull=false,enabled=true){
+  const [full,setFull]=useState(initialFull),[moving,setMoving]=useState(false);
   const timer=useRef<ReturnType<typeof setTimeout>|null>(null);
   const busy=useRef(false);
-  const allowed=useMotionAllowed('workspace');
+  const allowed=useMotionAllowed('workspace')&&enabled;
   function release(){
     if(timer.current!==null)clearTimeout(timer.current);
     timer.current=null;busy.current=false;setMoving(false);
@@ -23,12 +26,13 @@ export function useWorkspaceToggle(){
     return ()=>{if(timer.current!==null)clearTimeout(timer.current);timer.current=null;busy.current=false;};
   },[allowed]);
   function toggle(){
-    if(allowed&&busy.current)return;
+    if(allowed&&busy.current)return false;
     if(allowed){
       busy.current=true;setMoving(true);
       timer.current=setTimeout(release,workspaceGuardMs());
     }
     setFull(value=>!value);
+    return true;
   }
-  return {full,moving:allowed&&moving,toggle};
+  return {full,moving:allowed&&moving,isMoving:()=>allowed&&busy.current,toggle};
 }
