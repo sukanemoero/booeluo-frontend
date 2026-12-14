@@ -475,8 +475,8 @@ Subject/Region coordinates are small inline read-only metadata under the title:
 normalized model edges (0–1000) versus oriented-original pixel boxes. Empty
 region sets, entity groups and comparison lists are omitted; failures and
 actual evidence remain accessible. The main picture shades to 40% after a
-150ms stable-view debounce; then boxes scale .8–1 and fade in over 100ms
-with 25ms staggering capped at 100ms. Selection and tab changes are immediate.
+150ms stable-view debounce; then boxes scale .9–1 and fade in over 100ms
+with 60ms staggering capped at 240ms. Selection and tab changes are immediate.
 Only verified same-source geometry may briefly fade out; stale/invalidated
 media never remains interactive. Reduced motion skips entry/exit animations.
 Nonessential crop decoding is canceled before launch on rapid tab changes.

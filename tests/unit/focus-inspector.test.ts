@@ -5,9 +5,14 @@ import { relationshipScore,relationshipDisplayScore,compareRelationshipScores,re
 test('focus motion has bounded delays independent of selection',()=>{
   assert.equal(annotationMotion.settle,150);
   assert.equal(annotationDelay(0,true),120);
-  assert.equal(annotationDelay(1,true),145);
-  assert.equal(annotationDelay(200,true),220);
-  assert.equal(annotationDelay(200,false),100);
+  assert.equal(annotationMotion.stagger,60);
+  assert.equal(annotationMotion.maxStagger,240);
+  assert.equal(annotationDelay(1,true),180);
+  assert.equal(annotationDelay(2,true),240);
+  assert.equal(annotationDelay(3,true),300);
+  assert.equal(annotationDelay(4,true),360);
+  assert.equal(annotationDelay(200,true),360);
+  assert.equal(annotationDelay(200,false),240);
 });
 test('scores retain metric and space and only compare an explicit raw cutoff',()=>{
   const close=relationshipScore('visual-embedding:s',{score_kind:'distance',raw_score:0.041,metric:'cosine',max_distance:0.3,rank:0});

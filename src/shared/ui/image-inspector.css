@@ -98,7 +98,7 @@
 .annotation-layer[data-revealed=false] .annotation-box{pointer-events:none}
 .annotation-box[data-dimmed=true]{opacity:.22}
 .annotation-box[data-active=true]{z-index:2}
-.annotation-ink{position:absolute;inset:0;display:block;box-sizing:border-box;border:2px solid currentColor;pointer-events:none;opacity:0;transform:scale(.8);transform-origin:center}
+.annotation-ink{position:absolute;inset:0;display:block;box-sizing:border-box;border:2px solid currentColor;pointer-events:none;opacity:0;transform:scale(.9);transform-origin:center}
 .annotation-layer[data-revealed=true] .annotation-ink{animation:annotation-enter 100ms ease-out var(--annotation-delay,0ms) both}
 .annotation-box[data-active=true] .annotation-ink{border-width:3px}
 .annotation-flash{position:absolute;inset:0;background:currentColor;opacity:0}
@@ -106,7 +106,7 @@
 .annotation-label,.annotation-ghost-box>span{position:absolute;top:0;left:0;color:#141719;font-size:11px;line-height:16px;padding:0 4px;white-space:nowrap}
 .annotation-ghost{position:absolute;inset:0;pointer-events:none;animation:annotation-exit 120ms ease-out both}
 .annotation-ghost-box{position:absolute;box-sizing:border-box;border:2px solid}
-@keyframes annotation-enter{from{opacity:0;transform:scale(.8)}to{opacity:1;transform:scale(1)}}
+@keyframes annotation-enter{from{opacity:0;transform:scale(.9)}to{opacity:1;transform:scale(1)}}
 @keyframes annotation-flash{from{opacity:.2}to{opacity:0}}
 @keyframes annotation-exit{from{opacity:1}to{opacity:0}}
 .annotation-coordinates{display:block;font-size:.72rem;line-height:1.4;color:var(--muted);font-variant-numeric:tabular-nums;overflow-wrap:anywhere;margin-inline:6px}
