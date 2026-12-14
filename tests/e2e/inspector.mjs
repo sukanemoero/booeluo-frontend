@@ -16,7 +16,7 @@ try{
   const asset='00000000-0000-4000-8000-000000000001',snap='00000000-0000-4000-8000-000000000002',obs='00000000-0000-4000-8000-000000000003',other='00000000-0000-4000-8000-000000000004';
   const prov={observation_id:obs,source_kind:'model',source_ref:'vision-fixture'};
   const manyTags=Array.from({length:450},(_,i)=>({tag:'fixture_tag_'+i,namespace:'booru',state:'candidate',evidence:Array.from({length:16},()=>({...prov,score_kind:'uncalibrated',raw_score:0.314159}))}));
-  const snapshot=revision=>({id:snap,asset_id:asset,revision,version:1,policy_version:'fixture',observation_ids:[obs],content:{caption:{...prov,text:'Snapshot adopted caption'},tags:[{tag:'night',namespace:'booru',state:'accepted_by_policy',evidence:[]}],tag_candidates:[{tag:'cold_light',namespace:'booru',state:'candidate',evidence:[]},...manyTags],suppressed_tags:[],entities:[],classifications:[{...prov,value:{taxonomy:'vision-taxonomy-v2',subject_input_artifact_id:other,domain:'illustration',understanding:{content_kind:'scene',real_person_count:'none',fictional_character_count:'one',facets:[{dimension:'appearance',state:'unknown',tags:[]},{dimension:'clothing',state:'present',tags:['black_dress']}],impressions:[{kind:'atmosphere',description:'Quiet mood',tags:['quiet'],evidence_tags:['black_dress']}]},subject_analysis:{coverage:'visible',subjects:[{id:'s1',kind:'character',box:[10,20,300,400],facets:[]}],relations:[]}}}]}});
+  const snapshot=revision=>({id:snap,asset_id:asset,revision,version:1,policy_version:'fixture',observation_ids:[obs],content:{caption:{...prov,text:'Snapshot adopted caption'},tags:[{tag:'night',namespace:'booru',state:'accepted_by_policy',evidence:[]}],tag_candidates:[{tag:'cold_light',namespace:'booru',state:'candidate',evidence:[]},{tag:'blue_bow',namespace:'general',state:'candidate',evidence:[]},{tag:'fixture_character',namespace:'character',state:'candidate',evidence:[]},...manyTags],suppressed_tags:[],entities:[],classifications:[{...prov,value:{taxonomy:'vision-taxonomy-v2',subject_input_artifact_id:other,domain:'illustration',understanding:{content_kind:'scene',real_person_count:'none',fictional_character_count:'one',facets:[{dimension:'appearance',state:'unknown',tags:[]},{dimension:'clothing',state:'present',tags:['black_dress']}],impressions:[{kind:'atmosphere',description:'Quiet mood',tags:['quiet'],evidence_tags:['black_dress']}]},subject_analysis:{coverage:'visible',subjects:[{id:'s1',kind:'character',box:[10,20,300,400],facets:[]}],relations:[]}}}]}});
   const post={id:1,instance_id:'demo',tags:['white_hair','artist_name','night','untyped','x'.repeat(180)],tag_types:{white_hair:'general',artist_name:'artist',night:'general'},rating:'s',width:512,height:768,source:'fixture',processing:{asset_id:asset,revision:2},media:{sample:'/v1/booru/posts/1/media/sample'}};
   const pixel=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3iUAAAAASUVORK5CYII=','base64');
   const originalPath=`/v1/assets/${asset}/media/original`;
@@ -99,7 +99,15 @@ try{
   await inspector.getByText('Quiet mood',{exact:true}).waitFor();
   await inspector.getByText('black dress',{exact:true}).waitFor();
   await page.getByRole('button',{name:'標籤',exact:true}).click();
-  await inspector.getByText('booru:cold_light',{exact:true}).waitFor();
+  await inspector.getByText('cold light',{exact:true}).waitFor();
+  const generalGroup=inspector.locator('.namespaced-tag-group[data-namespace="general"]');
+  await generalGroup.getByText('blue bow',{exact:true}).waitFor();
+  assert.equal(await generalGroup.getAttribute('data-tag-tone'),'general');
+  assert.equal(await generalGroup.getByTitle('general:blue_bow').count(),1);
+  const characterGroup=inspector.locator('.namespaced-tag-group[data-namespace="character"]');
+  await characterGroup.getByText('fixture character',{exact:true}).waitFor();
+  assert.notEqual(await generalGroup.locator('.inspector-chip').first().evaluate(e=>getComputedStyle(e).color),await characterGroup.locator('.inspector-chip').first().evaluate(e=>getComputedStyle(e).color));
+  assert.equal(await inspector.getByText('general:blue_bow',{exact:true}).count(),0);
   assert.equal(await inspector.getByTestId('snapshot-tag-evidence-list').count(),0,'closed evidence must not mount its list');
   // Use the actual disclosure button for the candidate section; adopted list
   // and suppressed list must remain unmounted.

@@ -1,6 +1,7 @@
 import { Component,useState,type ReactNode } from 'react';
 import { CollapsibleSection, PropertyList, TechnicalDetails } from '../../shared/ui/Information.tsx';
 import { TagChips } from '../../shared/ui/TagChips.tsx';
+import { NamespacedTagChips } from '../../shared/ui/NamespacedTagChips.tsx';
 import { Badge } from '../../shared/ui/common.tsx';
 import type { Facet, Understanding } from './evidence-model.ts';
 import type { Classification, Provenance, SnapshotContent, SnapshotTag } from './snapshot-model.ts';
@@ -94,7 +95,7 @@ function TagEvidenceList({tags}:{tags:readonly SnapshotTag[]}){
 function TagSection({ title, tags, note }: { title: string; tags: readonly SnapshotTag[] | null; note: string }) {
   const [limit,setLimit]=useState(120);
   return <section className="inspector-stack"><div className="inspector-heading"><h3>{title}</h3><span className="muted small">{tags?.length ?? '未知'}</span></div><p className="muted small">{note}</p>
-    {tags === null ? <p>未回報。</p> : <><TagChips tags={tags.slice(0,limit).map(t => (t.namespace ? t.namespace+':' : '')+t.tag)} raw empty="沒有紀錄"/>
+    {tags === null ? <p>未回報。</p> : <><NamespacedTagChips tags={tags.slice(0,limit)}/>
       {tags.length>limit&&<button type="button" className="button small-button" onClick={()=>setLimit(n=>n+120)}>顯示更多標籤（還有 {tags.length-limit} 個）</button>}
       {!!tags.length&&<CollapsibleSection title="逐標籤狀態與來源" deferContent><TagEvidenceList tags={tags}/></CollapsibleSection>}
     </>}
