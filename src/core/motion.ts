@@ -9,6 +9,7 @@ export const motionFlags = {
     gallery: true, list: true, tooltip: true, jobProgress: true,
     uploadRow: true, uploadProgress: true, viewer: true, inspectorTab: true,
     inspectorCrop: true, annotation: true, mediaViewport: true, loading: true,
+    workspace: true, reveal: true, resize: true, scrollbar: true, overlayControl: true,
   },
 };
 export type MotionEffect = keyof typeof motionFlags.effects;
@@ -22,6 +23,7 @@ export const motionPolicy = {
   gallery: 'visual', list: 'visual', tooltip: 'visual', jobProgress: 'visual',
   uploadRow: 'guarded', uploadProgress: 'visual', viewer: 'visual', inspectorTab: 'visual',
   inspectorCrop: 'visual', annotation: 'visual', mediaViewport: 'visual', loading: 'visual',
+  workspace: 'guarded', reveal: 'visual', resize: 'visual', scrollbar: 'visual', overlayControl: 'visual',
 } as const satisfies Record<MotionEffect, 'guarded' | 'visual'>;
 export const motionTiming = {
   controls: { delay: 40, duration: 120, press: 80 },
@@ -41,6 +43,11 @@ export const motionTiming = {
   annotation: { settle: 150, shade: 120, enter: 100, stagger: 60, maxStagger: 240, exit: 120, restore: 180, dim: 90, dimDelay: 40 },
   mediaViewport: { delay: 20, transform: 220, reveal: 160 },
   loading: { delay: 120, duration: 1000 },
+  workspace: { delay: 20, duration: 280, panel: 180, cooldown: 320 },
+  reveal: { settle: 80, maxWait: 300, delay: 20, duration: 180 },
+  resize: { delay: 20, duration: 240 },
+  scrollbar: { idle: 600, enter: 120, exit: 180 },
+  overlayControl: { duration: 150 },
 } as const satisfies Record<MotionEffect, Readonly<Record<string, number>>>;
 /** Avoid layout animation of long/offscreen jumps or unbounded lists. */
 export const motionLimits = { listRows: 48, listDistance: 320 } as const;

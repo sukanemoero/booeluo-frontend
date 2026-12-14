@@ -10,6 +10,7 @@ import { adjacentViewerEntry, extendViewerPage, viewerConcealed } from './index.
 import type { ViewerCollection, ViewerEntry, ViewerImage, ViewerPage, ViewerRatingMode } from './index.ts';
 import { bindViewerKeyboard, reducedViewerMotion, scheduleViewerSelection, viewerMotion } from './interaction.ts';
 import { useMotionAllowed } from '../../shared/ui/motion.ts';
+import { useAutoScrollbar } from '../../shared/ui/auto-scrollbar.ts';
 import './viewer.css';
 
 export type ViewerSession = Readonly<{ source: ViewerCollection; key: string; origin: HTMLElement; panel?: boolean; loadedPages?: number }>;
@@ -90,6 +91,8 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
 }) {
   const dialog=useRef<HTMLDialogElement>(null);
   const toolbar=useRef<HTMLElement>(null);
+  const detailsRef=useRef<HTMLElement>(null);
+  useAutoScrollbar(detailsRef);
   const [page,setPage]=useState<ViewerPage>(session.source);
   const [selection,setSelection]=useState({key:session.key,attempt:0});
   const requested=useRef(selection);
@@ -316,7 +319,7 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
         </div>)}
         {changing&&image&&!concealed&&<span className="viewer-switch-status small" role="status">正在讀取選取圖片；暫時顯示上一張。</span>}
       </div>
-      <aside className="floating-image-details" hidden={!panelMounted} data-panel-visible={panel} inert={!panel} aria-label="圖片資訊">
+      <aside ref={detailsRef} className="floating-image-details auto-scrollbar" hidden={!panelMounted} data-panel-visible={panel} inert={!panel} aria-label="圖片資訊">
         <div className="viewer-detail-heading">
           <span className="viewer-eyebrow">PICTURE DETAILS</span>
           <h2>{image?.title??displayedEntry?.title??entry?.title??'圖片'}</h2>

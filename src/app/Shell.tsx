@@ -7,6 +7,7 @@ import { t } from '../shared/text.ts';
 import { Link, useNavigate } from '../shared/navigation.tsx';
 import { Icon, type IconName } from '../shared/ui/Icon.tsx';
 import { useInformationDensity } from '../shared/ui/Information.tsx';
+import { parseRoute } from './route.ts';
 type NavItem = { path: string; label: string; icon: IconName };
 export function Shell({ config, status, location, children, uploadPanel }: { config: RuntimeConfig; status: StatusController; location: string; children: ReactNode; uploadPanel: ReactNode }) {
   const navigate = useNavigate();
@@ -49,7 +50,8 @@ export function Shell({ config, status, location, children, uploadPanel }: { con
     : snapshot.state === 'degraded' ? { text: '後端已回應，但部分功能受限或尚未確認。', label: 'DEGRADED' }
     : snapshot.state === 'unknown' ? { text: snapshot.checking ? '正在檢查後端服務。' : '尚未確認後端狀態，請查看系統診斷。', label: 'CHECKING / UNKNOWN' }
     : null;
-  return <div className="app-shell" data-information-density={density}>
+  const routePage=parseRoute(location).page;
+  return <div className="app-shell" data-information-density={density} data-image-workspace={routePage==='post'||routePage==='asset'}>
     <a className="skip-link" href="#main-content">{t.skip}</a>
     <aside className="sidebar">{nav()}</aside>
     <dialog ref={dialog} className="mobile-dialog" aria-label={t.menu} onClose={() => { setMobile(false); menuButton.current?.focus(); }} onClick={(event) => { if (event.target === event.currentTarget) close(); }}><div className="mobile-sidebar"><button className="icon-button mobile-close" aria-label={t.close} onClick={close}><Icon name="close" /></button>{nav()}</div></dialog>

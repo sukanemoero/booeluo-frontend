@@ -217,3 +217,44 @@
 @media(prefers-reduced-motion:reduce){
   .media-viewport-stage{transition:none}
 }
+
+/* Image workstation: a fixed preview anchor and an independently scrolling
+ * inspector. The right pane stays mounted while its grid track collapses. */
+.image-workspace .image-detail-layout{
+  grid-template-columns:minmax(0,1fr) 10px minmax(0,var(--image-inspector-width,40%));
+  gap:0;min-height:0;
+}
+.image-detail-layout .image-media{position:relative;min-width:0}
+.image-inspector-slot{min-width:0;min-height:0;overflow:hidden}
+.image-inspector-slot>.image-inspector{width:var(--image-inspector-width,100%);height:100%;display:flex;flex-direction:column;overflow:hidden;min-height:0;gap:8px;scrollbar-gutter:auto}
+.image-inspector-fixed{display:grid;gap:8px;flex:none;min-width:0;overflow-wrap:anywhere}
+.image-inspector-identity{display:flex;align-items:baseline;gap:10px;min-width:0}
+.image-inspector-identity h1{font-size:1rem;line-height:1.35;margin:0;font-weight:650}
+.image-inspector-identity span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.image-inspector-scroll{flex:1;min-height:0;min-width:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding-inline-end:4px}
+.image-splitter{display:grid;place-items:center;cursor:col-resize;touch-action:none;min-width:0;overflow:hidden}
+.image-splitter::before{content:'';width:3px;height:42px;border-radius:4px;background:var(--muted);opacity:.4}
+.image-splitter:hover::before,.image-splitter:focus-visible::before{opacity:1;background:var(--focus-marker)}
+.image-workspace[data-full-image=true] .image-detail-layout{grid-template-columns:minmax(0,1fr) 0px minmax(0,0px)}
+.image-workspace[data-full-image=true] .image-inspector-slot{opacity:0;visibility:hidden;pointer-events:none}
+.image-workspace[data-workspace-moving=true] .image-detail-layout{transition:grid-template-columns var(--motion-workspace-duration) var(--motion-easing-standard) var(--motion-workspace-delay),grid-template-rows var(--motion-workspace-duration) var(--motion-easing-standard) var(--motion-workspace-delay)}
+.image-workspace[data-workspace-moving=true] .image-inspector-slot{transition:opacity var(--motion-workspace-panel) var(--motion-easing-ease-out) var(--motion-workspace-delay),visibility 0s linear}
+.image-workspace[data-workspace-moving=true][data-full-image=true] .image-inspector-slot{visibility:visible}
+.image-workspace:is([data-workspace-moving=true],[data-resizing=true]) .media-viewport-stage{transition:none}
+.image-focus-toggle{position:absolute;z-index:4;top:18px;left:18px;width:36px;height:36px;border:0;border-radius:6px;display:grid;place-items:center;background:transparent;color:#fff;filter:drop-shadow(0 1px 2px #111);opacity:0;cursor:pointer;transition:opacity var(--motion-overlay-control-duration) var(--motion-easing-ease-out),background-color var(--motion-overlay-control-duration) var(--motion-easing-ease-out)}
+.image-focus-toggle>.icon{width:22px;height:22px}
+.image-media:hover>.image-focus-toggle{opacity:.5}
+.image-media>.image-focus-toggle:hover,.image-media>.image-focus-toggle:focus-visible{opacity:1;background:#1c211c99}
+.image-focus-toggle[aria-disabled=true]{cursor:default}
+.image-workspace-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:34px;margin-bottom:8px;flex:none}
+.image-workspace-toolbar .back-link{margin:0}
+@media(hover:none){.image-focus-toggle{opacity:.5}}
+@media(forced-colors:active){.image-focus-toggle{opacity:1;color:ButtonText;background:ButtonFace;filter:none}}
+@container(max-width:880px){
+  .image-workspace .image-detail-layout{height:auto;grid-template-columns:minmax(0,1fr);grid-template-rows:auto 0px minmax(0,1fr);gap:0}
+  .image-splitter{visibility:hidden}
+  .image-inspector-slot>.image-inspector{width:100%;height:auto;overflow:visible}
+  .image-inspector-scroll{overflow:visible;scrollbar-gutter:auto}
+  .image-workspace[data-full-image=true] .image-detail-layout{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 0px minmax(0,0fr)}
+  .image-workspace[data-full-image=true] .image-media{height:clamp(340px,80dvh,1000px)}
+}

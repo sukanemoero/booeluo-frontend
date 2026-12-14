@@ -1,4 +1,5 @@
 import { useMotionAllowed } from './motion.ts';
+import { useImageFocus } from './workspace-motion.ts';
 import { createContext,useContext,useLayoutEffect,useMemo,useRef,useState,useCallback,type ReactNode,type CSSProperties } from 'react';
 import { MediaViewport } from './MediaViewport.tsx';
 import { annotationMotion,annotationDelay } from '../../core/annotation-motion.ts';
@@ -123,6 +124,7 @@ function AnnotationOverlay({layer,enabled,mode,ready}:{layer:AnnotationLayer;ena
  * changed media identity never retains its prior original. */
 export function ImageDetailImage({src,originalSrc,alt,fallback}:{src:string|null;originalSrc:string|null;alt:string;fallback?:ReactNode}){
   const context=useImageAnnotation(),layer=context?.layer??null,mode=context?.mode??null;
+  const full=useImageFocus();
   const animate=useMotionAllowed('annotation');
   const [cached,setCached]=useState<{layer:AnnotationLayer;src:string|null}|null>(null);
   useLayoutEffect(()=>{
@@ -134,7 +136,7 @@ export function ImageDetailImage({src,originalSrc,alt,fallback}:{src:string|null
   },[layer,mode,src,cached,animate]);
   const shown=layer??(cached&&cached.src===src&&cached.layer.mode!==mode&&animate?cached.layer:null);
   const overlay=shown?{source:shown.source,size:shown.size,render:(ready:boolean)=><AnnotationOverlay key={shown.source+':'+shown.size.width+':'+shown.size.height} layer={shown} enabled={!!layer} mode={mode} ready={ready}/>} :null;
-  return <MediaViewport src={src} originalSrc={originalSrc} alt={alt} locked={mode!==null} overlay={overlay}
+  return <MediaViewport src={src} originalSrc={originalSrc} alt={alt} locked={!full&&mode!==null} overlay={full?null:overlay}
     fallback={fallback??<p>沒有可讀取的授權圖片。</p>}
     annotationControls={layer?<div className="annotation-toolbar"><span className="small muted">{layer.mode==='subjects'?'主體標記 · 僅可點選':'關聯區域 · 僅可點選'}</span><button type="button" className="button small-button" disabled={!context?.selected} onClick={()=>context?.select(null)}>顯示全部</button></div>:null}/>;
 }

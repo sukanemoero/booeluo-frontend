@@ -1,0 +1,18 @@
+/* Keep the native gutter and input behavior. Hiding the thumb does not
+ * change overflow, viewport width, or the scroll position. */
+.auto-scrollbar {
+  scrollbar-width:thin;
+  scrollbar-gutter:stable;
+  scrollbar-color:transparent transparent;
+  transition:scrollbar-color var(--motion-scrollbar-exit) var(--motion-easing-ease-out);
+}
+.auto-scrollbar:hover {
+  scrollbar-color:color-mix(in srgb,var(--muted) 45%,transparent) transparent;
+  transition-duration:var(--motion-scrollbar-enter);
+}
+.auto-scrollbar[data-scroll-active],.auto-scrollbar[data-scroll-thumb],.auto-scrollbar:focus-visible {
+  scrollbar-color:var(--muted) transparent;
+  transition-duration:var(--motion-scrollbar-enter);
+}
+@media(forced-colors:active){.auto-scrollbar{scrollbar-color:auto;scrollbar-width:auto;}}
+@media(hover:none){.auto-scrollbar{scrollbar-color:color-mix(in srgb,var(--muted) 45%,transparent) transparent;}}

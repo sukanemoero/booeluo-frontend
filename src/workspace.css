@@ -1,0 +1,11 @@
+/* Only the active Post/Asset route gets the desktop workstation shell. The
+ * actual topbar and connection banner consume their own flex heights. */
+@media(min-width:1120px) and (min-height:600px){
+  .app-shell[data-image-workspace=true] .main-shell{height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+  .app-shell[data-image-workspace=true] :is(.topbar,.connection-banner){flex:none}
+  .app-shell[data-image-workspace=true] .main-content{display:flex;flex-direction:column;flex:1;min-height:0;width:100%;max-width:none;margin:0;padding:12px 16px 16px;overflow:auto}
+  .app-shell[data-image-workspace=true] .main-content>.viewer-route-frame:not([hidden]){display:flex;flex-direction:column;flex:1;min-height:0}
+  .app-shell[data-image-workspace=true] .viewer-route-frame:not([hidden])>.image-annotation-root{flex:1;min-height:0;display:flex;flex-direction:column}
+  .app-shell[data-image-workspace=true] .image-annotation-root>.image-workspace{flex:1;min-height:0;display:flex;flex-direction:column}
+  .app-shell[data-image-workspace=true] .image-workspace>.image-detail-layout{flex:1;height:auto;min-height:0}
+}

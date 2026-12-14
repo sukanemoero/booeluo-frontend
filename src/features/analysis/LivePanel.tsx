@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AssetRef } from '../../core/contracts.ts';
 import { safeError } from '../../core/errors.ts';
 import { useRequest } from '../../shared/use-request.ts';
-import { Badge,Loading, OfflineState, PageHeader } from '../../shared/ui/common.tsx';
+import { Badge,Loading, OfflineState } from '../../shared/ui/common.tsx';
 import { Link } from '../../shared/navigation.tsx';
 import { TransferApprovalControl } from './TransferApprovalControl.tsx';
 import { refreshPlans } from './live.ts';
@@ -77,9 +77,8 @@ export function AssetDetailPage({api,id,revision,deletion=null,ratingDisplay='sh
   const processing=useProcessingSummary(data?.assetId??null,rev,visible&&route.active);
   const indicatorProps=route.openDetail?{onOpen:route.openDetail}:{};
   const target=a?.post&&current?{ref:a.post,asset:{assetId:a.id,contentRevision:String(rev),generation:String(a.generation)}}:null;
-  return <><ViewerBackLink>返回圖庫</ViewerBackLink>
-    <PageHeader eyebrow="LIBRARY / IMAGE" title={a?.post?'#'+a.post.postId:'Image '+id.slice(0,8)} description={rev===null?'':(current?'Revision ':'歷史 Revision ')+rev} action={<div className="button-row">{visible&&<ProcessingIndicator summary={processing} iconOnly {...indicatorProps}/>}<button className="button" onClick={result.refresh}>重新讀取</button></div>}/>
-    {result.phase==='loading'?<Loading/>:result.phase==='error'?<OfflineState error={result.error} retry={result.refresh}/>:data&&a&&rev!==null&&(!visible?<DeletionControls controller={deletion} target={target}/>:<ImageDetail key={a.id+':'+rev} tab={tab} onTab={next=>{setTab(next);if(next==='tags')setTagsVisited(true);}}
+  return <><div className="image-workspace-toolbar"><ViewerBackLink>返回圖庫</ViewerBackLink><button type="button" className="button small-button" onClick={result.refresh}>重新讀取</button></div>
+    {result.phase==='loading'?<Loading/>:result.phase==='error'?<OfflineState error={result.error} retry={result.refresh}/>:data&&a&&rev!==null&&(!visible?<DeletionControls controller={deletion} target={target}/>:<ImageDetail key={a.id+':'+rev} tab={tab} identity={<div className="image-inspector-identity"><h1>{a.post?'#'+a.post.postId:'Image '+id.slice(0,8)}</h1><span className="muted small">{a.post?.instanceId??a.id}</span></div>} onTab={next=>{setTab(next);if(next==='tags')setTagsVisited(true);}}
       media={<>{!current?<p>歷史版本不顯示目前媒體。</p>:concealed?<p>依內容分級偏好遮蔽圖片。</p>:<ImageDetailImage src={a.media.sample??a.media.preview??a.media.original??null} originalSrc={a.media.original??null} alt="目前授權資產"/>}
       </>}
       summary={<><div className="inspector-heading"><Badge>{current?'目前版本':'歷史版本'}</Badge><span className="small muted">Revision {rev}</span></div><ProcessingIndicator summary={processing} {...indicatorProps}/></>}>

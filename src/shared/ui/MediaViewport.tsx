@@ -1,4 +1,5 @@
 import { useLayoutEffect,useRef,useState,type PointerEvent,type ReactNode } from 'react';
+import { useImageFocus } from './workspace-motion.ts';
 import { boundView,containSize,fitView,pixelZoom,zoomAt,zoomRange,type MediaView,type Size } from '../../core/media-viewport.ts';
 
 type Overlay=Readonly<{source:string;size:Size;render:(ready:boolean)=>ReactNode}>;
@@ -13,6 +14,7 @@ export function MediaViewport({src,originalSrc,alt,locked,overlay,annotationCont
   src:string|null;originalSrc:string|null;alt:string;locked:boolean;
   overlay:Overlay|null;annotationControls:ReactNode;fallback:ReactNode;
 }){
+  const full=useImageFocus();
   const frame=useRef<HTMLDivElement>(null),stage=useRef<HTMLDivElement>(null);
   const [viewport,setViewport]=useState<Size>(emptySize);
   const [view,setView]=useState<MediaView>(fitView);
@@ -22,6 +24,8 @@ export function MediaViewport({src,originalSrc,alt,locked,overlay,annotationCont
   const [baseFailed,setBaseFailed]=useState<string|null>(null),[alternateFailed,setAlternateFailed]=useState<string|null>(null);
   const [attempt,setAttempt]=useState(0);
   const drag=useRef<{id:number;x:number;y:number;view:MediaView}|null>(null);
+  const saved=useRef<{view:MediaView;original:boolean;actual:boolean}|null>(null);
+  const previousFull=useRef(false);
 
   useLayoutEffect(()=>{
     const node=frame.current;
@@ -70,6 +74,12 @@ export function MediaViewport({src,originalSrc,alt,locked,overlay,annotationCont
     if(id!==undefined&&frame.current?.hasPointerCapture(id))frame.current.releasePointerCapture(id);
     setDirect(false);
   }
+  useLayoutEffect(()=>{
+    if(previousFull.current===full)return;
+    previousFull.current=full;stopDrag();
+    if(full){saved.current={view,original,actual};setView(fitView);setActual(false);}
+    else if(saved.current){const old=saved.current;saved.current=null;setView(locked?fitView:old.view);setOriginal(old.original);setActual(!locked&&old.actual);}
+  },[full]);
   // The lock is also enforced in the rendered transform and every input handler,
   // not only in an effect after the tab changes.
   useLayoutEffect(()=>{
