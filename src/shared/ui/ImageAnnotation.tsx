@@ -1,4 +1,4 @@
-import { motionAllowed } from './motion.ts';
+import { useMotionAllowed } from './motion.ts';
 import { createContext,useContext,useLayoutEffect,useMemo,useRef,useState,useCallback,type ReactNode,type CSSProperties } from 'react';
 import { MediaViewport } from './MediaViewport.tsx';
 import { annotationMotion,annotationDelay } from '../../core/annotation-motion.ts';
@@ -56,23 +56,23 @@ export function AnnotationCropSelect({item,children}:{item:Pick<AnnotationItem,'
   return <button type="button" className="annotation-crop-select" aria-label={'聚焦 '+item.label+' 的裁切預覽'} aria-pressed={active} disabled={!usable}
     style={active?{borderColor:item.color}:undefined} onClick={()=>context?.select(active?null:item.key)} onPointerEnter={()=>context?.hover(item.key)} onPointerLeave={()=>context?.hover(null)}>{children}</button>;
 }
-function reducedMotion(){return !motionAllowed('annotation');}
 
 /** One debounced reveal per stable layer, one non-interactive outgoing layer.
  * Selection/hover are intentionally not dependencies of this scheduler. */
 function useFocusMotion(layer:AnnotationLayer,active:boolean,mode:AnnotationMode|null,ready:boolean){
+  const reduced = !useMotionAllowed('annotation');
   const [dark,setDark]=useState(false);
   const darkRef=useRef(false);
   const [reveal,setReveal]=useState<{layer:AnnotationLayer;needsShade:boolean}|null>(null);
   const [ghost,setGhost]=useState<AnnotationLayer|null>(null);
   const last=useRef<{layer:AnnotationLayer;finishedAt:number}|null>(null);
   useLayoutEffect(()=>{
-    const reduced=reducedMotion(),prior=last.current;
+    const prior=last.current;
     last.current=null;
     setReveal(null);
     // A rapid change cancels unfinished entry rather than flashing unseen boxes.
     setGhost(!reduced&&ready&&prior&&prior.finishedAt<=performance.now()&&(!active||prior.layer!==layer)?prior.layer:null);
-    const ghostTimer=setTimeout(()=>setGhost(null),annotationMotion.exit);
+    const ghostTimer=reduced?undefined:setTimeout(()=>setGhost(null),annotationMotion.exit);
     let timer:ReturnType<typeof setTimeout>|undefined;
     if(!ready||!mode){
       darkRef.current=false;setDark(false);
@@ -87,8 +87,8 @@ function useFocusMotion(layer:AnnotationLayer,active:boolean,mode:AnnotationMode
     }
     // Switching annotation tabs can retain shade while the next verified
     // layer loads. An absent layer is released by ImageDetailImage promptly.
-    return ()=>{clearTimeout(ghostTimer);if(timer!==undefined)clearTimeout(timer);};
-  },[layer,active,mode,ready]);
+    return ()=>{if(ghostTimer!==undefined)clearTimeout(ghostTimer);if(timer!==undefined)clearTimeout(timer);};
+  },[layer,active,mode,ready,reduced]);
   return {dark,reveal:reveal?.layer===layer&&active?reveal:null,ghost};
 }
 function GhostBoxes({layer}:{layer:AnnotationLayer}){
@@ -101,6 +101,7 @@ function AnnotationOverlay({layer,enabled,mode,ready}:{layer:AnnotationLayer;ena
   const context=useImageAnnotation();
   const active=context?.hovered??context?.selected;
   const motion=useFocusMotion(layer,enabled,mode,ready);
+  const animate=useMotionAllowed('annotation');
   return <>
       <div className="annotation-shade" data-dark={motion.dark} aria-hidden="true"/>
       {motion.ghost&&<GhostBoxes key={motion.ghost.mode} layer={motion.ghost}/>}
@@ -108,7 +109,7 @@ function AnnotationOverlay({layer,enabled,mode,ready}:{layer:AnnotationLayer;ena
         {layer.items.map((item,index)=>{
           const style=annotationPercent(layer.size,item.box);
           if(!style)return null;
-          const delay=annotationDelay(index,motion.reveal?.needsShade??true);
+          const delay=animate?annotationDelay(index,motion.reveal?.needsShade??true):0;
           return <button key={item.key} type="button" className="annotation-box" data-annotation-id={item.key} data-active={active===item.key} data-dimmed={!!active&&active!==item.key} aria-label={'定位 '+item.label} aria-pressed={context?.selected===item.key}
             tabIndex={motion.reveal?0:-1} style={{...style,color:item.color,'--annotation-delay':delay+'ms'} as CSSProperties} onPointerEnter={()=>context?.hover(item.key)} onPointerLeave={()=>context?.hover(null)} onClick={()=>context?.select(item.key,true)}>
             <span className="annotation-ink" aria-hidden="true"><span className="annotation-flash"/><span className="annotation-label" style={{background:item.color}}>{item.label}</span></span>
@@ -122,15 +123,16 @@ function AnnotationOverlay({layer,enabled,mode,ready}:{layer:AnnotationLayer;ena
  * changed media identity never retains its prior original. */
 export function ImageDetailImage({src,originalSrc,alt,fallback}:{src:string|null;originalSrc:string|null;alt:string;fallback?:ReactNode}){
   const context=useImageAnnotation(),layer=context?.layer??null,mode=context?.mode??null;
+  const animate=useMotionAllowed('annotation');
   const [cached,setCached]=useState<{layer:AnnotationLayer;src:string|null}|null>(null);
   useLayoutEffect(()=>{
     if(layer){if(cached?.layer!==layer||cached.src!==src)setCached({layer,src});return;}
     if(!cached)return;
-    if(cached.src!==src||cached.layer.mode===mode||reducedMotion()){setCached(null);return;}
+    if(cached.src!==src||cached.layer.mode===mode||!animate){setCached(null);return;}
     const timer=setTimeout(()=>setCached(null),annotationMotion.restore);
     return ()=>clearTimeout(timer);
-  },[layer,mode,src,cached]);
-  const shown=layer??(cached&&cached.src===src&&cached.layer.mode!==mode&&!reducedMotion()?cached.layer:null);
+  },[layer,mode,src,cached,animate]);
+  const shown=layer??(cached&&cached.src===src&&cached.layer.mode!==mode&&animate?cached.layer:null);
   const overlay=shown?{source:shown.source,size:shown.size,render:(ready:boolean)=><AnnotationOverlay key={shown.source+':'+shown.size.width+':'+shown.size.height} layer={shown} enabled={!!layer} mode={mode} ready={ready}/>} :null;
   return <MediaViewport src={src} originalSrc={originalSrc} alt={alt} locked={mode!==null} overlay={overlay}
     fallback={fallback??<p>沒有可讀取的授權圖片。</p>}

@@ -1,17 +1,16 @@
 /* Opacity-only motion. Image transforms are explicitly user-controlled zoom/pan. */
 .floating-image-viewer {
-  --viewer-fade-in: 180ms; --viewer-fade-out: 120ms;
   width: min(96vw, 1600px); max-width: 96vw; height: min(94dvh, 1100px); max-height: 94dvh;
   margin: auto; padding: 0; overflow: hidden; color: var(--text);
   background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
-  box-shadow: 0 20px 70px #0005; opacity: 0; transition: opacity var(--viewer-fade-in) ease-out;
+  box-shadow: 0 20px 70px #0005; opacity: 0; transition: opacity var(--motion-viewer-fade-in) var(--motion-easing-ease-out) var(--motion-viewer-delay);
 }
 .floating-image-viewer[open] { display: flex; flex-direction: column; }
 .floating-image-viewer[data-visible="true"] { opacity: 1; }
-.floating-image-viewer[data-closing="true"] { opacity: 0; transition-duration: 150ms; pointer-events: none; }
-.floating-image-viewer::backdrop { background: #000b; opacity: 0; transition: opacity 180ms ease-out; }
+.floating-image-viewer[data-closing="true"] { opacity: 0; transition-duration: var(--motion-viewer-close); pointer-events: none; }
+.floating-image-viewer::backdrop { background: #000b; opacity: 0; transition: opacity var(--motion-viewer-fade-in) var(--motion-easing-ease-out) var(--motion-viewer-delay); }
 .floating-image-viewer[data-visible="true"]::backdrop { opacity: 1; }
-.floating-image-viewer[data-closing="true"]::backdrop { opacity: 0; transition-duration: 150ms; }
+.floating-image-viewer[data-closing="true"]::backdrop { opacity: 0; transition-duration: var(--motion-viewer-close); }
 .floating-image-toolbar {
   display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
   gap: 12px; padding: 12px 18px; border-bottom: 1px solid var(--border); background: var(--surface);
@@ -31,9 +30,9 @@
 .floating-image-layout {
   display: grid; grid-template-columns: minmax(0, 1fr) clamp(290px, 28%, 420px);
   min-height: 0; min-width: 0; flex: 1; overflow: hidden; opacity: 1;
-  transition: opacity var(--viewer-fade-in) ease-out;
+  transition: opacity var(--motion-viewer-fade-in) var(--motion-easing-ease-out) var(--motion-viewer-delay);
 }
-.floating-image-layout[data-changing="true"] { opacity: 0; transition-duration: var(--viewer-fade-out); }
+.floating-image-layout[data-changing="true"] { opacity: 0; transition-duration: var(--motion-viewer-fade-out); }
 .floating-image-layout.panel-collapsed { grid-template-columns: minmax(0, 1fr); }
 .floating-image-stage { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--bg); }
 .floating-image-viewport {
@@ -41,16 +40,16 @@
   overflow: hidden; position: relative; touch-action: pan-y; padding: 18px; background: var(--bg);
 }
 .floating-image-viewport.is-zoomed { touch-action: none; cursor: grab; }
-.floating-image-viewport img { width: 100%; height: 100%; min-height: 0; object-fit: contain; user-select: none; transform-origin: center; opacity: 0; transition: opacity var(--viewer-fade-in) ease-out; }
-.floating-image-viewport img[data-ready="true"] { opacity: 1; animation: viewer-opacity-in var(--viewer-fade-in) ease-out both; }
+.floating-image-viewport img { width: 100%; height: 100%; min-height: 0; object-fit: contain; user-select: none; transform-origin: center; opacity: 0; transition: opacity var(--motion-viewer-fade-in) var(--motion-easing-ease-out) var(--motion-viewer-delay); }
+.floating-image-viewport img[data-ready="true"] { opacity: 1; animation: viewer-opacity-in var(--motion-viewer-fade-in) var(--motion-easing-ease-out) var(--motion-viewer-delay) both; }
 .viewer-empty { gap: 10px; color: var(--muted); text-align: center; }
 .viewer-empty > .icon { width: 30px; height: 30px; }
 .floating-image-zoom { justify-content: center; flex-wrap: wrap; padding: 10px; background: var(--surface); border-top: 1px solid var(--border); gap: 8px; }
 .floating-image-zoom > span { min-width: 52px; text-align: center; font-variant-numeric: tabular-nums; }
-.floating-image-details { min-width: 0; overflow: auto; border-left: 1px solid var(--border); padding: 20px; overflow-wrap: anywhere; background: var(--surface); opacity: 1; transition: opacity var(--viewer-fade-in) ease-out; }
-.floating-image-details[data-panel-visible="false"] { opacity: 0; transition-duration: var(--viewer-fade-out); }
+.floating-image-details { min-width: 0; overflow: auto; border-left: 1px solid var(--border); padding: 20px; overflow-wrap: anywhere; background: var(--surface); opacity: 1; transition: opacity var(--motion-viewer-fade-in) var(--motion-easing-ease-out) var(--motion-viewer-delay); }
+.floating-image-details[data-panel-visible="false"] { opacity: 0; transition-duration: var(--motion-viewer-fade-out); }
 .floating-image-details[hidden] { display: none; }
-.floating-image-details[data-panel-visible="true"]:not([hidden]) { animation: viewer-opacity-in var(--viewer-fade-in) ease-out; }
+.floating-image-details[data-panel-visible="true"]:not([hidden]) { animation: viewer-opacity-in var(--motion-viewer-fade-in) var(--motion-easing-ease-out) var(--motion-viewer-delay); }
 .viewer-detail-heading { display: grid; gap: 12px; margin-bottom: 20px; }
 .viewer-eyebrow { font-size: 10px; font-weight: 650; letter-spacing: .12em; color: var(--muted); }
 .viewer-detail-heading h2 { font-size: 23px; font-weight: 650; letter-spacing: -.02em; line-height: 1.25; }
@@ -79,8 +78,8 @@
 .viewer-back-link:hover { color: var(--text); text-decoration: underline; }
 .viewer-route-frame { min-width: 0; }
 .viewer-route-frame[hidden] { display: none; }
-.viewer-route-frame[data-route-fade="in"] { animation: viewer-opacity-in 180ms ease-out both; }
-.viewer-route-frame[data-route-fade="out"] { animation: viewer-opacity-out 120ms ease-in both; }
+.viewer-route-frame[data-route-fade="in"] { animation: viewer-opacity-in var(--motion-viewer-fade-in) var(--motion-easing-ease-out) var(--motion-viewer-delay) both; }
+.viewer-route-frame[data-route-fade="out"] { animation: viewer-opacity-out var(--motion-viewer-fade-out) var(--motion-easing-ease-in) var(--motion-viewer-delay) both; }
 @keyframes viewer-opacity-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes viewer-opacity-out { from { opacity: 1; } to { opacity: 0; } }
 @media(max-width: 760px) {

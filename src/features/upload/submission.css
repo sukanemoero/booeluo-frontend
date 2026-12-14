@@ -159,7 +159,7 @@
   border-radius: 999px;
   background: color-mix(in srgb, var(--muted) 40%, transparent);
   pointer-events: none;
-  transition: width 120ms ease, background-color 120ms ease;
+  transition: width var(--motion-controls-duration) var(--motion-easing-ease) var(--motion-controls-delay), background-color var(--motion-controls-duration) var(--motion-easing-ease) var(--motion-controls-delay);
 }
 .upload-row-selection:hover .upload-selection-indicator,
 .upload-row-select:focus-visible + .upload-selection-indicator {
@@ -313,7 +313,7 @@
   height: 18px;
   transform: rotate(0deg);
   transform-origin: center;
-  transition: transform 160ms ease-in-out;
+  transition: transform var(--motion-upload-row-icon) var(--motion-easing-ease-in-out) var(--motion-upload-row-delay);
 }
 .upload-details-toggle[aria-expanded="true"] .icon { transform: rotate(90deg); }
 @media (prefers-reduced-motion: reduce) {

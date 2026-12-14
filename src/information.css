@@ -179,11 +179,11 @@
 }
 
 
-/* Opt-in motion for information disclosures. The grid interpolates intrinsic
+/* Shared motion for information disclosures. The grid interpolates intrinsic
    content height, so nested sections and following rows remain in normal flow. */
 .information-disclosure.is-animated > .information-disclosure-button > .icon {
   transform-origin: center;
-  transition: transform 160ms ease-in-out;
+  transition: transform var(--motion-disclosure-icon) var(--motion-easing-ease-in-out) var(--motion-disclosure-delay);
 }
 .information-disclosure.is-animated > .information-disclosure-button[aria-disabled="true"] { cursor: default; }
 .information-disclosure-motion {
@@ -193,17 +193,17 @@
 }
 .information-disclosure-motion[data-open="true"] { grid-template-rows: 1fr; }
 .information-disclosure-motion[data-moving="true"] {
-  transition: grid-template-rows 240ms cubic-bezier(.2,.65,.35,1);
+  transition: grid-template-rows var(--motion-disclosure-close) var(--motion-easing-standard) var(--motion-disclosure-delay);
 }
-.information-disclosure-motion[data-moving="true"][data-open="true"] { transition-duration: 280ms; }
+.information-disclosure-motion[data-moving="true"][data-open="true"] { transition-duration: var(--motion-disclosure-open); }
 .information-disclosure-clip { min-height: 0; min-width: 0; overflow: hidden; opacity: 1; }
 .information-disclosure-motion[data-open="true"][data-moving="false"] > .information-disclosure-clip { overflow: visible; }
 .information-disclosure-motion[data-moving="true"][data-open="false"] > .information-disclosure-clip {
   opacity: 0;
-  transition: opacity 160ms ease;
+  transition: opacity var(--motion-disclosure-fade) var(--motion-easing-ease) var(--motion-disclosure-delay);
 }
 .information-disclosure-motion[data-moving="true"][data-open="true"] > .information-disclosure-clip > .information-disclosure-body {
-  animation: information-disclosure-reveal 180ms ease 60ms both;
+  animation: information-disclosure-reveal var(--motion-disclosure-reveal) var(--motion-easing-ease) var(--motion-disclosure-reveal-delay) both;
 }
 @keyframes information-disclosure-reveal {
   from { opacity: 0; transform: translateY(-6px); }
@@ -228,9 +228,9 @@
   border: 1px solid var(--border);
   border-radius: 4px;
   background: var(--soft);
-  transition: transform 200ms cubic-bezier(.2,.65,.35,1) 40ms,
-    width 200ms cubic-bezier(.2,.65,.35,1) 40ms,
-    height 200ms cubic-bezier(.2,.65,.35,1) 40ms;
+  transition: transform var(--motion-tabs-duration) var(--motion-easing-standard) var(--motion-tabs-delay),
+    width var(--motion-tabs-duration) var(--motion-easing-standard) var(--motion-tabs-delay),
+    height var(--motion-tabs-duration) var(--motion-easing-standard) var(--motion-tabs-delay);
 }
 .information-tabs.is-animated[data-indicator-ready="true"] > .information-tab-indicator { visibility: visible; }
 .information-tabs.is-animated[data-indicator-ready="true"] > button[aria-pressed="true"] {

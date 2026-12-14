@@ -689,7 +689,7 @@
     border: 2px solid var(--border);
     border-top-color: var(--muted);
     border-radius: 50%;
-    animation: rotate 1s linear infinite;
+    animation: var(--motion-loading-name) var(--motion-loading-duration) var(--motion-easing-linear) var(--motion-loading-delay) infinite;
   }
   @keyframes rotate {
     to {
@@ -1419,13 +1419,6 @@
     }
     .metric-panel strong {
       font-size: 17px;
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after {
-      animation-duration: .001ms !important;
-      transition-duration: .001ms !important;
-      scroll-behavior: auto !important;
     }
   }
 }

@@ -86,7 +86,7 @@ export function useUploadRowMotion() {
       observer?.disconnect();
       for (const animation of animations) animation.cancel();
     };
-    const play = (element: HTMLElement, keyframes: Keyframe[], ms: number, delay = timings.delay) => {
+    const play = (element: HTMLElement, keyframes: Keyframe[], ms: number, delay: number = timings.delay) => {
       animations.push(element.animate(keyframes, { duration: ms, delay, easing, fill: 'backwards' }));
     };
 

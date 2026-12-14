@@ -13,6 +13,7 @@ import { installMotionTokens } from './shared/ui/motion.ts';
 import './styles.css';
 import './stabilization.css';
 import './information.css';
+import './motion.css';
 installMotionTokens(document.documentElement);
 const element = document.getElementById('root');
 if (!element) throw new Error('Missing root element.');
