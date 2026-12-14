@@ -1,4 +1,5 @@
 import { MotionImage } from '../../shared/ui/MotionImage.tsx';
+import { useRevealPending } from '../../shared/ui/coordinated-reveal.tsx';
 import { useEffect,useMemo,useState } from 'react';
 import { Link } from '../../shared/navigation.tsx';
 import { Icon } from '../../shared/ui/Icon.tsx';
@@ -28,6 +29,7 @@ export function RelatedImageStrip({items,readImage,ratingDisplay,deletion,label=
   const records=useDeletionRecords(deletion),route=useViewerRoute(),viewer=useImageViewer();
   const [observed,setObserved]=useState<{items:readonly RelatedImageLink[];values:ReadonlyMap<string,ViewerImage|null>}|null>(null);
   const values=observed?.items===items?observed.values:null;
+  useRevealPending(route.active&&!!readImage&&items.some(item=>!values?.has(item.key)));
   useEffect(()=>{
     if(!route.active||!readImage)return;
     const ctrl=new AbortController();let index=0;

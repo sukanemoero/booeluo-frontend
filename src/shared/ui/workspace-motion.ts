@@ -1,5 +1,5 @@
 import { createContext,useContext,useLayoutEffect,useRef,useState } from 'react';
-import { motionTiming } from '../../core/motion.ts';
+import { workspaceGuardMs } from '../../core/motion.ts';
 import { useMotionAllowed } from './motion.ts';
 
 /** Presentation state only. The annotation provider remains mounted and keeps
@@ -26,8 +26,7 @@ export function useWorkspaceToggle(){
     if(allowed&&busy.current)return;
     if(allowed){
       busy.current=true;setMoving(true);
-      const t=motionTiming.workspace;
-      timer.current=setTimeout(release,Math.max(t.cooldown,t.delay+t.duration,t.delay+t.panel));
+      timer.current=setTimeout(release,workspaceGuardMs());
     }
     setFull(value=>!value);
   }

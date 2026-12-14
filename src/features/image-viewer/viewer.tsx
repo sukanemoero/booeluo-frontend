@@ -88,7 +88,7 @@ type ViewerReadState={key:string;attempt:number;image:ViewerImage|null;error:str
 type ToolbarSummary={attempt:number;summary:ReturnType<typeof useProcessingSummary>};
 type ViewerActions=(image:ViewerImage,remove:(predicate:(entry:ViewerEntry)=>boolean)=>void)=>ReactNode;
 
-function ViewerInformation({state,entry,pending,decoded,concealed,onReveal,onSummary,onOpen,onDetail,actions,remove}:{state:ViewerReadState;entry:ViewerEntry|undefined;pending:boolean;decoded:boolean;concealed:boolean;onReveal:()=>void;onSummary:(value:ToolbarSummary)=>void;onOpen:(href:string)=>void;onDetail:(href:string)=>void;actions?:ViewerActions;remove:(predicate:(entry:ViewerEntry)=>boolean)=>void}){
+function ViewerInformation({state,entry,pending,decoded,concealed,onReveal,onSummary,onOpen,onDetail,actions,remove}:{state:ViewerReadState;entry:ViewerEntry|undefined;pending:boolean;decoded:boolean;concealed:boolean;onReveal:()=>void;onSummary:(value:ToolbarSummary)=>void;onOpen:(href:string)=>void;onDetail:(href:string)=>void;actions:ViewerActions|undefined;remove:(predicate:(entry:ViewerEntry)=>boolean)=>void}){
   const image=state.image!;
   const processing=useProcessingSummary(image.asset?.assetId??null,image.asset?Number(image.asset.contentRevision):null,!concealed&&!!entry);
   const gate=useCoordinatedReveal(!pending||decoded,processing.checking,state.attempt);

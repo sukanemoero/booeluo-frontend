@@ -26,7 +26,7 @@ export function useAutoScrollbar(ref:RefObject<HTMLElement|null>){
     node.addEventListener('pointermove',move,{passive:true});
     node.addEventListener('pointerdown',down,{passive:true});
     node.addEventListener('pointerleave',leave);
-    window.addEventListener('pointerup',up);window.addEventListener('pointercancel',up);
-    return()=>{clearTimeout(timer);node.removeEventListener('scroll',pulse);node.removeEventListener('pointermove',move);node.removeEventListener('pointerdown',down);node.removeEventListener('pointerleave',leave);window.removeEventListener('pointerup',up);window.removeEventListener('pointercancel',up);node.removeAttribute('data-scroll-active');node.removeAttribute('data-scroll-thumb');};
+    window.addEventListener('pointerup',up);window.addEventListener('pointercancel',up);window.addEventListener('blur',up);
+    return()=>{clearTimeout(timer);node.removeEventListener('scroll',pulse);node.removeEventListener('pointermove',move);node.removeEventListener('pointerdown',down);node.removeEventListener('pointerleave',leave);window.removeEventListener('pointerup',up);window.removeEventListener('pointercancel',up);window.removeEventListener('blur',up);node.removeAttribute('data-scroll-active');node.removeAttribute('data-scroll-thumb');};
   },[ref]);
 }

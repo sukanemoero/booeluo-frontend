@@ -4,7 +4,7 @@ import { ProcessingIndicator,useProcessingSummary } from '../image-recovery/ui.t
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AssetRef } from '../../core/contracts.ts';
 import { safeError } from '../../core/errors.ts';
-import { useRequest } from '../../shared/use-request.ts';
+import { useRequest,useRefreshingRequest } from '../../shared/use-request.ts';
 import { Badge,Loading, OfflineState } from '../../shared/ui/common.tsx';
 import { Link } from '../../shared/navigation.tsx';
 import { TransferApprovalControl } from './TransferApprovalControl.tsx';
@@ -12,7 +12,7 @@ import { refreshPlans } from './live.ts';
 import type { LiveAnalysisRead, LiveEvidence, RefreshPlan } from './live.ts';
 import { AnalysisWorkspace } from './AnalysisWorkspace.tsx';
 import { ImageDetailImage } from '../../shared/ui/ImageAnnotation.tsx';
-import { ImageDetail,type ImageDetailTab } from '../../shared/ui/ImageDetail.tsx';
+import { ImageDetail,ImageDetailPlaceholder,type ImageDetailTab } from '../../shared/ui/ImageDetail.tsx';
 import { useRevealPending } from '../../shared/ui/coordinated-reveal.tsx';
 import { CollapsibleSection } from '../../shared/ui/Information.tsx';
 import { ContentRatingDetails } from '../../shared/ui/ContentRatingDetails.tsx';
@@ -57,20 +57,20 @@ function CorrectionControls({data,corrections,reload}:{data:LiveEvidence;correct
 }
 export function LiveAnalysisPanel({api,asset,tab,ratingDisplay='show',corrections=null,readImage=null,deletion=null}:{api:LiveAnalysisRead;asset:AssetRef|null;tab:ImageDetailTab;ratingDisplay?:ViewerRatingMode;corrections?:KnowledgeCorrectionAPI|null;readImage?:ReadAssetViewer|null;deletion?:DeletionController|null}){
   const id=asset?.assetId??null,revision=asset?Number(asset.contentRevision):null;
-  const result=useRequest(useCallback((signal:AbortSignal)=>id&&revision!==null?api.readAsset(id,revision,{signal},'image'):Promise.resolve(null),[api,id,revision]));
-  useRevealPending(!!id&&revision!==null&&result.phase==='loading');
+  const result=useRefreshingRequest(useCallback((signal:AbortSignal)=>id&&revision!==null?api.readAsset(id,revision,{signal},'image'):Promise.resolve(null),[api,id,revision]));
+  useRevealPending(!!id&&revision!==null&&result.checking);
   if(!id||revision===null)return tab==='evidence'?<p className="muted">尚未取得圖片分析資產。</p>:null;
   if(result.phase==='loading')return <Loading/>;
   if(result.phase==='error')return <OfflineState error={result.error} retry={result.refresh}/>;
   const data=result.data;
   if(!data||data.assetId!==id||data.revision!==revision)return <p>圖片版本尚未確認。</p>;
   if(data.asset?.lifecycle!=='active'||!data.asset.revisions.some(r=>r.revision===revision&&r.lifecycle==='active'))return <p>此資產版本目前不可用。</p>;
-  return <><AnalysisWorkspace api={api} data={data} tab={tab} nativePost ratingDisplay={ratingDisplay} relatedMedia={{readImage,ratingDisplay,deletion}}/><div hidden={tab!=='evidence'} inert={tab!=='evidence'}><CorrectionControls data={data} corrections={corrections} reload={result.refresh}/></div></>;
+  return <div className="inspector-stack" aria-busy={result.checking} inert={result.checking}><p className="small muted" role="status" hidden={!result.checking}>正在重新確認分析資料…</p><AnalysisWorkspace api={api} data={data} tab={tab} nativePost ratingDisplay={ratingDisplay} relatedMedia={{readImage,ratingDisplay,deletion}}/><div hidden={tab!=='evidence'} inert={tab!=='evidence'}><CorrectionControls data={data} corrections={corrections} reload={result.refresh}/></div></div>;
 }
 export function AssetDetailPage({api,id,revision,deletion=null,ratingDisplay='show',corrections=null,library,readImage=null}:{api:LiveAnalysisRead;id:string;revision:number|null;deletion?:DeletionController|null;ratingDisplay?:ViewerRatingMode;corrections?:KnowledgeCorrectionAPI|null;library?:LibraryAPI;readImage?:ReadAssetViewer|null}){
   const [tab,setTab]=useState<ImageDetailTab>('overview');
   const [tagsVisited,setTagsVisited]=useState(false);
-  const result=useRequest(useCallback((signal:AbortSignal)=>api.readAsset(id,revision,{signal},'image'),[api,id,revision]));
+  const result=useRefreshingRequest(useCallback((signal:AbortSignal)=>api.readAsset(id,revision,{signal},'image'),[api,id,revision]));
   const records=useDeletionRecords(deletion),route=useViewerRoute();
   const data=result.phase==='success'?result.data:null,a=data?.asset??null,rev=data?.revision??null;
   const current=!!a&&rev===a.currentRevision;
@@ -79,8 +79,8 @@ export function AssetDetailPage({api,id,revision,deletion=null,ratingDisplay='sh
   const processing=useProcessingSummary(data?.assetId??null,rev,visible&&route.active);
   const indicatorProps=route.openDetail?{onOpen:route.openDetail}:{};
   const target=a?.post&&current?{ref:a.post,asset:{assetId:a.id,contentRevision:String(rev),generation:String(a.generation)}}:null;
-  return <><div className="image-workspace-toolbar"><ViewerBackLink>返回圖庫</ViewerBackLink><button type="button" className="button small-button" onClick={result.refresh}>重新讀取</button></div>
-    {result.phase==='loading'?<Loading/>:result.phase==='error'?<OfflineState error={result.error} retry={result.refresh}/>:data&&a&&rev!==null&&(!visible?<DeletionControls controller={deletion} target={target}/>:<ImageDetail key={a.id+':'+rev} tab={tab} pending={processing.checking} identity={<div className="image-inspector-identity"><h1>{a.post?'#'+a.post.postId:'Image '+id.slice(0,8)}</h1><span className="muted small">{a.post?.instanceId??a.id}</span></div>} onTab={next=>{setTab(next);if(next==='tags')setTagsVisited(true);}}
+  return <><div className="image-workspace-toolbar"><ViewerBackLink>返回圖庫</ViewerBackLink><span className="workspace-refresh-status small muted" role="status">{result.checking?'更新中…':''}</span><button type="button" className="button small-button" disabled={result.checking} onClick={result.refresh}>重新讀取</button></div>
+    {result.phase==='loading'?<ImageDetailPlaceholder/>:result.phase==='error'?<OfflineState error={result.error} retry={result.refresh}/>:data&&a&&rev!==null&&(!visible?<DeletionControls controller={deletion} target={target}/>:<ImageDetail key={a.id+':'+rev} tab={tab} pending={processing.checking} checking={result.checking} identity={<div className="image-inspector-identity"><h1>{a.post?'#'+a.post.postId:'Image '+id.slice(0,8)}</h1><span className="muted small">{a.post?.instanceId??a.id}</span></div>} onTab={next=>{setTab(next);if(next==='tags')setTagsVisited(true);}}
       media={<>{!current?<p>歷史版本不顯示目前媒體。</p>:concealed?<p>依內容分級偏好遮蔽圖片。</p>:<ImageDetailImage src={a.media.sample??a.media.preview??a.media.original??null} originalSrc={a.media.original??null} alt="目前授權資產"/>}
       </>}
       summary={<><div className="inspector-heading"><Badge>{current?'目前版本':'歷史版本'}</Badge><span className="small muted">Revision {rev}</span></div><ProcessingIndicator summary={processing} {...indicatorProps}/></>}>

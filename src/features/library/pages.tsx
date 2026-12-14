@@ -5,7 +5,7 @@ import { ProcessingIndicator,useProcessingSummary } from '../image-recovery/ui.t
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { Link, useNavigate } from '../../shared/navigation.tsx';
-import { useRequest } from '../../shared/use-request.ts';
+import { useRequest,useRefreshingRequest } from '../../shared/use-request.ts';
 import { t } from '../../shared/text.ts';
 import { EmptyState, Loading, OfflineState, PageHeader } from '../../shared/ui/common.tsx';
 import { Icon } from '../../shared/ui/Icon.tsx';
@@ -21,7 +21,7 @@ import { usePost, usePosts } from './hooks.ts';
 import { TagInspector } from './TagInspector.tsx';
 import { galleryTagSummary } from './tag-presentation.ts';
 import { ImageDetailImage } from '../../shared/ui/ImageAnnotation.tsx';
-import { ImageDetail,imageDetailTabs,type ImageDetailTab } from '../../shared/ui/ImageDetail.tsx';
+import { ImageDetail,ImageDetailPlaceholder,imageDetailTabs,type ImageDetailTab } from '../../shared/ui/ImageDetail.tsx';
 import { CollapsibleSection,PropertyList } from '../../shared/ui/Information.tsx';
 import { ErrorBoundary } from '../../shared/ui/ErrorBoundary.tsx';
 import { FloatingImageViewer, useImageViewer, ViewerBackLink,useViewerRoute } from '../image-viewer/ui.ts';
@@ -142,7 +142,8 @@ export function PostDetailPage({api,refId,analysis,hasLiveAnalysis=false,ratingD
 } & Pick<ContentRatingDisplayProps,'ratingDisplay'>){
   const [selectedTab,setTab]=useState<ImageDetailTab>('overview');
   const [tagsVisited,setTagsVisited]=useState(false);
-  const result=usePost(api,refId),route=useViewerRoute();
+  const {instanceId,postId}=refId;
+  const result=useRefreshingRequest(useCallback((signal:AbortSignal)=>api.getPost({instanceId,postId},{signal}),[api,instanceId,postId])),route=useViewerRoute();
   const deleted=useDeletionRecords(deletion);
   const deletionBlocked=deletionVisibility(deleted,refId,result.data?.asset?.assetId)!=='visible'||result.data?.status==='deleted';
   const concealed=deletionBlocked||result.phase==='success'&&concealContentRating(result.data.nsfw,ratingDisplay);
@@ -154,8 +155,8 @@ export function PostDetailPage({api,refId,analysis,hasLiveAnalysis=false,ratingD
   const availableTabs=imageDetailTabs.filter(t=>(t.id!=='structure'&&t.id!=='subjects'&&t.id!=='mood'||fullAnalysis)&&(t.id!=='related'||!!post?.asset)).map(t=>t.id);
   const tab=availableTabs.includes(selectedTab)?selectedTab:'overview';
   return <>
-    <div className="image-workspace-toolbar"><ViewerBackLink className="text-link back-link">{t.back}</ViewerBackLink><button type="button" className="button small-button" onClick={result.refresh}>重新讀取</button></div>
-    {result.phase==='loading'?<Loading/>:result.phase==='error'?<OfflineState error={result.error} retry={result.refresh}/>:post&&<ImageDetail key={refId.instanceId+':'+refId.postId+':'+(post.asset?.contentRevision??post.change??'unknown')} tab={tab} availableTabs={availableTabs} pending={processing.checking} identity={<div className="image-inspector-identity"><h1>#{refId.postId}</h1><span className="muted small">{refId.instanceId}</span></div>} onTab={next=>{setTab(next);if(next==='tags')setTagsVisited(true);}}
+    <div className="image-workspace-toolbar"><ViewerBackLink className="text-link back-link">{t.back}</ViewerBackLink><span className="workspace-refresh-status small muted" role="status">{result.checking?'更新中…':''}</span><button type="button" className="button small-button" disabled={result.checking} onClick={result.refresh}>重新讀取</button></div>
+    {result.phase==='loading'?<ImageDetailPlaceholder/>:result.phase==='error'?<OfflineState error={result.error} retry={result.refresh}/>:post&&<ImageDetail key={refId.instanceId+':'+refId.postId+':'+(post.asset?.contentRevision??'native')} tab={tab} availableTabs={availableTabs} pending={processing.checking} checking={result.checking} identity={<div className="image-inspector-identity"><h1>#{refId.postId}</h1><span className="muted small">{refId.instanceId}</span></div>} onTab={next=>{setTab(next);if(next==='tags')setTagsVisited(true);}}
       media={<>
         {concealed?<ConcealedMedia/>:<ImageDetailImage src={post.media?.sample??post.media?.preview??post.media?.original??null} originalSrc={post.media?.original??null} alt={'#'+refId.postId} fallback={<><Icon name="image"/><p>沒有可讀取的授權圖片</p></>}/>}
       </>} summary={<><div className="inspector-heading"><ContentRatingBadge summary={post.nsfw}/><span className="muted small">{post.width??'—'} × {post.height??'—'}</span></div>{!deletionBlocked&&<ProcessingIndicator summary={processing} {...indicatorProps}/>}</>}>
