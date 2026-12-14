@@ -11,7 +11,7 @@ function EvidenceDetail({ item }: { item: Evidence }) {
     {item.nsfw && <ContentRatingDetails summary={item.nsfw} historical/>}
     {item.ratingEvidence && <PropertyList items={[[ 'NSFW 分類證據', item.ratingEvidence.category ],['分類來源',item.ratingEvidence.source??'未提供'],['正規化自',item.ratingEvidence.normalizedFrom??'—']]}/>}
     {item.classification && <PropertyList items={[[ '領域 / 媒材', `${item.classification.domain ?? '—'} / ${item.classification.medium ?? '—'}` ],['主體',item.classification.subjects.join(' · ') || '未提供'],['構圖',item.classification.composition ?? '未提供']]}/>}
-    {u && <><PropertyList items={[[ 'Taxonomy',u.taxonomy ?? '未提供' ],['內容類型',u.contentKind ?? '未提供'],['攝影人物數量估計',u.realPersonCount ?? '未提供'],['虛構／風格化角色數量估計',u.fictionalCharacterCount ?? '未提供']]}/><CollapsibleSection title="全圖特徵" deferContent><FacetRows facets={u.facets} expected={imageDimensions}/></CollapsibleSection><CollapsibleSection title="主觀印象" deferContent><Impressions understanding={u}/></CollapsibleSection><CollapsibleSection title="主體與關係" deferContent><Subjects understanding={u}/></CollapsibleSection></>}
+    {u && <><PropertyList items={[[ 'Taxonomy',u.taxonomy ?? '未提供' ],['內容類型',u.contentKind ?? '未提供'],['攝影人物數量估計',u.realPersonCount ?? '未提供'],['虛構／風格化角色數量估計',u.fictionalCharacterCount ?? '未提供']]}/><CollapsibleSection title="全圖特徵" deferContent><FacetRows facets={u.facets} expected={imageDimensions} showAll/></CollapsibleSection><CollapsibleSection title="主觀印象" deferContent><Impressions understanding={u}/></CollapsibleSection><CollapsibleSection title="主體與關係" deferContent><Subjects understanding={u}/></CollapsibleSection></>}
   </div>;
 }
 export function ObservationInspector({ items, snapshot }: { items: readonly Evidence[]; snapshot: Snapshot | null }) {

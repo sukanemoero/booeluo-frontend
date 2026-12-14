@@ -466,3 +466,6 @@ Related images and comparison candidates use the existing revision-checked asset
 
 ### Tag category presentation
 Snapshot adopted, candidate and suppressed tag lists group by the exact backend namespace and display readable tag names without repeating namespace prefixes. Qualified canonical names remain available in chip tooltips and the raw source/evidence lists. Unknown namespaces keep their names and a neutral color. Native tag types share the visual palette, but native search, selection, mutation, candidate state and backend policy remain unchanged. The visible tag cap and deferred evidence behavior are preserved.
+
+### Main inspector facet visibility
+Structure and subject tabs show only present facets with non-blank tags. Absent, unknown, not-applicable and empty dimensions are omitted from the main presentation; an entirely empty subject facet list renders no placeholder rows. Diagnostic Observation views retain every original state, tag and missing-dimension explanation. This is a read-only presentation filter, not a change to Snapshot fusion, evidence, taxonomy or processing.

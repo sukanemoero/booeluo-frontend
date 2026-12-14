@@ -16,7 +16,7 @@ try{
   const asset='00000000-0000-4000-8000-000000000001',snap='00000000-0000-4000-8000-000000000002',obs='00000000-0000-4000-8000-000000000003',other='00000000-0000-4000-8000-000000000004';
   const prov={observation_id:obs,source_kind:'model',source_ref:'vision-fixture'};
   const manyTags=Array.from({length:450},(_,i)=>({tag:'fixture_tag_'+i,namespace:'booru',state:'candidate',evidence:Array.from({length:16},()=>({...prov,score_kind:'uncalibrated',raw_score:0.314159}))}));
-  const snapshot=revision=>({id:snap,asset_id:asset,revision,version:1,policy_version:'fixture',observation_ids:[obs],content:{caption:{...prov,text:'Snapshot adopted caption'},tags:[{tag:'night',namespace:'booru',state:'accepted_by_policy',evidence:[]}],tag_candidates:[{tag:'cold_light',namespace:'booru',state:'candidate',evidence:[]},{tag:'blue_bow',namespace:'general',state:'candidate',evidence:[]},{tag:'fixture_character',namespace:'character',state:'candidate',evidence:[]},...manyTags],suppressed_tags:[],entities:[],classifications:[{...prov,value:{taxonomy:'vision-taxonomy-v2',subject_input_artifact_id:other,domain:'illustration',understanding:{content_kind:'scene',real_person_count:'none',fictional_character_count:'one',facets:[{dimension:'appearance',state:'unknown',tags:[]},{dimension:'clothing',state:'present',tags:['black_dress']}],impressions:[{kind:'atmosphere',description:'Quiet mood',tags:['quiet'],evidence_tags:['black_dress']}]},subject_analysis:{coverage:'visible',subjects:[{id:'s1',kind:'character',box:[10,20,300,400],facets:[]}],relations:[]}}}]}});
+  const snapshot=revision=>({id:snap,asset_id:asset,revision,version:1,policy_version:'fixture',observation_ids:[obs],content:{caption:{...prov,text:'Snapshot adopted caption'},tags:[{tag:'night',namespace:'booru',state:'accepted_by_policy',evidence:[]}],tag_candidates:[{tag:'cold_light',namespace:'booru',state:'candidate',evidence:[]},{tag:'blue_bow',namespace:'general',state:'candidate',evidence:[]},{tag:'fixture_character',namespace:'character',state:'candidate',evidence:[]},...manyTags],suppressed_tags:[],entities:[],classifications:[{...prov,value:{taxonomy:'vision-taxonomy-v2',subject_input_artifact_id:other,domain:'illustration',understanding:{content_kind:'scene',real_person_count:'none',fictional_character_count:'one',facets:[{dimension:'appearance',state:'unknown',tags:[]},{dimension:'clothing',state:'present',tags:['black_dress']},{dimension:'actions',state:'absent',tags:[]},{dimension:'expression',state:'not_applicable',tags:[]},{dimension:'objects',state:'present',tags:[]}],impressions:[{kind:'atmosphere',description:'Quiet mood',tags:['quiet'],evidence_tags:['black_dress']}]},subject_analysis:{coverage:'visible',subjects:[{id:'s1',kind:'character',box:[10,20,300,400],facets:[{dimension:'appearance',state:'present',tags:['pink_hair']},{dimension:'clothing',state:'not_applicable',tags:[]},{dimension:'actions',state:'absent',tags:[]},{dimension:'expression',state:'unknown',tags:[]},{dimension:'objects',state:'present',tags:[]}]}],relations:[]}}}]}});
   const post={id:1,instance_id:'demo',tags:['white_hair','artist_name','night','untyped','x'.repeat(180)],tag_types:{white_hair:'general',artist_name:'artist',night:'general'},rating:'s',width:512,height:768,source:'fixture',processing:{asset_id:asset,revision:2},media:{sample:'/v1/booru/posts/1/media/sample'}};
   const pixel=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3iUAAAAASUVORK5CYII=','base64');
   const originalPath=`/v1/assets/${asset}/media/original`;
@@ -83,14 +83,18 @@ try{
   assert.equal(await inspector.getByText('Raw unadopted caption',{exact:true}).count(),0);
   assert.equal(await page.locator('.image-media img').isVisible(),true);
   await page.getByRole('button',{name:'結構',exact:true}).click();
-  await inspector.getByText('不確定',{exact:true}).first().waitFor();
-  await inspector.getByText(/未提供維度/).first().waitFor();
+  const structureFacets=inspector.locator('.inspector-facets > li');
+  await structureFacets.getByText('black dress',{exact:true}).waitFor();
+  assert.equal(await structureFacets.count(),1);
+  assert.equal(await structureFacets.first().getAttribute('data-facet-dimension'),'clothing');
+  assert.equal(await inspector.getByText(/未提供維度/).count(),0);
   assert.equal(await page.getByTestId('image-annotation-layer').count(),0);
   for(const width of [320,768,1440]){
     await page.setViewportSize({width,height:900});
     await page.getByRole('button',{name:'概覽',exact:true}).click({timeout:5000});
     await page.getByRole('button',{name:'結構',exact:true}).click({timeout:5000});
-    await inspector.getByText(/未提供維度/).first().waitFor();
+    await structureFacets.getByText('black dress',{exact:true}).waitFor();
+    assert.equal(await structureFacets.count(),1);
     assert.equal(await page.locator('.viewer-route-frame:not([hidden])[inert]').count(),0);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   }
@@ -132,6 +136,11 @@ try{
   await page.getByRole('button',{name:'主體',exact:true}).click();
   const overlay=page.getByTestId('image-annotation-layer');
   await overlay.waitFor();assert.equal(await overlay.getAttribute('data-mode'),'subjects');
+  const subjectFacets=page.getByTestId('subject-workspace').locator('.inspector-facets > li');
+  await subjectFacets.getByText('pink hair',{exact:true}).waitFor();
+  assert.equal(await subjectFacets.count(),1);
+  assert.equal(await subjectFacets.first().getAttribute('data-facet-dimension'),'appearance');
+  assert.equal(await page.getByTestId('subject-workspace').getByText(/未提供維度/).count(),0);
   await inspector.getByTestId('region-crop-preview').first().scrollIntoViewIfNeeded();
   await inspector.locator('canvas[data-ready="true"]').first().waitFor();
   await inspector.getByRole('button',{name:'聚焦 s1 的裁切預覽',exact:true}).click();

@@ -9,6 +9,12 @@ export function missingDimensions(facets: readonly Facet[], expected: readonly s
   return expected.filter(d => !present.has(d));
 }
 
+/** Main inspector only: omit non-observations and empty dimensions.
+ * Do not change the stored facet state or tag spelling. */
+export function visibleFacets(facets: readonly Facet[]): readonly Facet[] {
+  return facets.filter(f => f.state === 'present' && f.tags.some(tag => tag.trim().length > 0));
+}
+
 /** The model contract is [left, top, right, bottom] on a 0..1000 grid.
  * Revalidate for display: malformed/legacy boxes must not enter CSS geometry. */
 export function subjectPosition(box:readonly number[]|null|undefined):{left:number;top:number;width:number;height:number}|null{

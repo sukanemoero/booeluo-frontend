@@ -5,7 +5,7 @@ import { NamespacedTagChips } from '../../shared/ui/NamespacedTagChips.tsx';
 import { Badge } from '../../shared/ui/common.tsx';
 import type { Facet, Understanding } from './evidence-model.ts';
 import type { Classification, Provenance, SnapshotContent, SnapshotTag } from './snapshot-model.ts';
-import { dimensionLabel, facetStateLabel, imageDimensions, missingDimensions, subjectDimensions,subjectPosition } from './understanding-presentation.ts';
+import { dimensionLabel, facetStateLabel, imageDimensions, missingDimensions, subjectDimensions,subjectPosition,visibleFacets } from './understanding-presentation.ts';
 const counts: Readonly<Record<string,string>> = { none: '0', one: '1', few: '2–5', many: '6 以上', unknown: '不確定' };
 const impressionNames: Readonly<Record<string,string>> = { atmosphere: '氛圍', emotion: '情緒', theme: '主題', narrative: '敘事', aesthetics: '美感' };
 const contentKinds: Readonly<Record<string,string>> = { scene: '場景', screenshot: '截圖', document: '文件', abstract: '抽象', mixed: '混合', unknown: '不確定' };
@@ -16,10 +16,16 @@ export function ProvenanceDetails({ source }: { source: Provenance }) {
     ['來源', source.sourceKind], ['Source ref', source.sourceRef], ['Observation ID', source.observationId],
   ]} /></TechnicalDetails>;
 }
-export function FacetRows({ facets, expected }: { facets: readonly Facet[]; expected: readonly string[] }) {
-  const missing = missingDimensions(facets, expected);
+/** Keep explicit negative/unknown states in the diagnostic evidence view only. */
+export function FacetRows({ facets, expected, showAll = false }: { facets: readonly Facet[]; expected: readonly string[]; showAll?: boolean }) {
+  const rows = showAll ? facets : visibleFacets(facets);
+  const missing = showAll ? missingDimensions(facets, expected) : [];
+  if (!rows.length && !missing.length) return null;
   return <div className="inspector-stack">
-    <ul className="inspector-facets">{facets.map((f,i) => <li key={`${f.dimension}:${i}`}><div className="inspector-heading"><strong>{dimensionLabel(f.dimension)}</strong><Badge>{facetStateLabel[f.state]}</Badge></div>{f.tags.length > 0 && <TagChips tags={f.tags} />}</li>)}</ul>
+    {rows.length > 0 && <ul className="inspector-facets">{rows.map((f,i) => {
+      const tags = showAll ? f.tags : f.tags.filter(tag => tag.trim().length > 0);
+      return <li key={`${f.dimension}:${i}`} data-facet-state={f.state} data-facet-dimension={f.dimension}><div className="inspector-heading"><strong>{dimensionLabel(f.dimension)}</strong><Badge>{facetStateLabel[f.state]}</Badge></div>{tags.length > 0 && <TagChips tags={tags} />}</li>;
+    })}</ul>}
     {!!missing.length && <p className="muted small">未提供維度：{missing.map(dimensionLabel).join('、')}。未提供不等於未見。</p>}
   </div>;
 }
@@ -52,7 +58,7 @@ class StructureRenderBoundary extends Component<{children:ReactNode},{failed:boo
 export function Subjects({ understanding: u }: { understanding: Understanding }) {
   return <section className="inspector-stack"><p>主體涵蓋狀態：{u.coverage ?? '未提供'} · {u.subjects.length} 筆提議</p>
     <StructureRenderBoundary><SubjectPositionMap subjects={u.subjects}/></StructureRenderBoundary>
-    {u.subjects.map(s => <section key={s.id} className="image-result-group inspector-stack"><div className="inspector-heading"><h4>{s.id} · {s.kind}</h4><span className="small muted">{subjectPosition(s.box)?'有位置提議':'未定位'}</span></div><FacetRows facets={s.facets} expected={subjectDimensions}/><TechnicalDetails title="位置座標"><p>{s.box?.join(', ') ?? '未定位'}</p></TechnicalDetails></section>)}
+    {u.subjects.map(s => <section key={s.id} className="image-result-group inspector-stack"><div className="inspector-heading"><h4>{s.id} · {s.kind}</h4><span className="small muted">{subjectPosition(s.box)?'有位置提議':'未定位'}</span></div><FacetRows facets={s.facets} expected={subjectDimensions} showAll/><TechnicalDetails title="位置座標"><p>{s.box?.join(', ') ?? '未定位'}</p></TechnicalDetails></section>)}
     {!!u.relations.length && <section><h3>可見關係</h3><ul className="inspector-rows">{u.relations.map((r,i) => <li key={i}>{r.from} → {r.kind} → {r.to}</li>)}</ul></section>}
     <p className="muted small">主體 ID 僅在該分類 Observation 有效。位置圖為正規化座標提議，非 detector 結果、原圖疊合或已確認身分。</p>
     <TechnicalDetails title="主體分析版本"><PropertyList items={[[ 'Taxonomy', u.subjectTaxonomy ?? '未提供' ],['Input artifact',u.subjectInputArtifactId ?? '未提供']]} /></TechnicalDetails>
@@ -74,7 +80,7 @@ export function SnapshotUnderstanding({ content, view,showCaption=true }: { cont
   return <div className="inspector-stack" data-testid="snapshot-understanding">
     {view === 'overview' && showCaption && <section className="inspector-stack"><h3>採用的圖片描述</h3>{content.caption ? <><p className="inspector-caption">{content.caption.text}</p><ProvenanceDetails source={content.caption}/></> : <p className="muted">未回報採用的描述。</p>}</section>}
     {content.classifications === null ? <p className="muted">未回報分類列表。</p> : !content.classifications.length ? <p className="muted">Snapshot 沒有分類紀錄。</p> : content.classifications.map((c,i) => <section className="inspector-classification inspector-stack" key={`${c.observationId}:${i}`}><div className="inspector-heading"><h3>{view === 'overview' ? '圖片摘要' : view === 'structure' ? '結構' : '意境'}{content.classifications!.length > 1 ? ` · 來源 ${i+1}` : ''}</h3><span className="muted small">{c.sourceKind}</span></div>
-      {view === 'overview' ? <ClassificationSummary item={c}/> : c.understanding ? view === 'mood' ? <Impressions understanding={c.understanding}/> : <><h4>全圖特徵</h4><StructureRenderBoundary><FacetRows facets={c.understanding.facets} expected={imageDimensions}/></StructureRenderBoundary><TechnicalDetails title="分類版本"><p>{c.understanding.taxonomy ?? '未提供'}</p></TechnicalDetails></> : <p className="muted">此分類來源沒有多維度理解資料。</p>}
+      {view === 'overview' ? <ClassificationSummary item={c}/> : c.understanding ? view === 'mood' ? <Impressions understanding={c.understanding}/> : <><StructureRenderBoundary>{visibleFacets(c.understanding.facets).length > 0 ? <><h4>全圖特徵</h4><FacetRows facets={c.understanding.facets} expected={imageDimensions}/></> : <p className="muted small">沒有可顯示的全圖特徵。</p>}</StructureRenderBoundary><TechnicalDetails title="分類版本"><p>{c.understanding.taxonomy ?? '未提供'}</p></TechnicalDetails></> : <p className="muted">此分類來源沒有多維度理解資料。</p>}
       {view !== 'overview' && <ProvenanceDetails source={c}/>}
     </section>)}
   </div>;
