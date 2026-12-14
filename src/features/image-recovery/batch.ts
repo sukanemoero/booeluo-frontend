@@ -35,7 +35,7 @@ export async function runRepairBatch(intents:readonly RecoveryIntent[],ports:Por
       }
       emit({intent,state:'succeeded',message:'修復工作已完成',jobId:accepted.id});
     }catch{
-      emit({intent,state:'stopped',message:'提交或查詢失敗／結果未知；停止後續提交，請重新查證。',jobId:accepted?.id});return;
+      emit({intent,state:'stopped',message:'提交或查詢失敗／結果未知；停止後續提交，請重新查證。',...(accepted?{jobId:accepted.id}:{})});return;
     }
   }
 }

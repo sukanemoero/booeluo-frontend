@@ -1,0 +1,11 @@
+.job-progress-block{display:grid;gap:6px;min-width:0}
+.job-progress-track{height:8px;border-radius:4px;display:flex;gap:2px;overflow:hidden;background:var(--soft)}
+.job-progress-track>span{flex-basis:0;min-width:0;background:var(--muted)}
+.job-progress-track>span[data-state=succeeded]{background:var(--good,#369b73)}
+.job-progress-track>span[data-state=failed]{background:var(--danger,#d45f57)}
+.job-progress-track>span[data-state=running]{background:#609ad1}
+.job-progress-track>span[data-state=retry_wait]{background:#c89b4c}
+.job-progress-track>span[data-state=cancel_requested]{background:#ad8acb}
+.job-progress-track>span[data-state=canceled],.job-progress-track>span[data-state=superseded]{background:#777d85}
+.job-progress-track>span[data-state=queued],.job-progress-track>span[data-state=pending],.job-progress-track>span[data-state=unknown]{background:var(--border)}
+.job-progress-caption{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
