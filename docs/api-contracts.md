@@ -480,7 +480,12 @@ with 25ms staggering capped at 100ms. Selection and tab changes are immediate.
 Only verified same-source geometry may briefly fade out; stale/invalidated
 media never remains interactive. Reduced motion skips entry/exit animations.
 Nonessential crop decoding is canceled before launch on rapid tab changes.
-The backend filters visual-embedding distances before pagination and sorts
-within space. The frontend reads typed distance/fingerprint evidence, displays
-raw distances (not percentages) and discards scores beyond an explicitly
-returned maximum. It does not guess a legacy backend's metric or cutoff.
+The backend retains its original Top-K generation, UUID paging and evidence
+contract. The frontend reads raw scores and the existing GET /v1/search/spaces
+catalog when the metric is absent. A provisional display-only cosine cutoff
+of 0.30 filters each returned page before metadata/thumbnail reads; distances
+are sorted within each space on that page. Fingerprint relations are untouched.
+Unknown metrics or unavailable catalog data do not acquire an invented
+cutoff; L2 and inner product have no automatic threshold without a verified
+normalization contract. Pages can be shorter or empty after filtering; the
+original next cursor remains usable. No backend policy or API changes.

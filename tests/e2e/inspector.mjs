@@ -23,6 +23,7 @@ try{
   const regionSet='00000000-0000-4000-8000-000000000005', region='00000000-0000-4000-8000-000000000006', outside='00000000-0000-4000-8000-000000000007';
   const relatedAsset='00000000-0000-4000-8000-000000000008',staleAsset='00000000-0000-4000-8000-000000000009';
   const edge1='00000000-0000-4000-8000-000000000010',edge2='00000000-0000-4000-8000-000000000011';
+  const farAsset='00000000-0000-4000-8000-000000000020',farEdge='00000000-0000-4000-8000-000000000021';
   let originalMode='error';
   await page.route('**/*',route=>{
     const req=route.request(),url=new URL(req.url()),p=url.pathname;
@@ -41,9 +42,11 @@ try{
     if(p==='/v1/booru/posts')return json({instance_id:'demo',page:1,has_more:false,posts:[post]});
     if(p===`/v1/assets/${asset}`)return json({id:asset,current_revision:2,generation:1,lifecycle:'active',revisions:[{revision:1,lifecycle:'superseded',storage:{state:'stored'}},{revision:2,lifecycle:'active',storage:{state:'stored'}}],links:{media_original:originalPath,media_sample:`/v1/assets/${asset}/media/sample`},attributes:{measurements:[{revision:2,oriented_width:60,oriented_height:80}]},tags:{booru:{tags:post.tags}}});
     const rev=Number(url.searchParams.get('revision')??2);
+    if(p==='/v1/search/spaces')return json({spaces:[{id:'fixture',dimension:4,metric:'cosine',description:'fixture',members:[]}],rerank_profiles:[]});
     if(p===`/v1/assets/${asset}/relationships`)return json({asset_id:asset,asset_revision:2,analysis_state:'computed',next_cursor:null,relationships:[
-      {id:edge1,relation:'SIMILAR_VISUAL',direction:'outgoing',verdict:'candidate',algorithm:'visual-embedding:fixture',related_asset_id:relatedAsset,related_asset_revision:1,evidence:{score_kind:'distance',raw_score:0.041,metric:'cosine',max_distance:0.30,space_id:'fixture',rank:0}},
-      {id:edge2,relation:'SIMILAR_VISUAL',direction:'outgoing',verdict:'candidate',algorithm:'visual-embedding:fixture',related_asset_id:staleAsset,related_asset_revision:1,evidence:{score_kind:'distance',raw_score:0.128,metric:'cosine',max_distance:0.30,space_id:'fixture',rank:1}},
+      {id:farEdge,relation:'SIMILAR_VISUAL',direction:'outgoing',verdict:'candidate',algorithm:'visual-embedding:fixture',related_asset_id:farAsset,related_asset_revision:1,evidence:{score_kind:'distance',raw_score:0.487,rank:2}},
+      {id:edge2,relation:'SIMILAR_VISUAL',direction:'outgoing',verdict:'candidate',algorithm:'visual-embedding:fixture',related_asset_id:staleAsset,related_asset_revision:1,evidence:{score_kind:'distance',raw_score:0.128,rank:1}},
+      {id:edge1,relation:'SIMILAR_VISUAL',direction:'outgoing',verdict:'candidate',algorithm:'visual-embedding:fixture',related_asset_id:relatedAsset,related_asset_revision:1,evidence:{score_kind:'distance',raw_score:0.041,rank:0}},
     ]});
     if(p===`/v1/assets/${relatedAsset}`||p===`/v1/assets/${staleAsset}`){
       const id=p.split('/').at(-1),current=id===relatedAsset?1:2;
@@ -162,6 +165,10 @@ try{
   const related=strip.locator('a[href="/asset/'+relatedAsset+'?revision=1"]');
   await related.locator('img').waitFor();
   assert.equal(await related.getByTestId('relationship-score').textContent(),'距離 0.041');
+  assert.equal(await strip.locator('a[href="/asset/'+farAsset+'?revision=1"]').count(),0);
+  assert.equal(reads.some(p=>p.startsWith('/v1/assets/'+farAsset)),false,'filter before metadata/media reads');
+  assert.equal(await strip.locator('a').first().getAttribute('href'),'/asset/'+relatedAsset+'?revision=1');
+  assert.ok(reads.includes('/v1/search/spaces'),'metric comes from existing catalog');
   const stale=strip.locator('a[href="/asset/'+staleAsset+'?revision=1"]');
   await stale.getByText('縮圖未確認',{exact:true}).waitFor();
   assert.equal(await stale.locator('img').count(),0);
