@@ -497,8 +497,9 @@ with the content visible and usable throughout. Changing tabs cancels the
 previous pending/running animation, without keeping old views mounted.
 Left/Right and Home/End work when a detail tab has keyboard focus; they do
 not capture arrow keys from viewers, inputs or other controls.
-Region expand/collapse changes its real layout immediately and animates the
-existing crop preview between its previous and new visual bounds for 200ms
+Both subject and region cards use the same expandable crop row. Expand/collapse
+changes its real layout immediately and animates the existing crop preview
+between its previous and new visual bounds for 200ms
 with uniform scaling. Rapid toggles retarget from the current visual rect;
 no animated layout dimensions, duplicated canvas, or extra media request.
 Both animations respect reduced motion and cancel when their views unmount.

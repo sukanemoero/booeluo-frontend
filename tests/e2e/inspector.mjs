@@ -157,6 +157,25 @@ try{
     assert.ok(image.width>0&&Math.abs(image.width/image.height-60/80)<.02,'oriented aspect preserved');
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'subject tab fits viewport');
   }
+  // Both analysis views share the same expandable crop row and animation.
+  const subjectCrop=page.getByTestId('subject-workspace').locator('.subject-crop-card').filter({has:page.getByRole('button',{name:'聚焦 s1 的裁切預覽',exact:true})});
+  await subjectCrop.getByTestId('region-crop-preview').scrollIntoViewIfNeeded();
+  await subjectCrop.locator('canvas[data-ready="true"]').waitFor();
+  const subjectSourceReads=reads.filter(p=>p===originalPath).length;
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await subjectCrop.getByRole('button',{name:'放大預覽',exact:true}).click();
+  assert.equal(await subjectCrop.getAttribute('data-expanded'),'true');
+  assert.deepEqual(await subjectCrop.getByTestId('region-crop-preview').evaluate(el=>el.getAnimations().map(a=>a.effect?.getTiming().duration)),[200]);
+  assert.equal(await overlay.getByRole('button',{name:'定位 s1',exact:true}).getAttribute('aria-pressed'),'true','zoom preserves subject selection');
+  await subjectCrop.getByRole('button',{name:'縮小預覽',exact:true}).click();
+  assert.equal(await subjectCrop.getAttribute('data-expanded'),'false');
+  assert.ok(await subjectCrop.getByTestId('region-crop-preview').evaluate(el=>el.getAnimations().length<=1));
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await subjectCrop.getByRole('button',{name:'放大預覽',exact:true}).click();
+  assert.equal(await subjectCrop.getByTestId('region-crop-preview').evaluate(el=>el.getAnimations().length),0);
+  await subjectCrop.getByRole('button',{name:'縮小預覽',exact:true}).click();
+  await subjectCrop.locator('canvas[data-ready="true"]').waitFor();
+  assert.equal(reads.filter(p=>p===originalPath).length,subjectSourceReads,'subject zoom reuses the verified original');
   await page.getByRole('button',{name:'概覽',exact:true}).click();
   assert.equal(await overlay.count(),0);
   originalMode='error';

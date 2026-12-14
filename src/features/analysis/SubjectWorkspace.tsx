@@ -1,12 +1,12 @@
 import { useMemo } from 'react';
 import { annotationColor,normalizedSubjectBox,type ImageDimensions } from '../../core/image-annotation.ts';
-import { AnnotationSelect,AnnotationCropSelect,usePublishAnnotation,type AnnotationItem,type AnnotationLayer } from '../../shared/ui/ImageAnnotation.tsx';
+import { AnnotationSelect,usePublishAnnotation,type AnnotationItem,type AnnotationLayer } from '../../shared/ui/ImageAnnotation.tsx';
 import { TechnicalDetails,PropertyList } from '../../shared/ui/Information.tsx';
 import type { AssetSummary } from './evidence-model.ts';
 import type { SnapshotContent } from './snapshot-model.ts';
 import { FacetRows,ProvenanceDetails } from './ImageUnderstanding.tsx';
 import { subjectDimensions,subjectPosition } from './understanding-presentation.ts';
-import { CropPreview,useRegionCropSource } from './RegionCrop.tsx';
+import { AnnotationCropRow,useRegionCropSource } from './RegionCrop.tsx';
 import { validRegionGeometry,verifiedOriginal } from './region-crop.ts';
 
 function originalSize(asset:AssetSummary,revision:number):ImageDimensions|null{
@@ -41,10 +41,10 @@ export function SubjectWorkspace({asset,revision,content}:{asset:AssetSummary;re
     {(classifications??[]).map((c,group)=>c.understanding&&<section key={c.observationId+':'+group} className="inspector-stack image-result-group">
       <div className="inspector-heading"><h4>主體來源{(classifications?.length??0)>1?' '+(group+1):''}</h4><span className="small muted">{c.understanding.coverage??'未提供'}</span></div>
       {items.filter(i=>i.group===group).map(item=><article key={item.key} className="inspector-stack image-result-group" data-annotation-key={item.key}>
-        <div className="annotation-result-row">
-          <div className="annotation-crop-column">{size&&item.box?<AnnotationCropSelect item={item}><CropPreview size={size} box={item.box} source={source} label={item.label}/></AnnotationCropSelect>:<div className="annotation-missing-preview small muted">{subjectPosition(item.subject.box)?'位置尚未核對':'未定位'}</div>}</div>
-          <div className="annotation-row-details inspector-stack"><AnnotationSelect item={item}>{item.label} · {item.subject.kind}</AnnotationSelect>{subjectPosition(item.subject.box)&&item.subject.box&&<small className="annotation-coordinates" data-testid="subject-coordinates" title="模型正規化位置提議，非原圖像素">{item.subject.box.slice(0,2).join(', ')} → {item.subject.box.slice(2).join(', ')} · 0–1000</small>}</div>
-        </div>
+        <AnnotationCropRow size={size} box={item.box} source={source} label={item.label} annotation={item} className="subject-crop-card"
+          placeholder={<div className="annotation-missing-preview small muted">{subjectPosition(item.subject.box)?'位置尚未核對':'未定位'}</div>}>
+          <AnnotationSelect item={item}>{item.label} · {item.subject.kind}</AnnotationSelect>{subjectPosition(item.subject.box)&&item.subject.box&&<small className="annotation-coordinates" data-testid="subject-coordinates" title="模型正規化位置提議，非原圖像素">{item.subject.box.slice(0,2).join(', ')} → {item.subject.box.slice(2).join(', ')} · 0–1000</small>}
+        </AnnotationCropRow>
         <FacetRows facets={item.subject.facets} expected={subjectDimensions}/>
       </article>)}
       {c.understanding.relations.length>0&&<section className="inspector-stack"><h4>主體關係</h4><ul className="inspector-rows">{c.understanding.relations.map((r,i)=><li key={i}>{r.from} → {r.kind} → {r.to}</li>)}</ul></section>}

@@ -95,17 +95,37 @@ export function CropPreview({size,box,source,label,expanded=false}:{size:Pick<Re
     {visible&&image&&plan?<CropCanvas key={String(expanded)} image={image} plan={plan} label={'瀏覽器裁切 '+label}/>:<span className="small muted" role="status">{message}</span>}
   </div>;
 }
-export function RegionCropCard({set,region,source,children,selection,annotation}:{set:RegionSet;region:Region;source:SourceResult;children:ReactNode;selection?:ReactNode;annotation?:AnnotationItem}){
+/** Shared expandable row for detected regions and normalized subject proposals.
+ * Both use the same verified source, canvas bounds and cancellable zoom. */
+export function AnnotationCropRow({size,box,source,label,children,annotation,placeholder,className='',retryOnError=false}:{
+  size:Pick<RegionSet,'width'|'height'>|null;
+  box:Region['box']|null;
+  source:SourceResult;
+  label:string;
+  children:ReactNode;
+  annotation?:Pick<AnnotationItem,'key'|'label'|'color'>|undefined;
+  placeholder?:ReactNode;
+  className?:string;
+  retryOnError?:boolean;
+}){
   const [expanded,setExpanded]=useState(false);
-  const {cardRef,capture}=useInspectorCropMotion(expanded);
   const image=source.state.kind==='ready'?source.state.image:null;
-  const valid=validRegionGeometry(set,region.box);
-  const plan=image?planRegionCrop(set,region.box,image.naturalWidth,image.naturalHeight,REGION_CROP_THUMB_EDGE):null;
-  return <article ref={cardRef} className="region-crop-card annotation-result-row" data-expanded={expanded}>
-    <div className="annotation-crop-column">{annotation?<AnnotationCropSelect item={annotation}><CropPreview size={set} box={region.box} source={source} label={region.label} expanded={expanded}/></AnnotationCropSelect>:<CropPreview size={set} box={region.box} source={source} label={region.label} expanded={expanded}/>} 
-      {plan&&<button type="button" className="button small-button" aria-pressed={expanded} onClick={()=>{capture();setExpanded(v=>!v);}}>{expanded?'縮小預覽':'放大預覽'}</button>}
-      {valid&&source.state.kind==='error'&&<button type="button" className="button small-button" onClick={source.retry}>重試原圖</button>}
+  const valid=!!(size&&box&&validRegionGeometry(size,box));
+  const plan=image&&size&&box?planRegionCrop(size,box,image.naturalWidth,image.naturalHeight,REGION_CROP_THUMB_EDGE):null;
+  const open=expanded&&!!plan;
+  const {cardRef,capture}=useInspectorCropMotion(open);
+  const preview=size&&box?<CropPreview size={size} box={box} source={source} label={label} expanded={open}/>:null;
+  return <div ref={cardRef} className={['annotation-result-row',className].filter(Boolean).join(' ')} data-expanded={open}>
+    <div className="annotation-crop-column">
+      {preview?(annotation?<AnnotationCropSelect item={annotation}>{preview}</AnnotationCropSelect>:preview):placeholder}
+      {plan&&<button type="button" className="button small-button" aria-pressed={open} onClick={()=>{capture();setExpanded(!open);}}>{open?'縮小預覽':'放大預覽'}</button>}
+      {retryOnError&&valid&&source.state.kind==='error'&&<button type="button" className="button small-button" onClick={source.retry}>重試原圖</button>}
     </div>
-    <div className="inspector-stack annotation-row-details">{selection}{children}{region.crop&&<a className="text-link small" href={region.crop} target="_blank" rel="noreferrer">查看後端 Crop Artifact</a>}</div>
-  </article>;
+    <div className="inspector-stack annotation-row-details">{children}</div>
+  </div>;
+}
+export function RegionCropCard({set,region,source,children,selection,annotation}:{set:RegionSet;region:Region;source:SourceResult;children:ReactNode;selection?:ReactNode;annotation?:AnnotationItem}){
+  return <AnnotationCropRow size={set} box={region.box} source={source} label={region.label} annotation={annotation} className="region-crop-card" retryOnError>
+    {selection}{children}{region.crop&&<a className="text-link small" href={region.crop} target="_blank" rel="noreferrer">查看後端 Crop Artifact</a>}
+  </AnnotationCropRow>;
 }
