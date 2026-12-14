@@ -16,7 +16,7 @@ try{
   const asset='00000000-0000-4000-8000-000000000001',snap='00000000-0000-4000-8000-000000000002',obs='00000000-0000-4000-8000-000000000003',other='00000000-0000-4000-8000-000000000004';
   const prov={observation_id:obs,source_kind:'model',source_ref:'vision-fixture'};
   const manyTags=Array.from({length:450},(_,i)=>({tag:'fixture_tag_'+i,namespace:'booru',state:'candidate',evidence:Array.from({length:16},()=>({...prov,score_kind:'uncalibrated',raw_score:0.314159}))}));
-  const snapshot=revision=>({id:snap,asset_id:asset,revision,version:1,policy_version:'fixture',observation_ids:[obs],content:{caption:{...prov,text:'Snapshot adopted caption'},tags:[{tag:'night',namespace:'booru',state:'accepted_by_policy',evidence:[]}],tag_candidates:[{tag:'cold_light',namespace:'booru',state:'candidate',evidence:[]},...manyTags],suppressed_tags:[],entities:[],classifications:[{...prov,value:{taxonomy:'vision-taxonomy-v2',domain:'illustration',understanding:{content_kind:'scene',real_person_count:'none',fictional_character_count:'one',facets:[{dimension:'appearance',state:'unknown',tags:[]},{dimension:'clothing',state:'present',tags:['black_dress']}],impressions:[{kind:'atmosphere',description:'Quiet mood',tags:['quiet'],evidence_tags:['black_dress']}]},subject_analysis:{coverage:'visible',subjects:[{id:'s1',kind:'character',box:[10,20,300,400],facets:[]}],relations:[]}}}]}});
+  const snapshot=revision=>({id:snap,asset_id:asset,revision,version:1,policy_version:'fixture',observation_ids:[obs],content:{caption:{...prov,text:'Snapshot adopted caption'},tags:[{tag:'night',namespace:'booru',state:'accepted_by_policy',evidence:[]}],tag_candidates:[{tag:'cold_light',namespace:'booru',state:'candidate',evidence:[]},...manyTags],suppressed_tags:[],entities:[],classifications:[{...prov,value:{taxonomy:'vision-taxonomy-v2',subject_input_artifact_id:other,domain:'illustration',understanding:{content_kind:'scene',real_person_count:'none',fictional_character_count:'one',facets:[{dimension:'appearance',state:'unknown',tags:[]},{dimension:'clothing',state:'present',tags:['black_dress']}],impressions:[{kind:'atmosphere',description:'Quiet mood',tags:['quiet'],evidence_tags:['black_dress']}]},subject_analysis:{coverage:'visible',subjects:[{id:'s1',kind:'character',box:[10,20,300,400],facets:[]}],relations:[]}}}]}});
   const post={id:1,instance_id:'demo',tags:['white_hair','artist_name','night','untyped','x'.repeat(180)],tag_types:{white_hair:'general',artist_name:'artist',night:'general'},rating:'s',width:512,height:768,source:'fixture',processing:{asset_id:asset,revision:2},media:{sample:'/v1/booru/posts/1/media/sample'}};
   const pixel=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3iUAAAAASUVORK5CYII=','base64');
   const originalPath=`/v1/assets/${asset}/media/original`;
@@ -37,7 +37,7 @@ try{
     if(p.includes('/media/'))return route.fulfill({contentType:'image/png',body:pixel});
     if(p==='/v1/booru/posts/1')return json(post);
     if(p==='/v1/booru/posts')return json({instance_id:'demo',page:1,has_more:false,posts:[post]});
-    if(p===`/v1/assets/${asset}`)return json({id:asset,current_revision:2,generation:1,lifecycle:'active',revisions:[{revision:1,lifecycle:'superseded',storage:{state:'stored'}},{revision:2,lifecycle:'active',storage:{state:'stored'}}],links:{media_original:originalPath,media_sample:`/v1/assets/${asset}/media/sample`},tags:{booru:{tags:post.tags}}});
+    if(p===`/v1/assets/${asset}`)return json({id:asset,current_revision:2,generation:1,lifecycle:'active',revisions:[{revision:1,lifecycle:'superseded',storage:{state:'stored'}},{revision:2,lifecycle:'active',storage:{state:'stored'}}],links:{media_original:originalPath,media_sample:`/v1/assets/${asset}/media/sample`},attributes:{measurements:[{revision:2,oriented_width:60,oriented_height:80}]},tags:{booru:{tags:post.tags}}});
     const rev=Number(url.searchParams.get('revision')??2);
     if(p===`/v1/assets/${asset}/snapshot`)return json(snapshot(rev));
     if(p===`/v1/assets/${asset}/observations`)return json({observations:[{id:other,asset_id:asset,revision:rev,kind:'caption',source_kind:'model',source_ref:'older-fixture',lifecycle:'active',value:{text:'Raw unadopted caption'},raw_score:.934216,score_kind:'uncalibrated'}]});
@@ -53,7 +53,7 @@ try{
   await page.goto(new URL('/posts/demo/1',origin).href);
   await page.getByRole('button',{name:'概覽',exact:true}).waitFor();
   await page.getByText('Snapshot adopted caption',{exact:true}).waitFor();
-  assert.equal(await page.getByRole('navigation',{name:'圖片資訊分頁'}).getByRole('button').count(),6);
+  assert.equal(await page.getByRole('navigation',{name:'圖片資訊分頁'}).getByRole('button').count(),7);
   assert.equal(reads.some(p=>p.endsWith('/observations')||p.endsWith('/regions')||p.endsWith('/comparisons')),false,'heavy evidence is lazy');
   await page.getByRole('button',{name:'標籤',exact:true}).click();
   const tags=page.locator('.tag-inspector');await tags.waitFor();
@@ -71,29 +71,19 @@ try{
   assert.equal(await page.getByRole('navigation',{name:'圖片理解分頁'}).count(),0,'no nested tab strip');
   assert.equal(await inspector.getByText('Raw unadopted caption',{exact:true}).count(),0);
   assert.equal(await page.locator('.image-media img').isVisible(),true);
-  await page.getByRole('button',{name:'結構與主體',exact:true}).click();
+  await page.getByRole('button',{name:'結構',exact:true}).click();
   await inspector.getByText('不確定',{exact:true}).first().waitFor();
   await inspector.getByText(/未提供維度/).first().waitFor();
-  const positionMap=inspector.getByTestId('subject-position-map');
-  await positionMap.waitFor();
-  assert.equal(await positionMap.locator('.inspector-subject-box').count(),1);
-  assert.equal(await positionMap.locator('svg').count(),0);
-  const mapSize=await positionMap.boundingBox();
-  assert.ok(mapSize&&mapSize.width>0&&mapSize.width<=300&&Math.abs(mapSize.width-mapSize.height)<1,'bounded square subject position map');
-  const boxStyle=await positionMap.locator('.inspector-subject-box').evaluate(e=>({left:e.style.left,top:e.style.top,width:e.style.width,height:e.style.height}));
-  assert.deepEqual(boxStyle,{left:'1%',top:'2%',width:'29%',height:'38%'});
+  assert.equal(await page.getByTestId('image-annotation-layer').count(),0);
   for(const width of [320,768,1440]){
     await page.setViewportSize({width,height:900});
-    for(let i=0;i<2;i++){
-      await page.getByRole('button',{name:'概覽',exact:true}).click({timeout:5000});
-      await page.getByRole('button',{name:'結構與主體',exact:true}).click({timeout:5000});
-      await positionMap.waitFor({timeout:5000});
-      await inspector.getByText('s1 · character',{exact:true}).waitFor({timeout:5000});
-      assert.equal(await page.locator('.viewer-route-frame:not([hidden])[inert]').count(),0);
-      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'structure view must fit viewport');
-    }
+    await page.getByRole('button',{name:'概覽',exact:true}).click({timeout:5000});
+    await page.getByRole('button',{name:'結構',exact:true}).click({timeout:5000});
+    await inspector.getByText(/未提供維度/).first().waitFor();
+    assert.equal(await page.locator('.viewer-route-frame:not([hidden])[inert]').count(),0);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   }
-  assert.equal(reads.some(p=>p.endsWith('/observations')||p.endsWith('/regions')||p.endsWith('/comparisons')),false,'structure tab uses the loaded snapshot');
+  assert.equal(reads.some(p=>p.endsWith('/observations')||p.endsWith('/regions')||p.endsWith('/comparisons')),false);
   await page.getByRole('button',{name:'意境',exact:true}).click();
   await inspector.getByText('Quiet mood',{exact:true}).waitFor();
   await inspector.getByText('black dress',{exact:true}).waitFor();
@@ -112,19 +102,32 @@ try{
   await list.getByText(/0\.314159/).first().waitFor();
   await candidates.click();
   assert.equal(await list.count(),0,'closing unmounts the raw evidence tree');
-  for(const label of ['概覽','結構與主體','意境','標籤','概覽']){
+  for(const label of ['概覽','結構','意境','標籤','概覽']){
     const button=page.getByRole('navigation',{name:'圖片資訊分頁'}).getByRole('button',{name:label,exact:true});
     await button.click();
     assert.equal(await button.getAttribute('aria-pressed'),'true');
     assert.equal(await page.locator('.viewer-route-frame:not([hidden])[inert]').count(),0,'visible route cannot remain inert');
   }
   assert.equal(reads.filter(p=>p===originalPath).length,0,'crop source is lazy until related view');
+  originalMode='success';
+  await page.getByRole('button',{name:'主體',exact:true}).click();
+  const overlay=page.getByTestId('image-annotation-layer');
+  await overlay.waitFor();assert.equal(await overlay.getAttribute('data-mode'),'subjects');
+  await inspector.getByTestId('region-crop-preview').first().scrollIntoViewIfNeeded();
+  await inspector.locator('canvas[data-ready="true"]').first().waitFor();
+  await inspector.getByRole('button',{name:'定位 s1',exact:true}).click();
+  assert.equal(await overlay.getByRole('button',{name:'定位 s1',exact:true}).getAttribute('aria-pressed'),'true');
+  await page.getByRole('button',{name:'概覽',exact:true}).click();
+  assert.equal(await overlay.count(),0);
+  originalMode='error';
   await page.getByRole('button',{name:'關聯',exact:true}).click();
   const cropCard=inspector.locator('.region-crop-card').filter({hasText:'face'});
   await cropCard.getByTestId('region-crop-preview').scrollIntoViewIfNeeded();
   await cropCard.getByText('授權原圖載入失敗。',{exact:true}).waitFor();
   originalMode='oriented';
   await cropCard.getByRole('button',{name:'重試原圖',exact:true}).click();
+  await overlay.waitFor();assert.equal(await overlay.getAttribute('data-mode'),'related');
+  assert.equal(await overlay.locator('.annotation-box').count(),1,'out-of-bounds region cannot be marked');
   const canvas=cropCard.locator('canvas[data-ready="true"]');
   await canvas.waitFor();
   const drawn=await canvas.evaluate(c=>({width:c.width,height:c.height,pixel:[...c.getContext('2d').getImageData(15,20,1,1).data]}));

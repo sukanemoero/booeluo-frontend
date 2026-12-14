@@ -19,6 +19,7 @@ import { safeError } from '../../core/errors.ts';
 import { usePost, usePosts } from './hooks.ts';
 import { TagInspector } from './TagInspector.tsx';
 import { galleryTagSummary } from './tag-presentation.ts';
+import { ImageDetailImage } from '../../shared/ui/ImageAnnotation.tsx';
 import { ImageDetail,imageDetailTabs,type ImageDetailTab } from '../../shared/ui/ImageDetail.tsx';
 import { CollapsibleSection,PropertyList } from '../../shared/ui/Information.tsx';
 import { ErrorBoundary } from '../../shared/ui/ErrorBoundary.tsx';
@@ -149,14 +150,14 @@ export function PostDetailPage({api,refId,analysis,hasLiveAnalysis=false,ratingD
   const indicatorProps=openProcessing?{onOpen:openProcessing}:{};
   const post=result.phase==='success'?result.data:null;
   const fullAnalysis=!!post?.asset&&hasLiveAnalysis;
-  const availableTabs=imageDetailTabs.filter(t=>(t.id!=='structure'&&t.id!=='mood'||fullAnalysis)&&(t.id!=='related'||!!post?.asset)).map(t=>t.id);
+  const availableTabs=imageDetailTabs.filter(t=>(t.id!=='structure'&&t.id!=='subjects'&&t.id!=='mood'||fullAnalysis)&&(t.id!=='related'||!!post?.asset)).map(t=>t.id);
   const tab=availableTabs.includes(selectedTab)?selectedTab:'overview';
   return <>
     <ViewerBackLink className="text-link back-link">{t.back}</ViewerBackLink>
     <PageHeader eyebrow="LIBRARY / IMAGE" title={`#${refId.postId}`} description={refId.instanceId} action={<div className="button-row">{post&&!deletionBlocked&&<ProcessingIndicator summary={processing} iconOnly {...indicatorProps}/>}<button type="button" className="button" onClick={result.refresh}>重新讀取</button></div>}/>
     {result.phase==='loading'?<Loading/>:result.phase==='error'?<OfflineState error={result.error} retry={result.refresh}/>:post&&<ImageDetail tab={tab} availableTabs={availableTabs} onTab={next=>{setTab(next);if(next==='tags')setTagsVisited(true);}}
       media={<>
-        {concealed?<ConcealedMedia/>:post.media?.sample||post.media?.preview||post.media?.original?<img className={'live-original'+(original?' image-media-original':'')} src={(original?post.media.original:null)??post.media.sample??post.media.preview??post.media.original??undefined} alt={'#'+refId.postId}/>:<><Icon name="image"/><p>沒有可讀取的授權圖片</p></>}
+        {concealed?<ConcealedMedia/>:post.media?.sample||post.media?.preview||post.media?.original?<ImageDetailImage original={original} src={(original?post.media.original:null)??post.media.sample??post.media.preview??post.media.original!} alt={'#'+refId.postId}/>:<><Icon name="image"/><p>沒有可讀取的授權圖片</p></>}
         {!concealed&&post.media?.original&&<div className="button-row"><button type="button" className="button small-button" onClick={()=>setOriginal(v=>!v)}>{original?'適應視窗 / Sample':'顯示原始解析度'}</button><a className="button small-button" href={post.media.original} target="_blank" rel="noreferrer">開啟原圖</a></div>}
       </>} summary={<><div className="inspector-heading"><ContentRatingBadge summary={post.nsfw}/><span className="muted small">{post.width??'—'} × {post.height??'—'}</span></div>{!deletionBlocked&&<ProcessingIndicator summary={processing} {...indicatorProps}/>}</>}>
       {tab==='overview'&&<>
@@ -167,7 +168,7 @@ export function PostDetailPage({api,refId,analysis,hasLiveAnalysis=false,ratingD
       {tab==='evidence'&&<section className="inspector-stack"><h3>圖片詳細資料</h3><PropertyList items={[[`Booru ${t.rating}`,post.rating],['AI Content Rating',<ContentRatingBadge summary={post.nsfw}/>],[t.dimensions,`${post.width??'—'} × ${post.height??'—'}`],[t.format,post.format??'—'],[t.source,post.source??'—'],['Post ID',post.ref.postId],['Instance',post.ref.instanceId],['Change',post.change??'—'],['Asset／版本',post.asset?<Link href={'/asset/'+post.asset.assetId+'?revision='+post.asset.contentRevision}>查看資產版本</Link>:'未連結']]}/></section>}
       {tab==='related'&&!deletionBlocked&&post.asset&&<><Link className="button small-button" href={'/search?asset='+post.asset.assetId+'&revision='+post.asset.contentRevision}>搜尋相似圖片</Link><RelatedImages assetId={post.asset.assetId} revision={Number(post.asset.contentRevision)}/></>}
       {!concealed&&analysis&&<ErrorBoundary><Suspense fallback={<Loading/>}>{analysis(tab,post.asset)}</Suspense></ErrorBoundary>}
-      {concealed&&(tab==='structure'||tab==='mood'||tab==='evidence')&&<p className="muted">依內容分級偏好或圖片狀態遮蔽分析內容。</p>}
+      {concealed&&(tab==='structure'||tab==='subjects'||tab==='mood'||tab==='evidence')&&<p className="muted">依內容分級偏好或圖片狀態遮蔽分析內容。</p>}
       {tab==='related'&&!post.asset&&<p className="muted">此圖片尚未連結 Processing 資產。</p>}
       <div hidden={tab!=='evidence'} inert={tab!=='evidence'} className="inspector-stack">{!deletionBlocked&&<FavoritedByPanel api={favoritedBy} post={post.ref}/>}<CollapsibleSection title="圖片管理"><DeletionControls key={refId.instanceId+':'+refId.postId} controller={deletion} target={{ref:post.ref,asset:post.asset}}/></CollapsibleSection></div>
     </ImageDetail>}

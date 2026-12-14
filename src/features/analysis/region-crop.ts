@@ -25,12 +25,15 @@ export function validRegionGeometry(source: SourceDimensions, box: Box): boolean
 }
 
 /** Use only the backend-advertised, verified original of the current asset. */
-export function regionCropSource(asset: AssetSummary, revision: number | null, sets: readonly RegionSet[]): string | null {
+export function verifiedOriginal(asset: AssetSummary, revision: number | null): string | null {
   if (revision === null || revision !== asset.currentRevision || asset.lifecycle !== 'active'
     || !asset.revisions.some(r => r.revision === revision && r.lifecycle === 'active' && r.storageState === 'stored')) return null;
   const expected = `/v1/assets/${asset.id}/media/original`;
   if (asset.media.original !== expected) return null;
-  return sets.some(set => set.regions.some(region => validRegionGeometry(set, region.box))) ? expected : null;
+  return expected;
+}
+export function regionCropSource(asset: AssetSummary, revision: number | null, sets: readonly RegionSet[]): string | null {
+  return sets.some(set => set.regions.some(region => validRegionGeometry(set, region.box))) ? verifiedOriginal(asset,revision) : null;
 }
 
 /** Never guess a transform for a sample, padded derivative or mismatched image. */

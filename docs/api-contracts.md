@@ -458,3 +458,6 @@ its native modal before navigation. Read-only raw tag/Observation evidence
 mounts only on disclosure, with bounded incremental lists. Main image
 analysis tabs and their direct presentation remain unchanged. This avoids
 building large hidden evidence trees during ordinary tab switches.
+
+### Subject and region image inspection
+Image Detail now uses seven flat tabs; Structure contains only whole-image facets, Subjects contains direct subject facets/relations, and Related contains region/cross-image results. Subject proposals with model whole-image input artifact provenance are mapped from normalized edges to verified current oriented-original dimensions. Region boxes already use original pixels. Both share the active-tab HTML overlay and bounded transient crop canvas. No projection onto sample derivatives, historical/current mismatches, unverified or concealed media. Invalid/unmapped proposals keep their text and no image marker. Original coordinates, source evidence and backend crop artifact links remain distinct. The detail inspector keeps its single-axis flex layout.

@@ -3,7 +3,7 @@ import type { Region, RegionSet } from './evidence-model.ts';
 import { planRegionCrop, validRegionGeometry, REGION_CROP_THUMB_EDGE, REGION_CROP_EXPANDED_EDGE, type RegionCropPlan } from './region-crop.ts';
 
 type SourceState = { kind: 'unavailable' | 'loading' | 'error' } | { kind: 'ready'; image: HTMLImageElement };
-type SourceResult = { state: SourceState; retry: () => void };
+export type SourceResult = { state: SourceState; retry: () => void };
 
 /** One active decoded original per mounted gallery, shared by every region. */
 export function useRegionCropSource(url: string | null): SourceResult {
@@ -48,7 +48,7 @@ function useVisibleCrop() {
   return { ref, visible };
 }
 
-function CropCanvas({ image, plan, label }: { image: HTMLImageElement; plan: RegionCropPlan; label: string }) {
+export function CropCanvas({ image, plan, label }: { image: HTMLImageElement; plan: RegionCropPlan; label: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [drawn, setDrawn] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -79,31 +79,27 @@ function CropCanvas({ image, plan, label }: { image: HTMLImageElement; plan: Reg
   </>;
 }
 
-/** This canvas is a transient display projection, not an AI crop artifact. */
-export function RegionCropCard({ set, region, source, children }: {
-  set: RegionSet; region: Region; source: SourceResult; children: ReactNode;
-}) {
-  const [expanded, setExpanded] = useState(false);
-  const { ref, visible } = useVisibleCrop();
-  const image = source.state.kind === 'ready' ? source.state.image : null;
-  const valid = validRegionGeometry(set, region.box);
-  const plan = useMemo(() => image ? planRegionCrop(set, region.box, image.naturalWidth, image.naturalHeight,
-    expanded ? REGION_CROP_EXPANDED_EDGE : REGION_CROP_THUMB_EDGE) : null, [image, set, region.box, expanded]);
-  let message: string | null = null;
-  if (!valid) message = '區域座標或原圖尺寸無效，或超過預覽限制。';
-  else if (source.state.kind === 'unavailable') message = '無可用的相同 Revision 授權原圖。';
-  else if (source.state.kind === 'error') message = '授權原圖載入失敗。';
-  else if (source.state.kind === 'loading') message = '原圖載入中…';
-  else if (!plan) message = '原圖尺寸與 oriented source 不一致，不進行裁切。';
-  else if (!visible) message = '等待顯示預覽…';
-  return <article className="post-card region-crop-card" data-expanded={expanded}>
-    <div ref={ref} className="region-crop-preview" data-testid="region-crop-preview">
-      {visible && image && plan ? <CropCanvas key={String(expanded)} image={image} plan={plan} label={`瀏覽器裁切 ${region.label}`}/>
-        : <span className="small muted" role="status">{message}</span>}
+/** Shared transient crop. Only visible previews allocate a bounded canvas. */
+export function CropPreview({size,box,source,label,expanded=false}:{size:Pick<RegionSet,'width'|'height'>;box:Region['box'];source:SourceResult;label:string;expanded?:boolean}){
+  const {ref,visible}=useVisibleCrop();
+  const image=source.state.kind==='ready'?source.state.image:null;
+  const valid=validRegionGeometry(size,box);
+  const plan=useMemo(()=>image?planRegionCrop(size,box,image.naturalWidth,image.naturalHeight,expanded?REGION_CROP_EXPANDED_EDGE:REGION_CROP_THUMB_EDGE):null,[image,size,box,expanded]);
+  const message=!valid?'區域座標或原圖尺寸無效，或超過預覽限制。':source.state.kind==='unavailable'?'無可用的相同 Revision 授權原圖。':source.state.kind==='error'?'授權原圖載入失敗。':source.state.kind==='loading'?'原圖載入中…':!plan?'原圖尺寸與 oriented source 不一致，不進行裁切。':'等待顯示預覽…';
+  return <div ref={ref} className="region-crop-preview" data-testid="region-crop-preview">
+    {visible&&image&&plan?<CropCanvas key={String(expanded)} image={image} plan={plan} label={'瀏覽器裁切 '+label}/>:<span className="small muted" role="status">{message}</span>}
+  </div>;
+}
+export function RegionCropCard({set,region,source,children,selection}:{set:RegionSet;region:Region;source:SourceResult;children:ReactNode;selection?:ReactNode}){
+  const [expanded,setExpanded]=useState(false);
+  const image=source.state.kind==='ready'?source.state.image:null;
+  const valid=validRegionGeometry(set,region.box);
+  const plan=image?planRegionCrop(set,region.box,image.naturalWidth,image.naturalHeight,REGION_CROP_THUMB_EDGE):null;
+  return <article className="region-crop-card annotation-result-row" data-expanded={expanded}>
+    <div className="annotation-crop-column"><CropPreview size={set} box={region.box} source={source} label={region.label} expanded={expanded}/>
+      {plan&&<button type="button" className="button small-button" aria-pressed={expanded} onClick={()=>setExpanded(v=>!v)}>{expanded?'縮小預覽':'放大預覽'}</button>}
+      {valid&&source.state.kind==='error'&&<button type="button" className="button small-button" onClick={source.retry}>重試原圖</button>}
     </div>
-    {plan && <button type="button" className="button" aria-pressed={expanded} onClick={() => setExpanded(value => !value)}>{expanded ? '縮小預覽' : '放大預覽'}</button>}
-    {valid && source.state.kind === 'error' && <button type="button" className="button" onClick={source.retry}>重試原圖</button>}
-    {children}
-    {region.crop && <a className="text-link small" href={region.crop} target="_blank" rel="noreferrer">查看後端 Crop Artifact</a>}
+    <div className="inspector-stack annotation-row-details">{selection}{children}{region.crop&&<a className="text-link small" href={region.crop} target="_blank" rel="noreferrer">查看後端 Crop Artifact</a>}</div>
   </article>;
 }
