@@ -95,3 +95,10 @@ export function workspaceGuardMs():number{
   const t=motionTiming.workspace;
   return Math.max(t.cooldown,t.delay+t.duration,t.delay+t.panel);
 }
+
+/** Bounded Fit preparation before a guarded pane transition. The usual path
+ * advances on actual animation completion; the deadline is only a fallback. */
+export function workspaceFitDeadlineMs():number{
+  const t=motionTiming.mediaViewport;
+  return Math.max(workspaceGuardMs(),t.delay+t.transform);
+}

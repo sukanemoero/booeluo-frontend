@@ -13,7 +13,7 @@ import type { ViewerCollection, ViewerEntry, ViewerImage, ViewerPage, ViewerRati
 import { bindViewerKeyboard, reducedViewerMotion, scheduleViewerSelection, viewerMotion } from './interaction.ts';
 import { useMotionAllowed } from '../../shared/ui/motion.ts';
 import { useAutoScrollbar } from '../../shared/ui/auto-scrollbar.ts';
-import { useWorkspaceToggle } from '../../shared/ui/workspace-motion.ts';
+import { WorkspaceFitContext,useWorkspaceToggle,useWorkspaceFit,useRegisterWorkspaceFit } from '../../shared/ui/workspace-motion.ts';
 import { ImageZoomControls } from '../../shared/ui/ImageZoomControls.tsx';
 import { RevealContext,useCoordinatedReveal,StableResize } from '../../shared/ui/coordinated-reveal.tsx';
 import './viewer.css';
@@ -42,6 +42,7 @@ function ImageStage({image,concealed,active,resetKey,panelOpen,move,onSettled}: 
   const imageNode=useRef<HTMLImageElement>(null);
   const fitAnimation=useRef<Animation|null>(null);
   const previousPanel=useRef(panelOpen);
+  const workspace=useWorkspaceFit();
   const viewerMotionAllowed=useMotionAllowed('viewer');
   const viewportMotionAllowed=useMotionAllowed('mediaViewport');
   const animateFitAllowed=viewerMotionAllowed&&viewportMotionAllowed;
@@ -50,7 +51,8 @@ function ImageStage({image,concealed,active,resetKey,panelOpen,move,onSettled}: 
   const stage = useRef<HTMLDivElement>(null);
   const drag = useRef<{id:number;x:number;y:number;view:MediaView}|null>(null);
   const path=image.sample??image.preview;
-  const interactive=active&&!concealed&&!!path&&!failed&&ready;
+  const available=active&&!concealed&&!!path&&!failed&&ready;
+  const interactive=available&&!workspace?.busy;
   function stopDrag(){
     const id=drag.current?.id;drag.current=null;
     if(id!==undefined&&stage.current?.hasPointerCapture(id))stage.current.releasePointerCapture(id);
@@ -79,15 +81,15 @@ function ImageStage({image,concealed,active,resetKey,panelOpen,move,onSettled}: 
     cancelFit();
     return current;
   }
-  function returnToFit(){
+  function returnToFit(animate=true):Animation|null{
     stopDrag();
     const node=imageNode.current;
-    if(fitAnimation.current&&animateFitAllowed&&interactive)return;
+    if(fitAnimation.current&&animate&&animateFitAllowed&&available)return fitAnimation.current;
     const from=renderedView();
     cancelFit();
     setView(fitView);
-    if(!interactive||!animateFitAllowed||!node||!from||typeof node.animate!=='function'||
-      Math.abs(from.zoom-1)<.001&&Math.abs(from.x)<.5&&Math.abs(from.y)<.5)return;
+    if(!available||!animate||!animateFitAllowed||!node||!from||typeof node.animate!=='function'||
+      Math.abs(from.zoom-1)<.001&&Math.abs(from.x)<.5&&Math.abs(from.y)<.5)return null;
     // The state is already committed. Backwards fill holds the starting
     // transform during the shared delay; after the animation the underlying
     // Fit transform takes over. No timer, input guard or queued action.
@@ -98,15 +100,17 @@ function ImageStage({image,concealed,active,resetKey,panelOpen,move,onSettled}: 
     fitAnimation.current=animation;
     const done=()=>{if(fitAnimation.current===animation)fitAnimation.current=null;};
     animation.onfinish=done;animation.oncancel=done;
+    return animation;
   }
-  // Identity changes always cut to Fit; a still-authorized same-image
-  // pane change may animate its transform alongside the layout transition.
+  useRegisterWorkspaceFit(returnToFit,active);
+  // Identity changes cut to Fit; the guarded pane path prepares Fit before
+  // changing layout. The panel effect is only a defensive immediate reset.
   useLayoutEffect(()=>{
     cancelFit();stopDrag();setView(fitView);
   },[resetKey,concealed,path]);
   useLayoutEffect(()=>{
     if(previousPanel.current===panelOpen)return;
-    previousPanel.current=panelOpen;returnToFit();
+    previousPanel.current=panelOpen;returnToFit(false);
   },[panelOpen]);
   useLayoutEffect(()=>{
     if(!active)stopDrag();
@@ -126,7 +130,7 @@ function ImageStage({image,concealed,active,resetKey,panelOpen,move,onSettled}: 
     return fitted?{viewport,fitted}:null;
   }
   function changeZoom(value:number,anchor:Point={x:0,y:0}){
-    if(!interactive)return;
+    if(!interactive||workspace?.isMoving())return;
     const g=geometry();if(!g)return;
     const next=clampZoom(value,viewerZoomRange);
     if(next===1){returnToFit();return;}
@@ -135,9 +139,10 @@ function ImageStage({image,concealed,active,resetKey,panelOpen,move,onSettled}: 
     setView(old=>zoomAt(interrupted??old,next,anchor,g.viewport,g.fitted));
   }
   useLayoutEffect(()=>{
-    const node=stage.current;if(!node||!interactive)return;
+    const node=stage.current;if(!node||!available)return;
     const wheel=(event:WheelEvent)=>{
       event.preventDefault();
+      if(workspace?.isMoving())return;
       const delta=event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?node.clientHeight:1);
       if(!delta)return;
       const g=geometry();if(!g)return;
@@ -159,9 +164,9 @@ function ImageStage({image,concealed,active,resetKey,panelOpen,move,onSettled}: 
     observer.observe(node);
     node.addEventListener('wheel',wheel,{passive:false});
     return()=>{observer.disconnect();node.removeEventListener('wheel',wheel);};
-  },[interactive]);
+  },[available,workspace]);
   function pointerDown(e:PointerEvent<HTMLDivElement>){
-    if (!interactive || drag.current || e.button!==0) return;
+    if (!interactive || workspace?.isMoving() || drag.current || e.button!==0) return;
     const interrupted=interruptFit(),current=interrupted??view;
     if(interrupted)setView(current);
     drag.current={id:e.pointerId,x:e.clientX,y:e.clientY,view:current};
@@ -169,14 +174,14 @@ function ImageStage({image,concealed,active,resetKey,panelOpen,move,onSettled}: 
   }
   function pointerMove(e:PointerEvent<HTMLDivElement>){
     const start=drag.current;
-    if (!interactive || !start || start.id!==e.pointerId || start.view.zoom<=1) return;
+    if (!interactive || workspace?.isMoving() || !start || start.id!==e.pointerId || start.view.zoom<=1) return;
     const g=geometry();if(!g)return;
     setView(boundView({...start.view,x:start.view.x+e.clientX-start.x,y:start.view.y+e.clientY-start.y},g.viewport,g.fitted));
   }
   function pointerEnd(e:PointerEvent<HTMLDivElement>,canceled=false){
     const start=drag.current; if(!start||start.id!==e.pointerId)return;drag.current=null;
     const dx=e.clientX-start.x,dy=e.clientY-start.y;
-    if(interactive && !canceled && e.pointerType==='touch' && start.view.zoom===1 && Math.abs(dx)>60 && Math.abs(dx)>Math.abs(dy)*1.5)move(dx<0?1:-1);
+    if(interactive && !workspace?.isMoving() && !canceled && e.pointerType==='touch' && start.view.zoom===1 && Math.abs(dx)>60 && Math.abs(dx)>Math.abs(dy)*1.5)move(dx<0?1:-1);
   }
   return <div className="floating-image-stage">
     <div className={'floating-image-viewport'+(zoom>1?' is-zoomed':'')} ref={stage} data-zoom={zoom} aria-label="圖片（滾輪縮放，放大後拖曳）" onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerEnd} onPointerCancel={e=>pointerEnd(e,true)} onLostPointerCapture={()=>{drag.current=null;}} onDoubleClick={event=>{
@@ -253,7 +258,7 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
   const closeFinish=useRef<(()=>void)|null>(null);
   const animateViewer=useMotionAllowed('viewer');
   const panelMotion=useWorkspaceToggle(!(session.panel??true),animateViewer);
-  const panel=!panelMotion.full,panelMoving=panelMotion.moving;
+  const panel=!panelMotion.full,panelMoving=panelMotion.moving,panelBusy=panelMotion.busy;
   const layoutRef=useRef<HTMLDivElement>(null);
   const [layoutSize,setLayoutSize]=useState({width:0,height:0});
   useLayoutEffect(()=>{
@@ -322,27 +327,28 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
   const processing=toolbarSummary?.attempt===readState?.attempt?toolbarSummary?.summary:null;
   function openProcessing(href:string){
     if(!showProcessing||closingRef.current)return;
-    const restore={...session,source:{...session.source,...page},key:current,panel,loadedPages:loadedPages.current};
+    const restore={...session,source:{...session.source,...page},key:current,panel:!panelMotion.intendedFull(),loadedPages:loadedPages.current};
     close(()=>onDetail(href,restore));
   }
   function togglePanel(){
-    if(closingRef.current||!panelMotion.toggle())return;
+    if(closingRef.current||request.current||!panelMotion.toggle())return;
     // Only panel navigation is guarded. Keep the neutral Enter shortcut
     // available even while the information pane is folding away.
     setOutgoing(null);toolbar.current?.focus({preventScroll:true});
   }
   function openInfo(href:string){
     if(changing||paging||closingRef.current||!image||!entry||href!==entry.href||requested.current.key!==current||requested.current.attempt!==attempt||visibility?.(entry)==='deleted'||image.status==='deleted')return;
-    const restore={...session,source:{...session.source,...page},key:current,panel,loadedPages:loadedPages.current};
+    const restore={...session,source:{...session.source,...page},key:current,panel:!panelMotion.intendedFull(),loadedPages:loadedPages.current};
     close(()=>onDetail(href,restore));
   }
   function select(key:string) {
+    panelMotion.cancel();
     const next={key,attempt:requested.current.attempt+1};
     requested.current=next;setOutgoing(null);setCandidate(null);setDecodedAttempt(null);setSelection(next);
   }
   function close(after=onClose) {
     if(closingRef.current)return;
-    closingRef.current=true;setOutgoing(null);setClosing(true);setVisible(false);
+    closingRef.current=true;panelMotion.cancel();setOutgoing(null);setClosing(true);setVisible(false);
     request.current?.abort();request.current=null;
     const finish=()=>{
       if(closeFinish.current!==finish)return;
@@ -460,29 +466,29 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
   return <dialog ref={dialog} className="floating-image-viewer" data-visible={visible} data-closing={closing} aria-label="圖片瀏覽器" onCancel={e=>{if(e.target!==e.currentTarget)return;e.preventDefault();close();}}>
     <header ref={toolbar} tabIndex={-1} className="floating-image-toolbar" inert={closing}>
       <div className="viewer-navigation">
-        <button type="button" className="button viewer-nav-button" aria-label="上一張" disabled={panelMoving||paging||!canMove(-1)} onClick={()=>void move(-1)}><Icon name="chevron" className="viewer-prev-icon"/><span>上一張</span></button>
+        <button type="button" className="button viewer-nav-button" aria-label="上一張" disabled={panelBusy||paging||!canMove(-1)} onClick={()=>void move(-1)}><Icon name="chevron" className="viewer-prev-icon"/><span>上一張</span></button>
         <div className="viewer-position"><strong aria-live="polite">{index+1} <span>/ {page.items.length}</span></strong><small>{changing?'讀取中':'已載入'}</small></div>
-        <button type="button" className="button viewer-nav-button" aria-label="下一張" disabled={panelMoving||paging||!canMove(1)} onClick={()=>void move(1)}><span>下一張</span><Icon name="chevron"/></button>
+        <button type="button" className="button viewer-nav-button" aria-label="下一張" disabled={panelBusy||paging||!canMove(1)} onClick={()=>void move(1)}><span>下一張</span><Icon name="chevron"/></button>
       </div>
       <div className="viewer-toolbar-actions">
         <div className="viewer-source-group">
           {showProcessing&&processing?<ProcessingIndicator summary={processing} iconOnly onOpen={openProcessing}/>:<span className="viewer-processing-spacer" aria-hidden="true"/>}
           <span className="viewer-source muted small" title={session.source.label}>{session.source.label}</span>
         </div>
-        <button className="button viewer-tool-button viewer-panel-toggle" type="button" aria-expanded={panel} aria-keyshortcuts="Space" aria-disabled={panelMoving||undefined} onClick={togglePanel}>{panel?'收合資訊':'展開資訊'}</button>
+        <button className="button viewer-tool-button viewer-panel-toggle" type="button" aria-expanded={panel} aria-keyshortcuts="Space" aria-disabled={panelBusy||paging||undefined} onClick={togglePanel}>{panel?'收合資訊':'展開資訊'}</button>
         <button className="button viewer-tool-button" type="button" onClick={()=>close()}><Icon name="close"/>關閉</button>
       </div>
     </header>
     {(pageError||paging||loadedPages.current>=12)&&<div className="viewer-notice">{pageError&&<p role="alert">{pageError}</p>}{paging&&<p role="status">正在讀取相鄰頁面…</p>}{loadedPages.current>=12&&<p className="small muted">已達本次跨頁載入上限，請返回集合繼續瀏覽。</p>}</div>}
-    <div ref={layoutRef} style={layoutStyle} className={'floating-image-layout'+(panel?'':' panel-collapsed')} data-panel-moving={panelMoving} data-changing={changing} aria-busy={changing} inert={closing||changing}>
-      <div className="viewer-media-slot">
-        {!image&&<div className="floating-image-viewport viewer-empty"><Icon name="image"/><p role="status">{changing?'正在確認圖片與版本…':readState?.error??'目前無可讀取的授權圖片。'}</p>{!changing&&readState?.error&&<button className="button" onClick={()=>select(current)}>重新讀取</button>}</div>}
+    <div ref={layoutRef} style={layoutStyle} className={'floating-image-layout'+(panel?'':' panel-collapsed')} data-panel-moving={panelMoving} data-panel-preparing={panelMotion.preparing} data-panel-busy={panelBusy} data-changing={changing} aria-busy={changing} inert={closing||changing}>
+      <WorkspaceFitContext.Provider value={panelMotion}><div className="viewer-media-slot">
+        {!image&&<div className="floating-image-viewport viewer-empty"><Icon name="image"/><p role="status">{changing?'正在確認圖片與版本…':readState?.error??'目前無可讀取的授權圖片。'}</p>{!changing&&readState?.error&&<button className="button" disabled={panelBusy} onClick={()=>{if(!panelMotion.isMoving())select(current);}}>重新讀取</button>}</div>}
         {stages.map(stage=><div key={stage.state.attempt} className="viewer-stage-layer" data-pending={stage.pending} data-outgoing={stage.outgoing} inert={stage.pending||stage.outgoing} aria-hidden={stage.pending||stage.outgoing}
           onAnimationEnd={event=>{if(stage.outgoing&&event.target===event.currentTarget&&event.animationName==='viewer-image-swap')setOutgoing(old=>old===stage.state?null:old);}}>
           <ImageStage image={stage.image} concealed={stage.concealed} active={!stage.pending&&!stage.outgoing&&!changing&&!closing} resetKey={attempt+':'+paging} panelOpen={panel} move={d=>void move(d)} onSettled={decoded=>{if(!stage.pending||requested.current.attempt!==stage.state.attempt||closingRef.current)return;if(decoded)setDecodedAttempt(stage.state.attempt);else finishCandidate({...stage.state,image:null,error:'目前無可讀取的授權圖片。'});}}/>
         </div>)}
         {changing&&image&&!concealed&&<span className="viewer-switch-status small" role="status">正在讀取選取圖片；暫時顯示上一張。</span>}
-      </div>
+      </div></WorkspaceFitContext.Provider>
       <div className="viewer-info-clip" data-panel-visible={panel} data-panel-moving={panelMoving} inert={!panel} aria-hidden={!panel}>
       <aside ref={detailsRef} className="floating-image-details auto-scrollbar" data-panel-visible={panel} aria-label="圖片資訊">
         <div className="viewer-info-slot">

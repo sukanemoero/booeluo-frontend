@@ -1,6 +1,6 @@
 import { useLayoutEffect,useRef,useState,type ReactNode,type CSSProperties,type PointerEvent } from 'react';
 import { Icon } from './Icon.tsx';
-import { ImageFocusContext,ImageViewScopeContext,useWorkspaceToggle } from './workspace-motion.ts';
+import { ImageFocusContext,ImageViewScopeContext,WorkspaceFitContext,useWorkspaceToggle } from './workspace-motion.ts';
 import { useLocation } from '../navigation.tsx';
 import { useAutoScrollbar } from './auto-scrollbar.ts';
 import { RevealContext,useCoordinatedReveal,StableResize } from './coordinated-reveal.tsx';
@@ -32,7 +32,8 @@ export function ImageDetail({media,summary,identity,tab,onTab,children,available
   const tabs=imageDetailTabs.filter(t=>!availableTabs||availableTabs.includes(t.id));
   const rootRef=useRef<HTMLDivElement>(null);
   const layoutRef=useRef<HTMLDivElement>(null),scrollRef=useRef<HTMLDivElement>(null),toggleRef=useRef<HTMLButtonElement>(null);
-  const {full,moving,isMoving,toggle}=useWorkspaceToggle();
+  const workspace=useWorkspaceToggle(false,true,location+'\n'+tab);
+  const {full,preparing,moving,busy,isMoving,toggle}=workspace;
   const [ratio,setRatio]=useState(60),[width,setWidth]=useState(0),[dragging,setDragging]=useState(false);
   const pointer=useRef<number|null>(null);
   const desktop=width>880;
@@ -52,8 +53,9 @@ export function ImageDetail({media,summary,identity,tab,onTab,children,available
   }
   function endResize(event:PointerEvent<HTMLDivElement>){if(pointer.current===event.pointerId){pointer.current=null;setDragging(false);}}
   function toggleMode(){
-    if(isMoving())return;
-    if(!full&&scrollRef.current?.closest('.image-inspector')?.contains(document.activeElement))toggleRef.current?.focus({preventScroll:true});
+    if(isMoving()||dragging)return;
+    const focused=document.activeElement;
+    if(focused&&((!full&&scrollRef.current?.closest('.image-inspector')?.contains(focused))||focused.closest('.media-zoom-group,.media-viewport-controls')))toggleRef.current?.focus({preventScroll:true});
     toggle();
   }
   // The active detail page owns plain Left/Right, even before a tab receives
@@ -95,30 +97,30 @@ export function ImageDetail({media,summary,identity,tab,onTab,children,available
     doc.addEventListener('keydown',onKey);
     return ()=>doc.removeEventListener('keydown',onKey);
   });
-  return <RevealContext.Provider value={reveal.report}><ImageViewScopeContext.Provider value={location+'\n'+tab}><ImageFocusContext.Provider value={full}><ImageAnnotationProvider mode={tab==='subjects'||tab==='related'?tab:null}><div ref={rootRef} className="image-workspace" data-testid="image-detail" aria-busy={checking||!shown} data-initial-reveal={shown} data-full-image={full} data-workspace-moving={moving} data-resizing={dragging}>
+  return <RevealContext.Provider value={reveal.report}><ImageViewScopeContext.Provider value={location+'\n'+tab}><ImageFocusContext.Provider value={full}><WorkspaceFitContext.Provider value={workspace}><ImageAnnotationProvider mode={tab==='subjects'||tab==='related'?tab:null}><div ref={rootRef} className="image-workspace" data-testid="image-detail" aria-busy={checking||!shown} data-initial-reveal={shown} data-full-image={full} data-workspace-moving={moving} data-workspace-preparing={preparing} data-workspace-busy={busy} data-resizing={dragging}>
     <div ref={layoutRef} className="image-detail-layout" style={{'--image-inspector-width':desktop?rightWidth+'px':'40%'} as CSSProperties}>
       <section className="panel image-media" aria-label="圖片"><div className="image-media-body" inert={!shown}>{media}</div>
         {!shown&&<span className="workspace-reveal-status small muted" role="status">正在準備圖片資訊…</span>}
-        <button ref={toggleRef} type="button" className="image-focus-toggle" aria-label={full?'顯示圖片資訊':'檢視全圖'} aria-keyshortcuts="Space" aria-pressed={full} aria-disabled={moving||undefined} onClick={toggleMode}><Icon name={full?'minimize':'maximize'}/></button>
+        <button ref={toggleRef} type="button" className="image-focus-toggle" aria-label={full?'顯示圖片資訊':'檢視全圖'} aria-keyshortcuts="Space" aria-pressed={full} aria-disabled={busy||undefined} onClick={toggleMode}><Icon name={full?'minimize':'maximize'}/></button>
       </section>
       <div className="image-splitter" role="separator" aria-label="調整圖片與資訊欄寬度" aria-orientation="vertical" aria-valuemin={35} aria-valuemax={75} aria-valuenow={Math.round(left)} tabIndex={desktop&&!full?0:-1} aria-hidden={!desktop||full} inert={!desktop||full}
-        onPointerDown={event=>{if(event.button!==0||moving||full)return;pointer.current=event.pointerId;event.currentTarget.setPointerCapture(event.pointerId);setDragging(true);resize(event);}}
+        onPointerDown={event=>{if(event.button!==0||isMoving()||full)return;pointer.current=event.pointerId;event.currentTarget.setPointerCapture(event.pointerId);setDragging(true);resize(event);}}
         onPointerMove={resize} onPointerUp={endResize} onPointerCancel={endResize} onLostPointerCapture={endResize}
-        onKeyDown={event=>{if(full||moving)return;const next=event.key==='ArrowLeft'?left-3:event.key==='ArrowRight'?left+3:event.key==='Home'?35:event.key==='End'?75:null;if(next!==null){event.preventDefault();setRatio(Math.max(35,Math.min(75,next)));}}}/>
+        onKeyDown={event=>{if(full||isMoving())return;const next=event.key==='ArrowLeft'?left-3:event.key==='ArrowRight'?left+3:event.key==='Home'?35:event.key==='End'?75:null;if(next!==null){event.preventDefault();setRatio(Math.max(35,Math.min(75,next)));}}}/>
       <div className="image-inspector-slot" inert={full} aria-hidden={full}>
         <section className="panel image-inspector inspector-stack">
           <header className="image-inspector-fixed" inert={!shown}>{identity}{summary}
-            <nav className="inspector-tabs image-detail-tabs" aria-label="圖片資訊分頁">{tabs.map(t=><button type="button" key={t.id} data-detail-tab={t.id} aria-pressed={tab===t.id} onClick={()=>onTab(t.id)}>{t.label}</button>)}</nav>
+            <nav className="inspector-tabs image-detail-tabs" aria-label="圖片資訊分頁">{tabs.map(t=><button type="button" key={t.id} data-detail-tab={t.id} aria-pressed={tab===t.id} aria-disabled={busy||undefined} onClick={()=>{if(!isMoving())onTab(t.id);}}>{t.label}</button>)}</nav>
           </header>
           <div ref={scrollRef} className="image-inspector-scroll auto-scrollbar" tabIndex={0} aria-label="圖片資訊內容">
             <div className="detail-reveal-region" data-revealed={reveal.revealed} inert={!reveal.revealed||checking} aria-hidden={!reveal.revealed}>
-              <StableResize active={reveal.revealed&&!full&&!moving&&!dragging} scope={tab}><div ref={contentRef} className="inspector-stack image-detail-content">{children}</div></StableResize>
+              <StableResize active={reveal.revealed&&!full&&!busy&&!dragging} scope={tab}><div ref={contentRef} className="inspector-stack image-detail-content">{children}</div></StableResize>
             </div>
           </div>
         </section>
       </div>
     </div>
-  </div></ImageAnnotationProvider></ImageFocusContext.Provider></ImageViewScopeContext.Provider></RevealContext.Provider>;
+  </div></ImageAnnotationProvider></WorkspaceFitContext.Provider></ImageFocusContext.Provider></ImageViewScopeContext.Provider></RevealContext.Provider>;
 }
 
 

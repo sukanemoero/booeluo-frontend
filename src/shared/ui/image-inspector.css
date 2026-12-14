@@ -269,3 +269,6 @@
 .detail-reveal-region[data-revealed=false]{opacity:0;visibility:hidden}
 .detail-reveal-region[data-revealed=true]{animation:coordinated-reveal var(--motion-reveal-duration) var(--motion-easing-ease-out) var(--motion-reveal-delay) both}
 :root[data-motion-reveal=false] .image-workspace :is(.detail-reveal-region,.image-inspector-fixed,.image-media-body){animation:none}
+
+.image-workspace[data-workspace-busy=true] .image-splitter{cursor:default}
+.image-workspace[data-workspace-busy=true] .media-viewport-frame{cursor:default}
