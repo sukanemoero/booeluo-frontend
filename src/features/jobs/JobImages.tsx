@@ -1,4 +1,5 @@
 import { MotionImage } from '../../shared/ui/MotionImage.tsx';
+import { useThumbnailSource } from '../../shared/ui/ThumbnailImage.tsx';
 import { useEffect,useMemo,useState,type MouseEvent } from 'react';
 import { Link } from '../../shared/navigation.tsx';
 import type { Job, JobsAPI } from './contract.ts';
@@ -30,7 +31,8 @@ export function useJobGroupObservations(groups:readonly JobGroup[],api:JobsAPI,r
         const jobs=new Map<string,Job>();let image:ViewerImage|null=null,imageJob:Job|null=null,unavailable=false;
         for(const summary of group.jobs){
           if(ctrl.signal.aborted)return;
-          const detail=summary.steps!==null?summary:await bounded(signal=>api.getJob(summary.id,{signal}));
+          const complete=summary.steps!==null&&summary.securityState!==null&&summary.storageState!==null&&summary.imageStored!==null;
+          const detail=complete?summary:await bounded(signal=>api.getJob(summary.id,{signal}));
           if(detail&&matchingJob(summary,detail)){
             jobs.set(summary.id,detail);
             if(!image&&readImage&&jobPreviewEligible(detail)){
@@ -65,11 +67,10 @@ export function useJobGroupObservations(groups:readonly JobGroup[],api:JobsAPI,r
 }
 type PreviewLink={href:string;key:string;onOpen:(event:MouseEvent<HTMLAnchorElement>)=>void};
 export function JobPreview({image,ratingDisplay,blocked=false,pending=false,link=null}:{image:ViewerImage|null;ratingDisplay:ViewerRatingMode;blocked?:boolean;pending?:boolean;link?:PreviewLink|null}){
-  const [failed,setFailed]=useState<string|null>(null);
   const concealed=blocked||!!image&&viewerConcealed(image,ratingDisplay);
-  const src=!concealed?image?.preview??null:null;
-  const usable=!!src&&src!==failed;
-  const content=usable?<MotionImage src={src!} alt={image?.title??'已儲存圖片'} loading="lazy" decoding="async" onError={()=>setFailed(src)}/>:<><Icon name="image"/><small>{concealed?'已遮蔽':pending?'查證中':'縮圖未取得'}</small></>;
+  const {src,onError}=useThumbnailSource(concealed?[]:[image?.preview,image?.sample],image,image?.key);
+  const usable=!!src;
+  const content=src?<MotionImage src={src} alt={image?.title??'已儲存圖片'} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={onError}/>:<><Icon name="image"/><small>{concealed?'已遮蔽':pending?'查證中':'縮圖未取得'}</small></>;
   return <div className="job-image-preview thumbnail-frame" aria-label={concealed?'圖片已遮蔽':usable?'已驗證圖片縮圖':pending?'讀取圖片狀態中':'未確認可讀圖片'}>
     {usable&&link?<Link className="thumbnail-link" href={link.href} data-viewer-key={link.key} aria-label="開啟已驗證圖片" onClick={link.onOpen}>{content}</Link>:content}
   </div>;

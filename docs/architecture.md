@@ -204,7 +204,10 @@ Small preview containers own their size or aspect ratio independently of the
 image element. The shared `src/thumbnail.css` rules keep gallery, upload,
 related, review, Job and Processing previews inside the existing layout,
 including when a link or placeholder replaces the media. An image load must
-not resize its surrounding row. Only authorized media is mounted.
+not resize its surrounding row. Only authorized media is mounted. Thumbnail
+sources try advertised preview then sample (where available), with a single
+bounded retry after exhaustion and recovery on a fresh authorization read.
+Originals are never fetched by thumbnail or adjacent preload collections.
 
 The active detail route handles Left/Right without requiring initial tab
 focus. Form controls and other arrow-key widgets retain their own behavior;
@@ -234,12 +237,16 @@ queue detail navigation. Explicitly focused modal controls retain native Enter a
 preserved; moving focus itself never starts a media read or mutation.
 
 The detail viewport prefers the currently advertised, authorized original
-at every zoom. A decoded sample (or preview when sample is absent) provides
+at every zoom. A decoded sample (or preview when sample is absent or fails) provides
 a fallback until the original decodes or when that source is unavailable.
 Fit, 1:1, tabs and focus mode change view geometry, not quality. A distinct
 analysis-only source remains scoped to its active overlay and must still
-match verified dimensions; obsolete sources are discarded. The floating
-viewer and thumbnail collections retain their lighter media selection.
+match verified dimensions; obsolete sources are discarded. The selected floating viewer also requests an advertised original alongside
+one lightweight fallback, promotes only a decoded source, and retains its
+image-space anchor during a quality upgrade. Original-only assets are valid.
+Neighbor preloads remain preview-only. Optional AI snapshot reads have a
+three-second deadline for viewer metadata; missing rating remains unknown
+and still obeys the active concealment policy.
 The floating viewer keeps only one
 still-visible previous image and one hidden candidate while a new selection
 is checked and decoded. The previous selection is identified as such and
@@ -259,7 +266,10 @@ Job lists and Processing status use same-loader refresh snapshots via
 as such while checking and gates stage mutations. Changing query/identity or
 receiving an error clears the affected data. Same-revision thumbnails can
 remain during revalidation only while the source job and visibility checks
-still permit them. Live status updates do not replay page-entry motion.
+still permit them. Processing mutation admission does not itself grant or
+deny media: the independently authorized, active, stored current asset
+revision and advertised paths are checked. Failed authorization and revision
+changes clear pixels; a failed thumbnail transfer can use the bounded retry. Live status updates do not replay page-entry motion.
 
 ### Image workstation and coordinated presentation
 

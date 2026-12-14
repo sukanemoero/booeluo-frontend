@@ -1,4 +1,4 @@
-import { MotionImage } from '../../shared/ui/MotionImage.tsx';
+import { ThumbnailImage } from '../../shared/ui/ThumbnailImage.tsx';
 import { useRevealPending } from '../../shared/ui/coordinated-reveal.tsx';
 import { useEffect,useMemo,useState } from 'react';
 import { Link } from '../../shared/navigation.tsx';
@@ -17,10 +17,8 @@ function verifiedImage(image:ViewerImage,item:RelatedImageLink){
   return image.key===item.key&&image.asset?.assetId===item.assetId&&image.asset.contentRevision===String(item.revision)&&image.status!=='deleted';
 }
 function Thumb({image,concealed,pending}:{image:ViewerImage|null;concealed:boolean;pending:boolean}){
-  const src=!concealed?image?.preview??image?.sample??null:null;
-  const [failed,setFailed]=useState<string|null>(null);
   return <div className="related-thumb thumbnail-frame">
-    {src&&src!==failed?<MotionImage src={src} alt={image?.title??'關聯圖片'} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={()=>setFailed(src)}/>:<><Icon name="image"/><span className="small muted">{concealed?'已遮蔽':pending?'讀取中…':'縮圖未確認'}</span></>}
+    <ThumbnailImage sources={concealed?[]:[image?.preview,image?.sample]} observation={image} scope={image?.key??''} alt={image?.title??'關聯圖片'} loading="lazy" decoding="async" referrerPolicy="no-referrer" fallback={<><Icon name="image"/><span className="small muted">{concealed?'已遮蔽':pending?'讀取中…':'縮圖未確認'}</span></>}/>
   </div>;
 }
 /** A bounded page of revision-checked media. The recovery feature never imports

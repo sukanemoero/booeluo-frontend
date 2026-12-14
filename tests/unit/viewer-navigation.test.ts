@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { scheduleViewerSelection, viewerMotion } from '../../src/features/image-viewer/interaction.ts';
-import { adjacentViewerEntry, extendViewerPage, viewerConcealed, type ViewerEntry } from '../../src/features/image-viewer/index.ts';
+import { adjacentViewerEntry, extendViewerPage, viewerConcealed, viewerMediaPaths, type ViewerEntry } from '../../src/features/image-viewer/index.ts';
 const entry=(key:string):ViewerEntry=>({key,title:key,href:'/posts',read:async()=>{throw new Error('navigation must not invoke reads');}});
 test('candidate identity preserves rank and bounded adjacent pages deduplicate overlap',()=>{
   const first={items:[entry('candidate-a'),entry('candidate-b')],previous:'1',next:'3'};
@@ -38,4 +38,11 @@ test('closing invalidates pending selection',async()=>{
   scheduleViewerSelection('a',v=>committed.push(v),0)();
   await new Promise<void>(resolve=>setTimeout(resolve,10));
   assert.deepEqual(committed,[]);
+});
+
+test('selected viewer ranks only advertised media, including original-only assets',()=>{
+  assert.deepEqual(viewerMediaPaths({original:'/original',sample:'/sample',preview:'/preview'}),['/original','/sample','/preview']);
+  assert.deepEqual(viewerMediaPaths({original:'/original',sample:null,preview:null}),['/original']);
+  assert.deepEqual(viewerMediaPaths({sample:'/same',preview:'/same'}),['/same']);
+  assert.deepEqual(viewerMediaPaths({sample:null,preview:null}),[]);
 });

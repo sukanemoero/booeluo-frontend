@@ -3,7 +3,7 @@ import type { ContentRatingSummary } from '../../core/content-rating.ts';
 
 /** An authorized, revision-checked read projection, not a media grant. */
 export type ViewerImage = Readonly<{
-  key: string; title: string; sample: string | null; preview: string | null;
+  key: string; title: string; sample: string | null; preview: string | null; original?: string | null;
   rating: ContentRatingSummary | null; post: PostRef | null; asset: AssetRef | null;
   details: readonly (readonly [string,string])[]; tags: readonly string[];
   caption: string | null; status?: string | null;
@@ -37,3 +37,9 @@ export function adjacentViewerEntry(items: readonly ViewerEntry[], key: string, 
   return index < 0 ? null : items[index+direction] ?? null;
 }
 export type ReadAssetViewer = (id: string, revision: number, key: string, signal: AbortSignal) => Promise<ViewerImage>;
+
+/** Ordered advertised sources for a selected image only. Collection thumbnails
+ * and adjacent preloads must continue to use preview/sample, never original. */
+export function viewerMediaPaths(image:Pick<ViewerImage,'original'|'sample'|'preview'>):string[]{
+  return Array.from(new Set([image.original,image.sample,image.preview].filter((path):path is string=>!!path)));
+}

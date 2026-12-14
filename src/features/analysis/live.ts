@@ -2,7 +2,7 @@ import type { PostRef, RequestContext } from '../../core/contracts.ts';
 import type { ReadAssetViewer } from '../image-viewer/index.ts';
 import { isRefreshPlan, type RefreshPlan } from '../../core/analysis-refresh.ts';
 import { contentRatingLabel, readContentRating, readRatingTagEvidence, type ContentRatingSummary, type RatingTagEvidence } from '../../core/content-rating.ts';
-import { AppError, safeError } from '../../core/errors.ts';
+import { abortIfNeeded, AppError, safeError } from '../../core/errors.ts';
 import type { HttpClient, WritableJsonClient } from '../../infrastructure/http/client.ts';
 import { array, integer, invalidResponse, record, string, uuid } from '../../infrastructure/http/client.ts';
 import { mapUnderstanding, mapAsset, mapRegions, mapComparisons, text, words } from './evidence-model.ts';
@@ -93,14 +93,32 @@ export function createLiveAnalysisRead(http: HttpClient & Partial<Pick<WritableJ
 }
 
 /** Lightweight authorized viewer read: existing asset + revision-scoped
- * snapshot, no model call, no candidate regeneration, no original preload. */
+ * snapshot, no model call, no candidate regeneration, no media request. */
 export function createAssetViewerRead(http:HttpClient):ReadAssetViewer {
   return async(id,revision,key,signal)=>{
     const asset=mapAsset(await http.get('/v1/assets/'+uuid(id),undefined,{signal}),id);
-    if(asset.currentRevision!==revision || asset.lifecycle!=='active' || !asset.revisions.some(r=>r.revision===revision&&r.storageState==='stored'))throw new AppError('not_found','資產版本已過期或目前無法讀取。');
-    const snapshot=await part(http.get('/v1/assets/'+id+'/snapshot',{revision},{signal}).then(v=>mapSnapshot(v,id,revision)));
+    if(asset.currentRevision!==revision || asset.lifecycle!=='active' || !asset.revisions.some(r=>r.revision===revision&&r.lifecycle==='active'&&r.storageState==='stored'))throw new AppError('not_found','資產版本已過期或目前無法讀取。');
+    // Optional AI information must not monopolize the bounded media read.
+    // A missing/slow rating stays unknown; concealment still fails closed.
+    abortIfNeeded(signal);
+    const metadata=new AbortController();
+    const abort=()=>metadata.abort();
+    signal.addEventListener('abort',abort,{once:true});
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    const snapshot=await (async()=>{
+      try{
+        return await Promise.race([
+          part(http.get('/v1/assets/'+id+'/snapshot',{revision},{signal:metadata.signal}).then(v=>mapSnapshot(v,id,revision))),
+          new Promise<ReadPart<Snapshot|null>>(resolve=>{timer=setTimeout(()=>{metadata.abort();resolve(noPart<Snapshot|null>());},3000);}),
+        ]);
+      }finally{
+        if(timer!==undefined)clearTimeout(timer);
+        signal.removeEventListener('abort',abort);
+      }
+    })();
+    abortIfNeeded(signal);
     const m=asset.measurements.find(v=>v.revision===revision);
-    return {key,title:asset.post?'#'+asset.post.postId:id,sample:asset.media.sample,preview:asset.media.preview,
+    return {key,title:asset.post?'#'+asset.post.postId:id,sample:asset.media.sample,preview:asset.media.preview,original:asset.media.original,
       rating:snapshot.value?.content?.nsfw??null,requireRating:true,post:asset.post,
       asset:{assetId:id,contentRevision:String(revision),generation:String(asset.generation)},
       details:[['Asset',id],['Revision',String(revision)],['尺寸',(m?.width??'—')+' × '+(m?.height??'—')],['Lifecycle',asset.lifecycle]],

@@ -108,6 +108,12 @@ Stop the preview with Ctrl+C when finished.
 
 Playwright launches Chromium against the loopback preview server. The script covers pages/deep links, offline rendering, unknown counts, 100 mixed local selections, no file reading/preview, cross-route queue retention and reload loss, manual status checks, protected routes, config/health headers, mobile navigation, theme persistence, disabled routes, invalid mode, browser exceptions and outbound requests.
 
+The inspector regression also covers selected viewer original promotion after
+an initial sample, retained zoom, and absence of original preloads in thumbnail
+collections. The operations fixture checks an actual decoded Processing
+thumbnail after preview failure, retention during same-revision refresh,
+and removal on revision mismatch.
+
 The inspector regression uses intercepted synthetic media, including an
 EXIF-rotated four-quadrant JPEG. It checks the actual crop pixel and dimensions,
 missing crop output, bounds, source failure/retry, expansion without another

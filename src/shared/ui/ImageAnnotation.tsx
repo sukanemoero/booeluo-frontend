@@ -122,7 +122,7 @@ function AnnotationOverlay({layer,enabled,mode,ready}:{layer:AnnotationLayer;ena
 /** Keep only an already verified, same-media layer briefly for exit animation.
  * Concealment/deletion unmounts this component; a same-mode invalidation or
  * changed media identity never retains its prior original. */
-export function ImageDetailImage({src,originalSrc,alt,fallback}:{src:string|null;originalSrc:string|null;alt:string;fallback?:ReactNode}){
+export function ImageDetailImage({src,originalSrc,previewSrc=null,alt,fallback}:{src:string|null;originalSrc:string|null;previewSrc?:string|null;alt:string;fallback?:ReactNode}){
   const context=useImageAnnotation(),layer=context?.layer??null,mode=context?.mode??null;
   const full=useImageFocus();
   const animate=useMotionAllowed('annotation');
@@ -136,7 +136,7 @@ export function ImageDetailImage({src,originalSrc,alt,fallback}:{src:string|null
   },[layer,mode,src,cached,animate]);
   const shown=layer??(cached&&cached.src===src&&cached.layer.mode!==mode&&animate?cached.layer:null);
   const overlay=shown?{source:shown.source,size:shown.size,render:(ready:boolean)=><AnnotationOverlay key={shown.source+':'+shown.size.width+':'+shown.size.height} layer={shown} enabled={!!layer} mode={mode} ready={ready}/>} :null;
-  return <MediaViewport src={src} originalSrc={originalSrc} alt={alt} locked={!full&&mode!==null} overlay={full?null:overlay}
+  return <MediaViewport src={src} originalSrc={originalSrc} previewSrc={previewSrc} alt={alt} locked={!full&&mode!==null} overlay={full?null:overlay}
     fallback={fallback??<p>沒有可讀取的授權圖片。</p>}
     annotationControls={layer?<div className="annotation-toolbar"><span className="small muted">{layer.mode==='subjects'?'主體標記 · 僅可點選':'關聯區域 · 僅可點選'}</span><button type="button" className="button small-button" disabled={!context?.selected} onClick={()=>context?.select(null)}>顯示全部</button></div>:null}/>;
 }

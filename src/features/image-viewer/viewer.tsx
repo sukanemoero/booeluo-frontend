@@ -8,7 +8,7 @@ import { safeError } from '../../core/errors.ts';
 import { contentRatingLabel } from '../../core/content-rating.ts';
 import { boundView,clampZoom,containSize,fitView,fitAnchor,anchorMediaView,anchoredMediaView,viewerZoomRange,zoomAt,type AnchoredMediaView,type MediaGeometry,type MediaView,type Point } from '../../core/media-viewport.ts';
 import { motionTiming,motionEasing } from '../../core/motion.ts';
-import { adjacentViewerEntry, extendViewerPage, viewerConcealed } from './index.ts';
+import { adjacentViewerEntry, extendViewerPage, viewerConcealed, viewerMediaPaths } from './index.ts';
 import type { ViewerCollection, ViewerEntry, ViewerImage, ViewerPage, ViewerRatingMode } from './index.ts';
 import { bindViewerKeyboard, reducedViewerMotion, scheduleViewerSelection, viewerMotion } from './interaction.ts';
 import { useMotionAllowed } from '../../shared/ui/motion.ts';
@@ -47,12 +47,27 @@ function ImageStage({image,concealed,active,move,onSettled}: {image:ViewerImage;
   const viewerMotionAllowed=useMotionAllowed('viewer');
   const viewportMotionAllowed=useMotionAllowed('mediaViewport');
   const animateFitAllowed=viewerMotionAllowed&&viewportMotionAllowed;
-  const [failed,setFailed] = useState(false);
-  const [ready,setReady] = useState(false);
+  const [failures,setFailures]=useState<ReadonlySet<string>>(()=>new Set());
+  const [decoded,setDecoded]=useState<ReadonlySet<string>>(()=>new Set());
+  const settledMedia=useRef(false);
   const stage = useRef<HTMLDivElement>(null);
   const drag = useRef<{id:number;x:number;y:number;view:MediaView}|null>(null);
-  const path=image.sample??image.preview;
-  const available=active&&!concealed&&!!path&&!failed&&ready;
+  const paths=viewerMediaPaths(image);
+  const path=paths.find(source=>decoded.has(source)&&!failures.has(source))??null;
+  const ready=!!path&&!concealed;
+  const failed=paths.length>0&&paths.every(source=>failures.has(source));
+  // A selected image may load its advertised original and one lightweight
+  // fallback in parallel. Do not preload originals in adjacent collections.
+  const fallback=[image.sample,image.preview].find(source=>!!source&&source!==image.original&&!failures.has(source));
+  const sources=paths.filter(source=>!failures.has(source)&&(source===image.original||source===fallback||source===path)&&(!path||paths.indexOf(source)<=paths.indexOf(path)));
+  const available=active&&ready;
+  useLayoutEffect(()=>{
+    if(concealed){setDecoded(new Set());setFailures(new Set());settledMedia.current=false;}
+  },[concealed]);
+  useLayoutEffect(()=>{
+    if(concealed||settledMedia.current||(!ready&&!failed))return;
+    settledMedia.current=true;onSettled(ready);
+  },[ready,failed,concealed,onSettled]);
   const interactive=available&&!workspace?.busy;
   function stopDrag(){
     const id=drag.current?.id;drag.current=null;
@@ -108,7 +123,9 @@ function ImageStage({image,concealed,active,move,onSettled}: {image:ViewerImage;
   // The incoming stage owns a fresh Fit state from its first render.
   useLayoutEffect(()=>{
     cancelFit();stopDrag();setView(fitAnchor);
-  },[concealed,path]);
+  },[concealed]);
+  // Quality upgrades keep the normalized image-space anchor and zoom.
+  useLayoutEffect(()=>{cancelFit();stopDrag();},[path]);
   useLayoutEffect(()=>{
     if(!active){
       // Freeze an in-flight standalone Fit at its current pixels so the
@@ -199,17 +216,20 @@ function ImageStage({image,concealed,active,move,onSettled}: {image:ViewerImage;
       const bounds=event.currentTarget.getBoundingClientRect();
       changeZoom(zoom===1?2:1,{x:event.clientX-bounds.left-bounds.width/2,y:event.clientY-bounds.top-bounds.height/2});
     }}>
-      {concealed?<p role="status" data-testid="viewer-concealed">已依分級偏好或目前圖片狀態遮蔽。</p>:!path||failed?<p role="status">目前無可讀取的授權圖片。</p>:
-        <img ref={imageNode} src={path} alt={image.title} draggable={false} decoding="async" data-ready={ready} onError={()=>{setFailed(true);onSettled(false);}} style={{transform:'translate('+x+'px,'+y+'px) scale('+zoom+')'}} onLoad={event=>{
+      {concealed?<p role="status" data-testid="viewer-concealed">已依分級偏好或目前圖片狀態遮蔽。</p>:!paths.length||failed?<p role="status">目前無可讀取的授權圖片。</p>:sources.map(source=>{
+        const displayed=ready&&source===path;
+        const fail=()=>{setFailures(old=>new Set([...old,source]));setDecoded(old=>{const next=new Set(old);next.delete(source);return next;});};
+        return <img key={source} ref={displayed?imageNode:undefined} src={source} alt={displayed?image.title:''} aria-hidden={!displayed} draggable={false} decoding="async" referrerPolicy="no-referrer" data-ready={displayed} data-source-quality={source===image.original?'original':source===image.sample?'sample':'preview'} onError={event=>{if(event.currentTarget.isConnected)fail();}} style={{transform:'translate('+x+'px,'+y+'px) scale('+zoom+')'}} onLoad={event=>{
           const node=event.currentTarget;
           const finish=()=>{
             if(!node.isConnected)return;
-            const decoded=!!node.naturalWidth&&!!node.naturalHeight;
-            if(!decoded)setFailed(true);else setReady(true);
-            onSettled(decoded);
+            if(!node.naturalWidth||!node.naturalHeight){fail();return;}
+            setDecoded(old=>new Set([...old,source]));
           };
-          if(typeof node.decode==='function')void node.decode().then(finish,finish);else finish();
-        }}/>}
+          if(typeof node.decode==='function')void node.decode().then(finish,()=>{if(node.isConnected)fail();});else finish();
+        }}/>;
+      })}
+      {!concealed&&ready&&path!==image.original&&<span className="viewer-quality-status small" role="status">{image.original&&!failures.has(image.original)?'正在載入原圖…':path===image.preview?'目前顯示授權縮圖備援':'目前顯示授權樣本圖'}</span>}
     </div>
     <div className="button-row floating-image-zoom" aria-label="圖片縮放">
       <ImageZoomControls label={Math.round(zoom*100)+'%'} enabled={interactive} canDecrease={zoom>viewerZoomRange.min+.001} canIncrease={zoom<viewerZoomRange.max-.001}
@@ -301,12 +321,12 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
   const concealed=!!image&&isConcealed(image,displayedEntry);
   const pendingCandidate=candidate&&candidate.key===current&&candidate.attempt===attempt?candidate:null;
   const candidateConcealed=!!pendingCandidate?.image&&isConcealed(pendingCandidate.image,entry);
-  const candidateHasMedia=!!pendingCandidate?.image&&!candidateConcealed&&!!(pendingCandidate.image.sample??pendingCandidate.image.preview);
+  const candidateHasMedia=!!pendingCandidate?.image&&!candidateConcealed&&viewerMediaPaths(pendingCandidate.image).length>0;
   function finishCandidate(value:ViewerReadState,decoded=false){
     if(closingRef.current||requested.current.key!==value.key||requested.current.attempt!==value.attempt)return;
     // Fade the previous, still-authorized stage over the fully decoded new
     // stage. Never fade both images to the background or retain failed media.
-    const crossfade=decoded&&animateViewer&&!panelMotion.isMoving()&&!!readState&&!!image&&!!(image.sample??image.preview)&&
+    const crossfade=decoded&&animateViewer&&!panelMotion.isMoving()&&!!readState&&!!image&&viewerMediaPaths(image).length>0&&
       !concealed&&value.key!==readState.key&&!!value.image&&!isConcealed(value.image,entry);
     setOutgoing(crossfade?readState:null);
     setLoaded(value);setDecodedAttempt(null);

@@ -1,5 +1,17 @@
 # Verification
 
+## Media quality and Processing thumbnails - 2026-12-15
+
+Based on `e242519f012f`. The selected floating viewer now consumes advertised
+original URLs, upgrades after decoding, and falls back through available
+sample/preview sources. The thumbnail lifecycle uses bounded retries and
+same-revision authorization. Detail media supports preview fallback after
+sample failure. Optional viewer AI metadata is bounded separately; unknown
+ratings still follow concealment policy. Added focused source-selection and authorization tests and
+synthetic browser coverage in `inspector.mjs` and `operations.mjs`.
+The pinned full typecheck, build, unit suite and browser acceptance have not
+been executed for this change; live backend media fidelity remains unverified.
+
 ## Launch mode and token paths - 2026-12-15
 
 The `dev` launch-mode change is based on `0876e77a8383`. It adds regression

@@ -1,5 +1,6 @@
 import { useQueueListMotion } from './list-motion.ts';
 import { MotionImage } from '../../shared/ui/MotionImage.tsx';
+import { useThumbnailSource } from '../../shared/ui/ThumbnailImage.tsx';
 import { memo, useCallback, useDeferredValue, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { t } from '../../shared/text.ts';
 import { Badge, EmptyState, formatBytes, Notice, PageHeader, Loading, OfflineState } from '../../shared/ui/common.tsx';
@@ -326,14 +327,12 @@ function UploadRowDetails({ item, actionNotes, secondaryActions, receipt }: { it
 function UploadRowView({ item, live, receipt = false, selection, controls, actionNotes = [], ratingDisplay, deletion }: { item: UploadDisplayItem; live: boolean; receipt?: boolean; selection?: ReactNode; controls?: ReactNode; actionNotes?: readonly RowNote[]; ratingDisplay:ViewerRatingMode; deletion:DeletionController|null }) {
   const { rowRef, expanded, moving, phase, detailsStyle, toggle } = useUploadRowMotion();
   const detailsId = useId();
-  const [failedPreview, setFailedPreview] = useState<string | null>(null);
   const deleted=useDeletionRecords(deletion);
   // Upload job projections do not include a trusted content rating.
   const concealed=ratingDisplay!=='show'||deletionVisibility(deleted,item.post,item.assetId)!=='visible';
   const preview = concealed?null:safePreview(item);
   const fallback = !concealed && item.security === 'passed' && item.ingestion === 'stored' && item.followState === 'observed' && item.post && /^[1-9][0-9]{0,15}$/.test(item.post.postId) ? `/v1/booru/posts/${item.post.postId}/media/preview` : null;
-  const [failedFallback, setFailedFallback] = useState<string | null>(null);
-  const visiblePreview = preview && preview !== failedPreview ? preview : fallback && fallback !== failedFallback && fallback !== failedPreview ? fallback : null;
+  const {src:visiblePreview,onError:previewError}=useThumbnailSource([preview,fallback],item,item.idempotencyKey+':'+(item.receiptRevision??'unknown'));
   const tone = item.transfer === 'blocked' && !live ? 'offline' : issue(item) ? 'warning' : item.jobState === 'succeeded' ? 'good' : 'neutral';
   const jobLabel = item.jobState ? label(item.jobState) : null;
   const transferLabel = item.acceptance === 'acceptance_unknown' ? label(item.acceptance)
@@ -356,7 +355,7 @@ function UploadRowView({ item, live, receipt = false, selection, controls, actio
     ? <>{secondaryImage}{fallbackImageAction && jobLink}</> : null;
   const previewTitle = concealed ? '依圖片分級偏好或生命週期遮蔽' : visiblePreview ? '後端授權縮圖' : item.ingestion === 'stored' ? '縮圖尚未取得' : '等待安全檢查及入庫';
   const previewContent = visiblePreview
-    ? <MotionImage key={visiblePreview} className="queue-safe-preview" src={visiblePreview} alt="已儲存圖片" loading="lazy" decoding="async" onError={() => { if (visiblePreview === preview) setFailedPreview(visiblePreview); else setFailedFallback(visiblePreview); }} />
+    ? <MotionImage key={visiblePreview} className="queue-safe-preview" src={visiblePreview} alt="已儲存圖片" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={previewError} />
     : <Icon name={item.ingestion === 'stored' ? 'check' : 'image'} />;
   const notice = uploadRowNotice(item);
   return <li ref={rowRef} data-motion-row={(receipt?'receipt:':'local:')+item.idempotencyKey} data-motion-phase={phase} className={'upload-item' + (receipt ? ' upload-receipt-item' : '') + (expanded ? ' is-expanded' : '') + (moving ? ' is-transitioning' : '') + (phase === 'collapsing' ? ' is-collapsing' : '')}>

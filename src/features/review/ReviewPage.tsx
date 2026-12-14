@@ -1,4 +1,4 @@
-import { MotionImage } from '../../shared/ui/MotionImage.tsx';
+import { ThumbnailImage } from '../../shared/ui/ThumbnailImage.tsx';
 import { EntityManagement } from './EntityManagement.tsx';
 import type { GraphAPI } from '../graph/index.ts';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -42,9 +42,8 @@ function CandidatePanel({candidate,title}:{candidate:CandidateRead;title:string}
   </section>;
 }
 function ReviewImage({image,ratingDisplay,blocked}:{image:ViewerImage;ratingDisplay:ViewerRatingMode;blocked:boolean}){
-  const [failed,setFailed]=useState(false);
   const concealed=blocked||viewerConcealed(image,ratingDisplay);
-  return <div className="review-image-preview thumbnail-frame">{concealed?<p role="status">圖片已依分級偏好或生命週期遮蔽。</p>:!image.preview||failed?<p>目前沒有可讀取的授權縮圖。</p>:<MotionImage src={image.preview} alt={image.title} loading="lazy" decoding="async" onError={()=>setFailed(true)}/>}</div>;
+  return <div className="review-image-preview thumbnail-frame">{concealed?<p role="status">圖片已依分級偏好或生命週期遮蔽。</p>: <ThumbnailImage sources={[image.preview,image.sample]} observation={image} scope={image.key} alt={image.title} loading="lazy" decoding="async" referrerPolicy="no-referrer" fallback={<p>目前沒有可讀取的授權縮圖。</p>}/>}</div>;
 }
 export function ReviewPage({api,adminWrites,graph,assetViewer=null,ratingDisplay='show',deletion=null}:{api:ReviewAPI|null;adminWrites:()=>Promise<boolean>;graph:GraphAPI|null;assetViewer?:ReadAssetViewer|null;ratingDisplay?:ViewerRatingMode;deletion?:DeletionController|null}) {
   const [tab,setTab]=useState<typeof tabs[number]['id']>('review');

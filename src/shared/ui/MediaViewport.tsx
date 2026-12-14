@@ -13,8 +13,8 @@ const sameSize=(a:Size,b:Size)=>a.width===b.width&&a.height===b.height;
  * Sources must already have passed the caller's visibility/authorization checks.
  * Detail prefers the advertised original at any zoom; sample/preview is
  * a temporary or unavailable-original fallback. Zoom is independent of quality. */
-export function MediaViewport({src,originalSrc,alt,locked,overlay,annotationControls,fallback}:{
-  src:string|null;originalSrc:string|null;alt:string;locked:boolean;
+export function MediaViewport({src,originalSrc,previewSrc=null,alt,locked,overlay,annotationControls,fallback}:{
+  src:string|null;originalSrc:string|null;previewSrc?:string|null;alt:string;locked:boolean;
   overlay:Overlay|null;annotationControls:ReactNode;fallback:ReactNode;
 }){
   const scope=useImageViewScope(),workspace=useWorkspaceMotion();
@@ -43,8 +43,8 @@ export function MediaViewport({src,originalSrc,alt,locked,overlay,annotationCont
   // All candidates are explicitly advertised/authorized by the caller.
   // Keep the preferred original mounted across tabs, Fit and pane changes.
   // An analysis-only source may be distinct and exists only for that scope.
-  const sources=Array.from(new Set([src,originalSrc,overlay?.source].filter((path):path is string=>!!path)));
-  const requested=overlay?.source??originalSrc??src;
+  const sources=Array.from(new Set([src,originalSrc,previewSrc,overlay?.source].filter((path):path is string=>!!path)));
+  const requested=overlay?.source??originalSrc??src??previewSrc;
   const requestedLoaded=requested&&!failures.has(requested)?loaded.get(requested)??null:null;
   const mismatch=!!overlay&&!!requestedLoaded&&requested===overlay.source&&!sameSize(requestedLoaded.size,overlay.size);
   const failed=requested&&failures.has(requested)?requested:null;
@@ -57,17 +57,18 @@ export function MediaViewport({src,originalSrc,alt,locked,overlay,annotationCont
     setLoaded(old=>{const next=new Map([...old].filter(([path])=>allowed.has(path)));return next.size===old.size?old:next;});
     setFailures(old=>{const next=new Set([...old].filter(path=>allowed.has(path)));return next.size===old.size?old:next;});
     setAttempts(old=>{const next=new Map([...old].filter(([path])=>allowed.has(path)));return next.size===old.size?old:next;});
-  },[src,originalSrc,overlay?.source]);
+  },[src,originalSrc,previewSrc,overlay?.source]);
   function markFailed(path:string){
     setFailures(old=>old.has(path)?old:new Set([...old,path]));
     setLoaded(old=>{if(!old.has(path))return old;const next=new Map(old);next.delete(path);return next;});
   }
   useLayoutEffect(()=>{if(mismatch&&requested)markFailed(requested);},[mismatch,requested]);
   const eligible=(candidate:string|null)=>candidate&&!failures.has(candidate)&&!(mismatch&&candidate===requested)?loaded.get(candidate)??null:null;
-  const displayed=ready?requestedLoaded:eligible(originalSrc)??eligible(src);
+  const displayed=ready?requestedLoaded:eligible(originalSrc)??eligible(src)??eligible(previewSrc);
   const path=displayed?.path??null;
   const activeOverlay=overlay&&ready&&path===overlay.source?overlay:null;
-  const quality=path===null?'unavailable':path===originalSrc?'original':path===src?'fallback':'analysis';
+  const quality=path===null?'unavailable':path===originalSrc?'original':path===src||path===previewSrc?'fallback':'analysis';
+  const pendingSources=sources.some(source=>!failures.has(source)&&!loaded.has(source));
   const size=displayed?.size??null;
   const fitted=size?containSize(viewport,size):null;
   const range=detailZoomRange;
@@ -87,7 +88,7 @@ export function MediaViewport({src,originalSrc,alt,locked,overlay,annotationCont
   // 1:1 mode also stays selected; its effective Fit multiplier may change.
   useLayoutEffect(()=>{
     stopDrag();setView(fitAnchor);setActual(false);
-  },[scope,src,originalSrc]);
+  },[scope,src,originalSrc,previewSrc]);
   useLayoutEffect(()=>{
     if(locked){stopDrag();setView(fitAnchor);setActual(false);}
   },[locked]);
@@ -103,6 +104,12 @@ export function MediaViewport({src,originalSrc,alt,locked,overlay,annotationCont
   function fit(){
     if(locked||workspace?.isMoving())return;
     stopDrag();setView(fitAnchor);setActual(false);
+  }
+  function retryFailed(){
+    const retry=sources.filter(source=>failures.has(source));
+    if(!retry.length||workspace?.isMoving())return;
+    setFailures(old=>{const next=new Set(old);for(const source of retry)next.delete(source);return next;});
+    setAttempts(old=>{const next=new Map(old);for(const source of retry)next.set(source,(next.get(source)??0)+1);return next;});
   }
   function originalPixels(){
     if(locked||!originalSrc||workspace?.isMoving())return;
@@ -183,11 +190,11 @@ export function MediaViewport({src,originalSrc,alt,locked,overlay,annotationCont
       }}>
       <div ref={stage} className={'media-viewport-stage'+(activeOverlay?' annotation-stage':'')}
         style={{width:fitted?.width??viewport.width,height:fitted?.height??viewport.height,transform:'translate(-50%, -50%) translate('+effective.x+'px, '+effective.y+'px) scale('+effective.zoom+')'}}>
-        {sources.filter(source=>!failures.has(source)).map(media)}
+        {sources.filter(source=>!failures.has(source)&&(source!==previewSrc||source===src||source===originalSrc||source===overlay?.source||loaded.has(source)||!src||failures.has(src))).map(media)}
         {activeOverlay?.render(true)}
       </div>
-      {!displayed&&(!requested||failed===requested||mismatch)&&<div className="media-viewport-fallback">{fallback}</div>}
-      {requested&&failed!==requested&&!ready&&!mismatch&&<span className={'media-viewport-loading small muted'+(displayed?' is-over-media':'')} role="status">{displayed?'正在載入另一個授權圖片來源…':'圖片載入中…'}</span>}
+      {!displayed&&(!requested||!pendingSources)&&<div className="media-viewport-fallback">{fallback}</div>}
+      {requested&&((failed!==requested&&!ready&&!mismatch)||(!displayed&&pendingSources))&&<span className={'media-viewport-loading small muted'+(displayed?' is-over-media':'')} role="status">{displayed?'正在載入另一個授權圖片來源…':'圖片載入中…'}</span>}
     </div>
     <div className="media-viewport-controls" aria-label="圖片縮放">
       <ImageZoomControls label={actualReady?'1:1':Math.round(effective.zoom*100)+'%'} enabled={interactive}
@@ -198,7 +205,8 @@ export function MediaViewport({src,originalSrc,alt,locked,overlay,annotationCont
       {originalSrc&&((locked||workspace?.busy)?<button type="button" className="button small-button" disabled>開啟原圖</button>:<a className="button small-button" href={originalSrc} target="_blank" rel="noreferrer">開啟原圖</a>)}
     </div>
     <div className="media-viewport-status" aria-live="polite">
-      {locked?<>{annotationControls??<span className="small muted">分析模式：圖片固定適應視窗，僅可點選區域。</span>}</>:<span className="small muted">{failed&&displayed?'原圖或分析來源讀取失敗，目前顯示已授權的備援圖片。':failed?'圖片讀取失敗；可重試原始大小。':actual&&!actualReady?'正在載入授權原圖…':'拖曳滑桿或使用滾輪縮放，放大後拖曳；點擊比例恢復適應視窗。'}</span>}
+      {locked?<>{annotationControls??<span className="small muted">分析模式：圖片固定適應視窗，僅可點選區域。</span>}</>:<span className="small muted">{failed&&displayed?'主要圖片來源讀取失敗，目前顯示已授權的備援圖片。':failed?'圖片來源讀取失敗；可重試。':actual&&!actualReady?'正在載入授權原圖…':'拖曳滑桿或使用滾輪縮放，放大後拖曳；點擊比例恢復適應視窗。'}</span>}
+      {!locked&&failures.size>0&&<button type="button" className="button small-button" disabled={!!workspace?.busy} onClick={retryFailed}>重試圖片來源</button>}
       {locked&&overlay&&(failed===overlay.source||mismatch)&&<span className="small muted" role="status">原圖尺寸或讀取未確認，已停用標記。</span>}
     </div>
   </div>;

@@ -1,5 +1,6 @@
 import { useRevealPending } from '../../shared/ui/coordinated-reveal.tsx';
 import { MotionImage } from '../../shared/ui/MotionImage.tsx';
+import { useThumbnailSource } from '../../shared/ui/ThumbnailImage.tsx';
 import { compareRelationshipScores,relationshipWithinLimit,type RelationshipScore } from '../../core/relationship-score.ts';
 import { useCallback,useEffect,useMemo,useRef,useState,type ReactNode,type MouseEvent } from 'react';
 import { Link } from '../../shared/navigation.tsx';
@@ -78,7 +79,9 @@ function ConnectedWorkspace({api,assetId,revision,back,advanced,renderAdvanced,r
   const overview=useOverview(api,assetId,revision,reload,backendBusy||repairBusy);
   const refresh=useCallback(()=>{status.refresh();setReload(n=>n+1);},[status.refresh]);
   const refreshHistory=useCallback(()=>setReload(n=>n+1),[]);
-  const previewAllowed=!locallyBlocked&&!!current&&current.storage==='stored'&&(!current.blocked||current.blocked==='another processing job is active');
+  // Mutation admission (blocked_reason) is not a media permission. A
+  // separate current-revision asset read must authorize the thumbnail.
+  const previewAllowed=!locallyBlocked&&!!current&&current.storage==='stored';
   const imageKey=assetId+':'+revision;
   const imageRead=useRefreshingRequest(useCallback(async(signal:AbortSignal)=>{
     if(!readImage||!previewAllowed)return null;
@@ -94,8 +97,8 @@ function ConnectedWorkspace({api,assetId,revision,back,advanced,renderAdvanced,r
     if(previewAllowed&&previous&&current&&previous!==current)imageRead.refresh();
   },[current,previewAllowed,imageRead.refresh]);
   const image=previewAllowed&&imageRead.phase==='success'?imageRead.data:null;
-  const preview=image&&!viewerConcealed(image,ratingDisplay)?image.preview:null;
-  const [failedPreview,setFailedPreview]=useState<string|null>(null);
+  const concealed=!!image&&viewerConcealed(image,ratingDisplay);
+  const {src:preview,onError:previewError}=useThumbnailSource(concealed?[]:[image?.preview,image?.sample],image,imageKey);
   const [openError,setOpenError]=useState(''),[openingJob,setOpeningJob]=useState(false);
   const opening=useRef<AbortController|null>(null);
   useEffect(()=>()=>opening.current?.abort(),[]);
@@ -123,8 +126,8 @@ function ConnectedWorkspace({api,assetId,revision,back,advanced,renderAdvanced,r
     {locallyBlocked?<p role="status">圖片處於刪除或待查證狀態；處理操作已停用。</p>:<>
       <section className="processing-overview panel panel-body">
         <div className="processing-overview-top">
-          <div className="thumbnail-frame processing-thumb" data-testid="processing-thumbnail" title={image&&viewerConcealed(image,ratingDisplay)?'圖片已遮蔽':preview&&preview!==failedPreview?'已查證的縮圖':'縮圖未確認'}>
-            {preview&&preview!==failedPreview?<MotionImage src={preview} alt={image?.title??'圖片縮圖'} loading="lazy" decoding="async" onError={()=>setFailedPreview(preview)}/>:<Icon name="image"/>}
+          <div className="thumbnail-frame processing-thumb" data-testid="processing-thumbnail" title={concealed?'圖片已遮蔽':preview?'已查證的縮圖':'縮圖未確認'}>
+            {preview?<MotionImage src={preview} alt={image?.title??'圖片縮圖'} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={previewError}/>:<Icon name="image"/>}
           </div>
           <div className="processing-overview-main"><strong>{processingLabels[summary]}</strong><span className="small muted">原圖儲存：{current?.storage==='stored'?'已儲存':current?.storage??'尚未確認'}{status.phase==='success'&&!current?' · 歷史版本':''}</span><span className="small muted processing-refresh-status" role="status">{status.checking?'正在更新狀態…':status.phase==='error'?'狀態未確認':'最近確認狀態'}</span></div>
           {latest&&<Link className="text-link small" href={jobLink(latest.id)} onClick={e=>openLink(e,open?()=>open(latest.id):undefined)}>查看最近工作 <Icon name="chevron"/></Link>}

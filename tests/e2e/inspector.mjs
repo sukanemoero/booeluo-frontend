@@ -24,7 +24,8 @@ try{
   const relatedAsset='00000000-0000-4000-8000-000000000008',staleAsset='00000000-0000-4000-8000-000000000009';
   const edge1='00000000-0000-4000-8000-000000000010',edge2='00000000-0000-4000-8000-000000000011';
   const farAsset='00000000-0000-4000-8000-000000000020',farEdge='00000000-0000-4000-8000-000000000021';
-  let originalMode='error',holdOriginal=null;
+  let originalMode='error',holdOriginal=null,holdRelatedOriginal=null;
+  const relatedOriginal='/v1/assets/'+relatedAsset+'/media/original';
   await page.route('**/*',route=>{
     const req=route.request(),url=new URL(req.url()),p=url.pathname;
     if(url.origin!==origin.origin){external.push(url.origin);return route.abort();}
@@ -37,6 +38,10 @@ try{
       if(originalMode==='mismatch')return route.fulfill({contentType:'image/png',body:pixel});
       const serve=()=>route.fulfill({contentType:'image/jpeg',body:orientedCropFixture});
       return holdOriginal?holdOriginal.then(serve):serve();
+    }
+    if(p===relatedOriginal){
+      const serve=()=>route.fulfill({contentType:'image/jpeg',body:orientedCropFixture});
+      return holdRelatedOriginal?holdRelatedOriginal.then(serve):serve();
     }
     if(p.includes('/media/'))return route.fulfill({contentType:'image/png',body:pixel});
     if(p==='/v1/booru/posts/1')return json(post);
@@ -51,7 +56,7 @@ try{
     ]});
     if(p===`/v1/assets/${relatedAsset}`||p===`/v1/assets/${staleAsset}`){
       const id=p.split('/').at(-1),current=id===relatedAsset?1:2;
-      return json({id,current_revision:current,generation:1,lifecycle:'active',revisions:[{revision:current,lifecycle:'active',storage:{state:'stored'}}],links:{media_preview:`/v1/assets/${id}/media/preview`,media_sample:`/v1/assets/${id}/media/sample`}});
+      return json({id,current_revision:current,generation:1,lifecycle:'active',revisions:[{revision:current,lifecycle:'active',storage:{state:'stored'}}],links:{media_preview:`/v1/assets/${id}/media/preview`,media_sample:`/v1/assets/${id}/media/sample`,media_original:`/v1/assets/${id}/media/original`}});
     }
     if(p===`/v1/assets/${relatedAsset}/snapshot`)return json({...snapshot(rev),asset_id:relatedAsset});
     if(p===`/v1/assets/${asset}/snapshot`)return json(snapshot(rev));
@@ -345,9 +350,23 @@ try{
   assert.equal(await page.locator('button[data-detail-tab="related"]').getAttribute('aria-pressed'),'true','thumbnail arrows do not change detail tab');
   await page.keyboard.press('ArrowLeft');
   assert.equal(await related.evaluate(el=>document.activeElement===el),true);
+  assert.equal(reads.includes(relatedOriginal),false,'thumbnail strip must not preload originals');
+  let releaseRelatedOriginal;
+  holdRelatedOriginal=new Promise(resolve=>{releaseRelatedOriginal=resolve;});
   await page.keyboard.press('Enter');
   const relatedViewer=page.getByRole('dialog',{name:'圖片瀏覽器'});
-  await relatedViewer.waitFor();await relatedViewer.locator('.floating-image-viewport img').waitFor();
+  await relatedViewer.waitFor();
+  const viewerMedia=relatedViewer.locator('.viewer-stage-layer[data-pending="false"][data-outgoing="false"] .floating-image-viewport');
+  await viewerMedia.locator('img[data-ready="true"][data-source-quality="sample"]').waitFor();
+  await relatedViewer.getByRole('button',{name:'放大圖片',exact:true}).click();
+  const beforeUpgrade=await viewerMedia.getAttribute('data-zoom');
+  assert.ok(Number(beforeUpgrade)>1);
+  releaseRelatedOriginal();holdRelatedOriginal=null;
+  const sharp=viewerMedia.locator('img[data-ready="true"][data-source-quality="original"]');
+  await sharp.waitFor();
+  assert.ok(await sharp.evaluate(img=>img.naturalWidth>1&&img.naturalHeight>1));
+  assert.equal(await viewerMedia.getAttribute('data-zoom'),beforeUpgrade,'quality upgrade retains the image-space zoom');
+  assert.equal(await viewerMedia.locator('img[data-ready="true"]').count(),1);
   assert.equal(new URL(page.url()).pathname,'/posts/demo/1');
   await relatedViewer.getByRole('button',{name:'關閉',exact:true}).click();
   await relatedViewer.waitFor({state:'detached'});

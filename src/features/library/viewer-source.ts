@@ -9,7 +9,7 @@ export function postViewerEntry(api:LibraryAPI, post:Post):ViewerEntry {
     async read(signal):Promise<ViewerImage>{
       const fresh=await api.getPost(ref,{signal});
       if(postViewerKey(fresh)!==key||fresh.status==='deleted')throw new AppError('not_found','圖片已刪除或無法讀取。');
-      return {key,title:'#'+ref.postId,sample:fresh.media?.sample??null,preview:fresh.media?.preview??null,
+      return {key,title:'#'+ref.postId,sample:fresh.media?.sample??null,preview:fresh.media?.preview??null,original:fresh.media?.original??null,
         rating:fresh.nsfw??null,post:fresh.ref,asset:fresh.asset,status:fresh.status??null,
         details:[['Instance',ref.instanceId],['尺寸',(fresh.width??'—')+' × '+(fresh.height??'—')],['格式',fresh.format??'—'],['Booru Rating',fresh.rating],['來源',fresh.source??'—'],['日期',fresh.createdAt??'—']],tags:fresh.tags,caption:null};
     }};
