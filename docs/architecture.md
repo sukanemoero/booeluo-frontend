@@ -96,7 +96,9 @@ grouped expand/collapse controls, nested semantic lists, property lists and
 summary strips. Keep the main task, observed status, safety, cost uncertainty
 and blocking reasons visible; expose already-authorized technical diagnostics
 on demand. An explicit disclosure choice survives changes to live defaults
-while the item remains mounted. Disclosure is not an API or authorization gate.
+while the item remains mounted. Shared disclosures and wrapping tab indicators
+animate by default, with a component opt-out. Disclosure is not an API or
+authorization gate.
 
 Information density is app-scoped and in memory only: Comfortable is the
 default, Compact reduces spacing, Technical opens opted-in diagnostic rows
@@ -108,8 +110,9 @@ keeps long technical strings and form controls within the content area.
 This foundation is used in job step diagnostics, service health, worker roles,
 operational properties and provider usage summaries. It does not change API
 calls, score semantics, search approval, job actions or gateway privileges.
-The remaining search, library/analysis and operations workflow redesigns are
-separate work; the parity candidate adds explicit Graph/Atlas and review workflows, but source changes alone do not establish deployed capability.
+The parity and later UX integration candidates extend this foundation to
+search, library/analysis, Graph/Atlas, review and operations workflows. Source
+changes alone do not establish deployed capability.
 
 ## Processing and System workspaces
 
@@ -164,22 +167,31 @@ The app-scoped CapabilityCatalog registers the management workspace and the writ
 
 `src/core/motion.ts` is the code-level source for global and per-effect
 switches, semantic delays, durations, easing, bounded-list limits and policy.
-All switches default to true. `src/shared/ui/motion.ts` installs CSS custom
-properties on the document before the application mounts. Change the flags
-and timing in code and rebuild; no new preference persistence or Settings
-controls are introduced. OS reduced motion takes precedence, including for
-in-flight visual guards and WAAPI work.
+All 17 effect switches and the global switch default to true.
+`src/shared/ui/motion.ts` installs CSS custom properties on the document before
+the application mounts; `src/motion.css` supplies shared visual rules. Change
+the flags and timing in code and rebuild as described in
+[Configuration](configuration.md#frontend-motion). There is no new preference
+persistence or Settings control. OS reduced motion takes precedence, including
+for in-flight visual guards and Web Animations API work.
 
 Guarded motion is local to a disclosure or upload row. The first action
 commits immediately; duplicate local gestures are ignored until the bounded
 motion window ends. Disabling the effect releases its visual guard. Visual-only
 motion (tabs, routes, native modal entry, authorized preview reveal, list reflow,
-inspector, progress and controls) never queues or delays a selection or write.
-Only current mounted content is animated; list removal, permission loss,
+inspector, progress and controls) does not impose an animation cooldown on
+selection or writes. The viewer has a separate close lifecycle: it disables
+its closing controls, fades out, releases the native modal, then completes the
+requested close or detail navigation. The close wait is skipped with viewer
+motion disabled or reduced. Only current authorized content may be animated;
+list removal, permission loss,
 concealment, destructive confirmation dismissal and ordinary modal close may
 snap immediately rather than retaining stale content or a top-layer input
-lock. Queue reflow uses surviving rows only and skips moving disclosures, long
-jumps and large lists. Direct manipulation and keyboard focus stay immediate.
+lock. The queue list reflow uses surviving rows only; it skips moving
+disclosures, lists above 48 rows and displacements above 320px. These bounds
+are code-level defaults. The `list` and `uploadRow` effects are independent.
+Ordinary route entry uses `page`; retained viewer route entry uses `viewer`.
+Direct manipulation and keyboard focus stay immediate.
 
 Viewer read coalescing and region-crop decode dwell are independent of visual
 configuration, as are the capability catalog, API request scheduling, receipt

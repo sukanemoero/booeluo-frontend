@@ -341,8 +341,9 @@ what has and has not been established.
 ## Frontend UX and queue management (development branch)
 
 - Upload: local drafts have an awaiting-confirmation state; the selected reviewed plan, external-transfer approval and writeback opt-out are frozen per file only when the exact draft set is confirmed. The batch-scoped AI consent control sits directly beside Confirm & submit in a dedicated responsive action bar; unavailable consent is disabled until eligible drafts exist. Clicking submit with missing consent retains drafts and focuses the consent control. Storage-only plans omit the external-transfer checkbox. The accepted-upload queue uses the same row, preview and stage tracks as local uploads. Receipt filename and optional input size are shown without inventing missing values. Existing local observations are reused; historical receipts read matching job/asset/revision/plan snapshots with bounded concurrency and refresh nonterminal observations only while expanded. Receipt-only rows have read/navigation controls, not local upload mutations. Resume starts confirmed local work only. Cancel uses the original receipt key and, after verified acceptance and job eligibility, the existing bodyless POST /v1/jobs/{id}/cancel. A 202 is pending, not terminal. Local Remove and Clear Finished/Failed share an eligibility policy. A definitively rejected transfer (`transfer_failed` with `not_accepted`), blocked local upload, local rejection, cancellation or settled terminal job can be dismissed without a backend mutation or resend. Unsent drafts and undispatched confirmed items can be removed individually, not bulk-cleared. Unknown acceptance, unresolved storage, pending cancellation and active work remain visible with a reason. Clear is local only; receipts and stored media are unchanged. Failed accepted jobs use the existing Jobs retry interface, not another upload.
-- Viewer: existing authorized Post/Asset reads and revision-scoped snapshots; existing candidate sets are reused without rerunning search. The floating viewer uses opacity-only opening, closing, image and detail transitions. A 150 ms latest-selection dwell defers candidate reads; superseded selections do not mount sample images. Reduced motion skips visual transitions but retains the request-coalescing dwell. Full detail navigation retains one inert source route in memory, associated with exact opaque history entry keys; browser Back and the contextual return button restore the current candidate, expanded page set and panel preference. Fresh media authorization is read on reopening; no viewer state or image metadata is persisted in browser history. Neighbor previews are bounded and read after checking concealment. Random sort is restricted to the current loaded page; other collections use existing page cursors with a bounded expansion.
+- Viewer: existing authorized Post/Asset reads and revision-scoped snapshots; existing candidate sets are reused without rerunning search. The floating viewer uses opacity-only opening, closing, image and detail transitions. A 150 ms latest-selection dwell defers candidate reads; superseded selections do not mount sample images. Disabling viewer motion or using reduced motion skips visual transitions but retains the request-coalescing dwell. Full detail navigation retains at most two inert source routes in memory, associated with exact opaque history entry keys; browser Back and the contextual return button restore the current candidate, expanded page set and panel preference. Fresh media authorization is read on reopening; no viewer state or image metadata is persisted in browser history. Neighbor previews are bounded and read after checking concealment. Random sort is restricted to the current loaded page; other collections use existing page cursors with a bounded expansion.
 - Soft delete: POST /v1/assets/{id}/deletion-intent for bound assets, then DELETE /v1/booru/posts/{post_id}?reason=...; require current edit.delete permission, explicit local admin-write opt-in and the same client identity. Verify returned Post status. Unknown mutation results are readback-only. No client call to lifecycle/confirm-deletion, no permanent delete or automatic cancellation of an intent. Confirmed removal from displayed collections is not evidence that backend derived data or files are purged.
+- Motion: the shared code-level configuration controls presentation only. Ordinary route and tab actions remain immediate; the viewer retains its explicit close-before-navigation lifecycle. Closing, concealing or invalidating media does not grant permission to reuse an old preview. See [Architecture](architecture.md#shared-frontend-motion).
 - Status: source-level integration; full deployed and browser acceptance remains outstanding. No new backend endpoints are proposed by this implementation.
 
 ## Parity candidate (pending acceptance)
@@ -475,11 +476,14 @@ Subject/Region coordinates are small inline read-only metadata under the title:
 normalized model edges (0–1000) versus oriented-original pixel boxes. Empty
 region sets, entity groups and comparison lists are omitted; failures and
 actual evidence remain accessible. The main picture shades to 40% after a
-150ms stable-view debounce; then boxes scale .9–1 and fade in over 100ms
-with 60ms staggering capped at 240ms. Selection and tab changes are immediate.
+150ms visual settle delay; then boxes scale .9–1 and fade in over 100ms
+with 60ms staggering capped at 240ms. These are the current shared motion
+defaults. Selection and tab changes are immediate.
 Only verified same-source geometry may briefly fade out; stale/invalidated
-media never remains interactive. Reduced motion skips entry/exit animations.
-Nonessential crop decoding is canceled before launch on rapid tab changes.
+media never remains interactive. Reduced motion or disabling annotation motion
+skips entry/exit animations. Nonessential crop decoding uses an independent
+150ms dwell and is canceled before launch on rapid tab changes; it is not a
+visual delay.
 The backend retains its original Top-K generation, UUID paging and evidence
 contract. The frontend reads raw scores and the existing GET /v1/search/spaces
 catalog when the metric is absent. A provisional display-only cosine cutoff
@@ -499,7 +503,8 @@ Left/Right and Home/End work when a detail tab has keyboard focus; they do
 not capture arrow keys from viewers, inputs or other controls.
 Both subject and region cards use the same expandable crop row. Expand/collapse
 changes its real layout immediately and animates the existing crop preview
-between its previous and new visual bounds for 200ms
+between its previous and new visual bounds (20ms delay, 200ms duration)
 with uniform scaling. Rapid toggles retarget from the current visual rect;
 no animated layout dimensions, duplicated canvas, or extra media request.
-Both animations respect reduced motion and cancel when their views unmount.
+Both animations use the shared motion configuration, respect their individual
+switches and reduced motion, and cancel when their views unmount.

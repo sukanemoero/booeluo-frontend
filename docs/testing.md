@@ -1,12 +1,22 @@
 # Testing and acceptance
 
-## Dependency-free development checks
+## Direct development checks
 
-Use the pinned Node version where possible. Node 22.16 or the pinned Node 24 supports these repository tests with the supplied flags:
+Run commands from the selected repository checkout. Use the pinned Node
+version in `.node-version` (24.18.0). The config and boundary checks can run
+without installing frontend packages. The unit suite also imports application
+modules that use React; install the pinned dependencies before running it.
+Explicitly select Offline Mode before running configuration checks:
 
 ```bash
-node --experimental-strip-types scripts/config-check.ts
-node scripts/check-boundaries.mjs
+export BOOELUO_WEB_CONFIG_FILE=./conf/frontend.yaml
+export BOOELUO_WEB_ADMIN_WRITES=0
+node --experimental-strip-types scripts/config-check.ts && node scripts/check-boundaries.mjs
+```
+
+After a successful immutable install, run the unit suite directly if needed:
+
+```bash
 node scripts/test.mjs
 ```
 
@@ -16,35 +26,71 @@ The architecture checker enforces selected import/network/persistence rules; it 
 
 ## Full repository checks
 
+Use the pinned toolchain and prerequisites in [Getting started](../README.md#getting-started).
+Do not continue to the next stage after a failed command. Use Offline Mode
+for these checks, regardless of an existing local Live Mode configuration.
+
 ```bash
+export BOOELUO_WEB_CONFIG_FILE=./conf/frontend.yaml
+export BOOELUO_WEB_ADMIN_WRITES=0
 corepack yarn install --immutable
-corepack yarn typecheck:core
-corepack yarn check
-corepack yarn test:build-privacy
+```
+
+After installation succeeds, run `corepack yarn config:check` and confirm
+that it reports `mode=offline`. Then run:
+
+```bash
+corepack yarn typecheck:core && corepack yarn check && corepack yarn test:build-privacy
 ```
 
 `check` runs configuration validation, boundary checks, strict full typechecking, unit tests and the production build. `test:build-privacy` creates an isolated temporary build with fake `.env`/shell secrets, verifies build independence from a missing selected runtime config, and scans emitted files for the sentinel. It never overwrites a checkout .env.
 
 ## Browser acceptance
 
-Use a built Offline Mode preview for the existing browser suite. Select the
-repository's offline configuration explicitly instead of relying on an existing
-local Live Mode `.env` or shell override. In the first terminal:
+Use a built Offline Mode preview for the browser suite. Start after the full
+repository checks, with an unused loopback port and no existing preview on it.
+In the first terminal, from the repository root:
 
 ```bash
 export BOOELUO_WEB_CONFIG_FILE=./conf/frontend.yaml
-corepack yarn build
-corepack yarn test:browser:install
-corepack yarn preview
-# A second terminal:
+export BOOELUO_WEB_ADMIN_WRITES=0
+export BOOELUO_WEB_BIND_HOST=127.0.0.1
+export BOOELUO_WEB_HOST_PORT=3000
+corepack yarn config:check
+```
+
+Only after validation succeeds and reports `mode=offline`, start the preview:
+
+```bash
+corepack yarn build && corepack yarn test:browser:install && corepack yarn preview
+```
+
+The preview prints its
+loopback URL and mode. If port 3000 is in use, choose an unused port and
+adjust the test base URL to match. Playwright must be able to launch its
+pinned Chromium; install any required host libraries through your normal
+approved OS setup if the browser reports missing dependencies. Do not disable
+browser security or organizational policies to make tests pass.
+
+Leave the preview running. In a second terminal, in the same checkout, run
+the following suites individually and record their exit status:
+
+```bash
+export BOOELUO_E2E_BASE_URL=http://127.0.0.1:3000
 corepack yarn test:e2e
 corepack yarn test:e2e:content-rating
 corepack yarn node tests/e2e/inspector.mjs
+corepack yarn node tests/e2e/inspector-layout.mjs
 corepack yarn node tests/e2e/operations.mjs
 corepack yarn node tests/e2e/search.mjs
 corepack yarn node tests/e2e/upload-confirmation.mjs
 corepack yarn node tests/e2e/frontend-ux.mjs
 ```
+
+The `test:e2e` script runs the general Offline Mode suite only; it does not
+run the feature-specific fixtures above. `inspector-layout.mjs` is an isolated
+layout regression, not a live backend test. Record failures before proceeding.
+Stop the preview with Ctrl+C when finished.
 
 Playwright launches Chromium against the loopback preview server. The script covers pages/deep links, offline rendering, unknown counts, 100 mixed local selections, no file reading/preview, cross-route queue retention and reload loss, manual status checks, protected routes, config/health headers, mobile navigation, theme persistence, disabled routes, invalid mode, browser exceptions and outbound requests.
 
@@ -71,6 +117,41 @@ Optional environment variables:
 - `BOOELUO_BROWSER_EXECUTABLE`: an explicitly selected installed Chromium executable.
 
 A URL blocked by administrator/browser policy is a blocked test, not a pass. Do not disable organizational controls to obtain a green result. Historical component-only compatibility evidence is described in [Verification](verification.md); it is not URL-based browser acceptance. Do not count a skipped, blocked or unexecuted scenario as a pass.
+
+## Motion acceptance
+
+The current branch adds `tests/unit/motion.test.ts` to check the default
+configuration, shared token references, guard bounds and independent switches.
+The normal browser smoke suite runs with reduced motion; the Upload and
+Inspector fixtures also exercise specific motion behavior. Run all relevant
+feature suites under [Browser acceptance](#browser-acceptance), not just
+`test:e2e`. Use intercepted or synthetic data rather than a real collection.
+
+For a human visual review, check the default enabled state first. Toggle
+the same disclosure or upload row repeatedly, then try a different row while
+the first is moving. Only the original local control should be temporarily
+guarded. Switch tabs and viewer selections rapidly; verify immediate selection,
+no replay of obsolete input, no stuck focus and no unexpected request or
+mutation. Check image entry, viewport Fit/zoom/drag, queue insert/remove/reflow,
+progress, tooltips and route/dialog entry on narrow and wide layouts.
+Concealment, deletion and unavailable states must not be delayed by animation.
+
+Then compare the off paths in a separate local checkout or with a clean
+working tree. Stop the preview, edit only the intended switch in
+`src/core/motion.ts`, and use `corepack yarn build` followed by the explicit
+Offline Mode preview command above. Do not run the entire default-enabled
+unit suite or expect animation-presence assertions to pass with the source
+defaults temporarily changed. Check global off, representative individual
+off switches, and OS reduced motion (including changing it during an
+animation). For a complete switch review, repeat the individual-off check
+for every effect. Other enabled effects and all request and mutation protections
+must remain intact. The UI must not become invisible, inaccessible or stuck.
+
+Restore the original all-true defaults before rerunning `corepack yarn check`
+and the browser suites against a rebuilt preview. Review `git diff` to confirm
+that no temporary configuration edits remain; do not discard unrelated local
+changes. Record the tested commit, browser, actual results and any blocked or
+unexecuted cases in [Verification](verification.md).
 
 ## Unit coverage
 

@@ -9,10 +9,11 @@ branch, backend OpenAPI and implementation before extending an integration.
 ## Current authority and scope
 
 The standalone frontend retains independently runnable Offline Mode and an
-explicit local Live Mode. The three-part API completion candidate integrates
-processing plans and observability, native library operations, multidimensional
-analysis/search and a bounded operations workspace. Do not infer that any of
-these paths has passed live acceptance merely because source code exists.
+explicit local Live Mode. The API completion and later UX integration work
+cover processing, native library operations, multidimensional analysis/search,
+review and managed AI. The current UI optimization candidate includes the
+shared motion system. Do not infer live or release acceptance from source
+changes or earlier branch verification.
 
 Keep the parent project's Go/Moebooru ownership, Fishbone architecture, required
 upload-security gateway and no-private-egress rules. Historical reference
@@ -35,6 +36,29 @@ and verification distinct.
 - Navigation uses the injected `NavigationPort`. Real browser history is a replaceable infrastructure implementation; tests may inject memory navigation.
 - Keep lifecycle objects scoped once per bootstrap. Do not instantiate controllers during render or introduce singleton queues. Preserve StrictMode-safe subscriptions, abort handling and cleanup.
 - Add abstractions only for real boundaries or replaceable capabilities. Avoid generic CRUD frameworks, empty base services, speculative modules and unneeded dependencies.
+
+## Frontend motion
+
+- Use `src/core/motion.ts` as the source for visual switches, delays, durations,
+  easing and limits. Keep CSS and TypeScript consumers consistent. Do not add
+  unrelated per-component timing constants for new visual effects.
+- Global and per-effect switches default to true. Retain explicit component
+  opt-outs and system reduced motion. Turning motion off settles the visual
+  state and releases animation-specific guards; it does not grant permission
+  or release in-flight business operation protection. No Settings controls
+  or persisted motion preferences are in scope.
+- Guarded motion is local to a disclosure or upload row: accept the first
+  action immediately and ignore repeated local gestures during the bounded
+  transition. Visual-only motion is interruptible and never queues obsolete
+  selections. Preserve the viewer's explicit modal close lifecycle.
+- Keep keyboard focus and direct pointer manipulation immediate. Clean up
+  timers, observers and animations on interruption or unmount. Do not delay
+  authorization changes, remove unavailable states, fake progress or retain
+  deleted/concealed/unauthorized media for exit animation.
+- Keep request coalescing and operation locks independent from animation.
+  Extend `tests/unit/motion.test.ts` and relevant browser coverage when
+  changing the motion contract. See [Architecture](docs/architecture.md#shared-frontend-motion)
+  and [Testing](docs/testing.md#motion-acceptance).
 
 ## Safety and truthful state
 
@@ -74,12 +98,26 @@ private image collection. Record exact commits and actual test outcomes.
 ## Documentation
 
 Write all maintained repository Markdown in English, including README, guides,
-decision records, handoffs and agent instructions. Follow the backend's concise
-user-facing README and task-oriented documentation style. Put complete setup and
-operational instructions under `docs/`; use clear prerequisites, copyable
-commands, expected outcomes and known limitations. Use `vi` for terminal editing
-examples. Preserve historical source files under `docs/reference/` and clearly
+decision records, handoffs and agent instructions. The README and operational
+and technical guides are written for human readers, not as prompts for coding
+agents. Follow each document's existing concise, task-oriented style. Explain
+what a person can do, what they need first, where to run commands, what success
+looks like, and what to do when a step fails. Keep agent-specific requirements
+in AGENTS.md and durable decisions in the decision record. Put detailed setup
+and operational instructions under `docs/` without duplicating them across
+guides. Use `vi` for terminal editing examples. Preserve historical source files under `docs/reference/` and clearly
 label any English summary or translation rather than silently rewriting them.
+
+Installation, upgrade and launch examples must match the selected branch's
+pinned toolchain, tracked scripts and configuration schema. Explicitly select
+Offline Mode for first-run and fixture tests; make Live Mode and admin writes
+separate opt-ins. Preserve existing local files, credentials, volumes and
+lockfiles. Never suggest destructive cleanup, automatic secret regeneration,
+forced upgrades or an insecure fallback. Separate commands that require user
+choices, and stop on failure rather than proceeding to startup or mutation.
+Validate changed examples in a disposable clean checkout where possible;
+record exact execution evidence or explicitly mark the procedure unverified.
+Do not promise successful installation on an untested environment.
 
 Maintain configuration defaults, docs, scripts, tests and container behavior
 consistently. Preserve user configuration and original Project knowledge. Use

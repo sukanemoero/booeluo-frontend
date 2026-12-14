@@ -21,7 +21,9 @@ P0-P3 roadmap remains separate from the three frontend integration patches.
 | Library | Native Booru semantics and capability-gated tag-delta/source/rating edits; no replacement tag writer or invented edit history |
 | Search | Registered spaces and backend ranking; explicit single/multi/adaptive/local/stored-image/hybrid queries and text rerank; no automatic inference, probability inference or cross-space distance comparison |
 | Analysis | Revision-bound observations/snapshots, subjects/regions/comparisons; explicit v3/v4/v5 refresh and asset-wide approval management, not selective Vision reanalysis |
-| Operations | Read provider usage, budgets, workers, messaging, storage and writeback; only reviewed writeback setting/proposal/incident mutations via admin opt-in |
+| Operations | Read provider usage, budgets, workers, messaging, storage and writeback; only reviewed operations, review, evidence and managed AI mutations through the allowlist and explicit local opt-in (see [API contracts](api-contracts.md)) |
+| Managed AI | Versioned registry and credential management, explicit validation/publication/rollback and approved synthetic tests on a matching backend; no credential readback, direct provider transport or automatic inference; live acceptance pending |
+| Frontend motion | Global and per-effect code-level switches default to true; one timing/easing source, local guarded disclosures/rows and interruptible visual-only transitions; no Settings UI or persisted preference; reduced motion and business guards preserved |
 | Ownership | Moebooru owns canonical library data; Go owns processing, authorization, safety, durable jobs, provider budget and guarded writeback |
 
 Do not broaden a gateway permission merely because an API exists. Do not relax
@@ -35,8 +37,8 @@ an expected revision. Backend policy remains authoritative.
 - Atlas cluster computation (not supported by the backend). Graph/Atlas and explicit entity review/merge/split are integrated in the parity candidate, pending acceptance.
 - Complete per-asset representation status, complete served-role catalog,
   selective whole-image Vision reprocessing, arbitrary raw-image and region-origin query uploads, and calibration configuration UI.
-- Human evidence correction, full native edit history, personal collection writes, and unsupported tag/pool mutation workflows.
-- Provider configuration/credential editing, arbitrary connection tests, forced maintenance, destructive operations, UI container control and public deployment.
+- Human entity-candidate input and evidence correction beyond the reviewed tag/caption and explicit snapshot-rebuild workflows; full native edit history, personal collection writes and unsupported tag/pool mutations.
+- Unrestricted provider/credential management outside the reviewed managed AI contracts, arbitrary private-collection tests, forced maintenance, hard delete, lifecycle confirmation, UI container control and public deployment.
 
 These are explicit scope limits, not proof that the backend has no corresponding
 API. Do not classify a planned feature as a bug solely because it is not yet
@@ -44,9 +46,11 @@ implemented. See the [deferred account scope](reference/13-account-identity-rbac
 
 ## Evidence
 
-The three implementation patches are committed on
-`feat/frontend-api-completion`; no merge, new release or live deployment is
-assumed. [Verification](verification.md) records the reviewed source and separates
+The three earlier implementation patches were committed on
+`feat/frontend-api-completion`. The integrated frontend UX work and later
+motion implementation are recorded in [Verification](verification.md).
+The current `feat/ui-ux-optimization` branch is a development candidate;
+no merge to a release branch, release approval or live deployment is assumed. [Verification](verification.md) records the reviewed source and separates
 historical and outstanding tests. [Live acceptance](live-stabilization.md)
 contains the current checklist and historical stabilization evidence. The
 historical `SOURCE-MANIFEST.sha256` is not a checksum manifest of the current

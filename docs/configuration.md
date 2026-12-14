@@ -35,18 +35,24 @@ Backend authorization, writeback guards and policy still apply. Client-scoped
 metadata, job and asset transfer approval actions have separate backend
 permission checks and do not become admin writes.
 
-With the local Live Mode file already selected and its admin token configured:
+Stop the read-only gateway first. With the intended local Live Mode file
+selected and its admin token configured, validate the write-enabled launch:
+
+```bash
+BOOELUO_WEB_ADMIN_WRITES=1 corepack yarn config:check
+```
+
+After validation succeeds and reports `mode=live`, run in the same terminal:
 
 ```bash
 BOOELUO_WEB_ADMIN_WRITES=1 corepack yarn dev
 ```
 
-To return to read-only administration, stop the gateway and restart without the
-flag (unset a previously exported value):
+To return to read-only administration, stop the gateway and restart with
+an explicit disabled value, even if a previous shell export is still set:
 
 ```bash
-unset BOOELUO_WEB_ADMIN_WRITES
-corepack yarn dev
+BOOELUO_WEB_ADMIN_WRITES=0 corepack yarn dev
 ```
 
 The same server-side opt-in applies to the built local preview. Keep it disabled
@@ -72,6 +78,42 @@ Only these exact keys are accepted. Literal nonempty values, no expansions/comma
 
 The validated public schema keeps `schemaVersion`, `app` (name, zh-TW locale, theme, initial route), `dataSource.mode` (`offline` or `live`), and the existing library, upload, search, analysis, jobs and mandatory system module bounds. See `src/features/*/config.ts` for exact validators. No module flag implies authorization. Only theme may be persisted in browser storage. Configuration is frozen; changing it requires restart, not a browser preference override.
 
+## Frontend motion
+
+Motion is a source-level interface configuration, not a YAML, JSON or
+environment setting. All effects are enabled in this branch. The operating
+system's reduced-motion preference takes precedence without any additional
+Settings control.
+
+For development or local evaluation, open `src/core/motion.ts`:
+
+```bash
+vi src/core/motion.ts
+```
+
+| Setting | Purpose |
+|---|---|
+| `motionFlags.enabled` | Enable/disable all visual motion. |
+| `motionFlags.effects` | Enable/disable individual effects independently. |
+| `motionTiming` | Delays, durations, local guard windows and effect-specific timing (milliseconds). The inspector slide distance is in pixels. |
+| `motionEasing` | Shared easing curves. |
+| `motionLimits` | Queue list reflow bounds (rows and pixels). |
+| `motionPolicy` | Documents the implemented guarded/visual-only classification; not a runtime policy selector. |
+
+For example, set `motionFlags.enabled` to `false` to disable all motion,
+or set only `motionFlags.effects.tabs` to `false` for the shared wrapping
+tab indicators. The inspector's content slide is separately controlled by
+`inspectorTab`. Similarly, ordinary page entry uses `page`, whereas the
+retained viewer route uses `viewer`. Keep every other field unchanged when
+testing a single switch.
+
+Changes require a new application load and, for a built preview or container,
+a rebuild. Do not put these keys in `.env` or runtime configuration. Follow
+[Motion acceptance](testing.md#motion-acceptance) for a safe off/on comparison.
+These switches do not alter request coalescing, write protection, backend
+permissions or upload/processing state. Theme remains the only persisted
+browser preference.
+
 ## Serving and container behavior
 
 `/runtime-config.json` remains a fixed same-origin JSON API with no-store; the browser never parses YAML or sees `backend` configuration or token paths. Private config directories, YAML files, local JSON and generated snapshot directories are denied as static paths. Vite dotenv discovery remains disabled. The built bundle does not require a selected runtime config at build time.
@@ -80,7 +122,9 @@ Use the provided Compose wrapper (`corepack yarn up`); it validates Offline Mode
 
 Never place credential values, private provider endpoints or token-file paths in browser configuration, logs, browser storage, screenshots, or build artifacts.
 
-The parity candidate reuses this same opt-in for explicit knowledge mutations, storage reconciliation, lifecycle scan and writeback execution. It does not introduce new environment flags or default-on writes.
+The parity and managed AI candidates reuse the existing admin-write opt-in
+for reviewed knowledge, storage, lifecycle, writeback and management mutations.
+No new environment flags or default-on writes are introduced.
 
 
 ## Managed AI management

@@ -279,15 +279,21 @@ repository build and browser execution remain pending because github.com
 cannot be resolved for a local checkout in the authoring environment.
 
 
-### Global motion migration (implementation, execution pending)
+## Global motion migration — 2026-12-14
+
+Reviewed frontend: `feat/ui-ux-optimization`, commit
+`cef963c2ad67e58461bd041fbe5eee26b7b70a95cc3159a8d8f553f84de5736f`.
+The four motion commits are present on this branch. The source and current
+launch/test commands were inspected; this is not a new build or acceptance run.
 
 The shared motion flags and timings in `src/core/motion.ts` now apply to
 existing CSS transitions, inspector, annotations, viewer, queue row FLIP and
 disclosure guards. Shared tab indicators, route entry, dialog/drawer entry,
 authorized image reveal, bounded queue reflow, controls, tooltips and progress
 use the same configuration. All effect flags default to true; no Settings UI
-or dependency was added. The global false switch and individual false switches
-remove visual waits/locks but preserve nonvisual request coalescing and
+or dependency was added. Global or individual off switches disable the
+corresponding visual waits and animation-specific guards, without removing
+nonvisual request coalescing or
 mutation protection. Reduced motion is an overriding system preference.
 
 The unit fixture `tests/unit/motion.test.ts` covers default flags/policies,
@@ -296,11 +302,26 @@ existing browser fixtures continue to exercise rapid input, disclosure,
 viewer, inspector and upload workflows. This migration has not been built,
 typechecked or browser-tested by the author; the owner will perform acceptance.
 
-Acceptance: run `yarn check` and `yarn test:e2e` in a checkout with dependencies
-and the normal intercepted backend setup. Manually check all-on, global-off
-(after rebuilding), each individual effect off, and OS reduced-motion changes
-during a transition. Check keyboard focus and rapid input, queue item
-add/removal/reordering, no stale/unauthorized media, no double mutation,
-no stuck visual guard and no replay of obsolete animation events. Restore all
-flags to true after the off-switch checks. Confirm normal direct drag/zoom and
+| Gate | Outcome for the reviewed motion commit |
+|---|---|
+| Source and documentation consistency | Reviewed; implementation committed |
+| Immutable install, full typecheck, unit tests and production build | Not executed for this commit |
+| Browser motion, responsive and accessibility acceptance | Pending owner verification |
+| Live backend and container acceptance | Not executed |
+
+Follow [Testing](testing.md#motion-acceptance) for the complete procedure,
+including the feature-specific browser commands, rather than assuming the
+general smoke suite runs all fixtures. Use a built explicit Offline Mode
+preview with intercepted or synthetic data. Check all-on, global-off and each
+individual effect off (rebuild after changes), and OS reduced motion during a
+transition. Check keyboard focus, rapid input, queue item add/remove/reorder,
+no stale or unauthorized media, no double mutation, no stuck visual guard
+and no replay of obsolete animation events. Restore all flags to true before
+the final full check; temporary off settings intentionally do not satisfy the
+default-enabled unit assertion. Confirm normal direct drag/zoom and
 loading/failed/disabled states remain meaningful with motion off.
+
+
+The documentation-only synchronization does not change the toolchain,
+installation scripts, configuration schema, application code or backend.
+No new installation, test or deployment result is claimed by that review.
