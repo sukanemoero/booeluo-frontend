@@ -1,3 +1,4 @@
+import { MotionImage } from '../../shared/ui/MotionImage.tsx';
 import { useCallback, useState } from 'react';
 import type { LibraryAPI, Post } from '../library/index.ts';
 import { useRequest } from '../../shared/use-request.ts';
@@ -24,7 +25,7 @@ export function OriginPicker({ api, onPick, onClose }: { api: LibraryAPI; onPick
     {result.phase === 'loading' ? <Loading /> : result.phase === 'error' ? <div role="alert"><p>{result.error.message}</p><button type="button" className="button" onClick={result.refresh}>重讀圖庫</button></div> : <>
       {candidates.length === 0 ? <EmptyState title="此頁沒有已關聯的圖片" description="可更換標籤或前往下一頁；這不代表整個圖庫沒有可用圖片。" /> : <ul className="search-origin-grid">
         {candidates.map(post => <li key={`${post.ref.instanceId}:${post.ref.postId}`}><button className="search-origin-tile" type="button" onClick={() => onPick(post)} aria-label={`使用 Post #${post.ref.postId} 作為搜尋來源`}>
-          <div className="post-placeholder">{post.media?.preview ? <img className="live-thumbnail" src={post.media.preview} loading="lazy" decoding="async" alt={`Post #${post.ref.postId}`} /> : <Icon name="image" />}</div>
+          <div className="post-placeholder">{post.media?.preview ? <MotionImage className="live-thumbnail" src={post.media.preview} loading="lazy" decoding="async" alt={`Post #${post.ref.postId}`} /> : <Icon name="image" />}</div>
           <strong>#{post.ref.postId}</strong><span className="muted small">r{post.asset?.contentRevision}</span>
         </button></li>)}
       </ul>}

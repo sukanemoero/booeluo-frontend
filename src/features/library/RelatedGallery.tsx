@@ -1,3 +1,4 @@
+import { MotionImage } from '../../shared/ui/MotionImage.tsx';
 import { useEffect,useMemo,useState } from 'react';
 import { Link } from '../../shared/navigation.tsx';
 import { Icon } from '../../shared/ui/Icon.tsx';
@@ -18,7 +19,7 @@ function Thumb({image,concealed,pending}:{image:ViewerImage|null;concealed:boole
   const src=!concealed?image?.preview??image?.sample??null:null;
   const [failed,setFailed]=useState<string|null>(null);
   return <div className="related-thumb">
-    {src&&src!==failed?<img src={src} alt={image?.title??'關聯圖片'} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={()=>setFailed(src)}/>:<><Icon name="image"/><span className="small muted">{concealed?'已遮蔽':pending?'讀取中…':'縮圖未確認'}</span></>}
+    {src&&src!==failed?<MotionImage src={src} alt={image?.title??'關聯圖片'} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={()=>setFailed(src)}/>:<><Icon name="image"/><span className="small muted">{concealed?'已遮蔽':pending?'讀取中…':'縮圖未確認'}</span></>}
   </div>;
 }
 /** A bounded page of revision-checked media. The recovery feature never imports

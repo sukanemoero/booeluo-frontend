@@ -1,3 +1,4 @@
+import { MotionImage } from '../../shared/ui/MotionImage.tsx';
 import { Badge } from '../../shared/ui/common.tsx';
 import { Icon } from '../../shared/ui/Icon.tsx';
 import { contentRatingDisplayOptions,type ContentRatingDisplayProps,type ContentRatingSummary,type Post } from './contract.ts';
@@ -30,5 +31,5 @@ export function ConcealedMedia() {
 export function PostPreview({ post, ratingDisplay }: Pick<ContentRatingDisplayProps, 'ratingDisplay'> & { post: Post }) {
   return <div className="post-placeholder">{!post.media?.preview ? <Icon name="image" />
     : concealContentRating(post.nsfw, ratingDisplay) ? <ConcealedMedia />
-    : <img className="live-thumbnail" src={post.media.preview} alt={`#${post.ref.postId}`} loading="lazy" />}</div>;
+    : <MotionImage className="live-thumbnail" src={post.media.preview} alt={`#${post.ref.postId}`} loading="lazy" />}</div>;
 }

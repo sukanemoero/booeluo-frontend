@@ -1,3 +1,5 @@
+import { useQueueListMotion } from './list-motion.ts';
+import { MotionImage } from '../../shared/ui/MotionImage.tsx';
 import { memo, useCallback, useDeferredValue, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { t } from '../../shared/text.ts';
 import { Badge, EmptyState, formatBytes, Notice, PageHeader, Loading, OfflineState } from '../../shared/ui/common.tsx';
@@ -192,8 +194,9 @@ const UploadQueueRows = memo(function UploadQueueRows({ snapshot, queue, api, fi
 }) {
   const live = queue.mode === 'live';
   const visible = snapshot.items.filter(item => matchesQueueFilter(item, filter));
+  const listRef=useQueueListMotion(live||visible.length>0);
   if (!live && !visible.length) return <EmptyState icon="upload" title={t.queueEmpty} description={t.queueNote}/>;
-  return <ul className="upload-items">
+  return <ul ref={listRef} className="upload-items">
     {visible.map(item => <UploadRow key={item.id} item={item} queue={queue} ratingDisplay={ratingDisplay} deletion={deletion}
       selected={selected.has(item.id)} onSelect={checked=>onSelect(item.id, checked)} onCancel={()=>onCancel(item.id)} onRetry={()=>onRetry(item.id)}/>)}
     {live && !visible.length && <li className="upload-source-note muted small">目前篩選沒有本機項目。</li>}
@@ -353,10 +356,10 @@ function UploadRowView({ item, live, receipt = false, selection, controls, actio
     ? <>{secondaryImage}{fallbackImageAction && jobLink}</> : null;
   const previewTitle = concealed ? '依圖片分級偏好或生命週期遮蔽' : visiblePreview ? '後端授權縮圖' : item.ingestion === 'stored' ? '縮圖尚未取得' : '等待安全檢查及入庫';
   const previewContent = visiblePreview
-    ? <img key={visiblePreview} className="queue-safe-preview" src={visiblePreview} alt="已儲存圖片" loading="lazy" decoding="async" onError={() => { if (visiblePreview === preview) setFailedPreview(visiblePreview); else setFailedFallback(visiblePreview); }} />
+    ? <MotionImage key={visiblePreview} className="queue-safe-preview" src={visiblePreview} alt="已儲存圖片" loading="lazy" decoding="async" onError={() => { if (visiblePreview === preview) setFailedPreview(visiblePreview); else setFailedFallback(visiblePreview); }} />
     : <Icon name={item.ingestion === 'stored' ? 'check' : 'image'} />;
   const notice = uploadRowNotice(item);
-  return <li ref={rowRef} data-motion-phase={phase} className={'upload-item' + (receipt ? ' upload-receipt-item' : '') + (expanded ? ' is-expanded' : '') + (moving ? ' is-transitioning' : '') + (phase === 'collapsing' ? ' is-collapsing' : '')}>
+  return <li ref={rowRef} data-motion-row={(receipt?'receipt:':'local:')+item.idempotencyKey} data-motion-phase={phase} className={'upload-item' + (receipt ? ' upload-receipt-item' : '') + (expanded ? ' is-expanded' : '') + (moving ? ' is-transitioning' : '') + (phase === 'collapsing' ? ' is-collapsing' : '')}>
     <div className="upload-row-main">
       <div className="upload-row-visual">
         <button type="button" className="upload-details-toggle" aria-expanded={expanded} aria-controls={detailsId} aria-disabled={moving || undefined} aria-label={expanded ? '收合詳細' : '詳細資料'} title={expanded ? '收合詳細' : '展開詳細'} onClick={toggle}><Icon name="chevron"/></button>

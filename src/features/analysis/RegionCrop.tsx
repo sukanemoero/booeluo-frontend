@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { annotationMotion } from '../../core/annotation-motion.ts';
 import { useInspectorCropMotion } from '../../shared/ui/inspector-motion.ts';
 import { AnnotationCropSelect,type AnnotationItem } from '../../shared/ui/ImageAnnotation.tsx';
 import type { Region, RegionSet } from './evidence-model.ts';
 import { planRegionCrop, validRegionGeometry, REGION_CROP_THUMB_EDGE, REGION_CROP_EXPANDED_EDGE, type RegionCropPlan } from './region-crop.ts';
+
+// Cancel obsolete original-decode work independently of presentation settings.
+const regionCropDecodeDwell = 150;
 
 type SourceState = { kind: 'unavailable' | 'loading' | 'error' } | { kind: 'ready'; image: HTMLImageElement };
 export type SourceResult = { state: SourceState; retry: () => void };
@@ -27,7 +29,7 @@ export function useRegionCropSource(url: string | null): SourceResult {
       }).catch(()=>{
         if(active)setLoaded({url,attempt,state:{kind:'error'}});
       });
-    },annotationMotion.settle);
+    },regionCropDecodeDwell);
     return ()=>{
       active=false;clearTimeout(timer);image?.removeAttribute('src');
     };

@@ -1,3 +1,4 @@
+import { MotionImage } from '../../shared/ui/MotionImage.tsx';
 import { useEffect, useState } from 'react';
 import type { Job, JobsAPI } from './contract.ts';
 import { jobPreviewEligible, matchingJob, matchingJobImage, type JobGroup } from './workspace-model.ts';
@@ -51,6 +52,6 @@ export function JobPreview({image,ratingDisplay,blocked=false,pending=false}:{im
   const concealed=blocked||!!image&&viewerConcealed(image,ratingDisplay);
   const src=!concealed?image?.preview??null:null;
   return <div className="job-image-preview" aria-label={concealed?'圖片已遮蔽':pending?'讀取圖片狀態中':src?'已驗證圖片縮圖':'未確認可讀圖片'}>
-    {src&&src!==failed?<img src={src} alt={image?.title??'已儲存圖片'} loading="lazy" decoding="async" onError={()=>setFailed(src)}/>:<><Icon name="image"/><small>{concealed?'已遮蔽':pending?'查證中':'縮圖未取得'}</small></>}
+    {src&&src!==failed?<MotionImage src={src} alt={image?.title??'已儲存圖片'} loading="lazy" decoding="async" onError={()=>setFailed(src)}/>:<><Icon name="image"/><small>{concealed?'已遮蔽':pending?'查證中':'縮圖未取得'}</small></>}
   </div>;
 }

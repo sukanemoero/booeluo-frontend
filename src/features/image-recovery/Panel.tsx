@@ -1,3 +1,4 @@
+import { MotionImage } from '../../shared/ui/MotionImage.tsx';
 import { compareRelationshipScores,relationshipWithinLimit,type RelationshipScore } from '../../core/relationship-score.ts';
 import { useCallback,useEffect,useMemo,useRef,useState,type ReactNode,type MouseEvent } from 'react';
 import { Link } from '../../shared/navigation.tsx';
@@ -112,7 +113,7 @@ function ConnectedWorkspace({api,assetId,revision,back,advanced,renderAdvanced,r
     {locallyBlocked?<p role="status">圖片處於刪除或待查證狀態；處理操作已停用。</p>:<>
       <section className="processing-overview panel panel-body">
         <div className="processing-overview-top">
-          {image?.preview&&!viewerConcealed(image,ratingDisplay)&&<img className="processing-thumb" src={image.preview} alt={image.title} loading="lazy" decoding="async"/>}
+          {image?.preview&&!viewerConcealed(image,ratingDisplay)&&<MotionImage className="processing-thumb" src={image.preview} alt={image.title} loading="lazy" decoding="async"/>}
           <div className="processing-overview-main"><strong>{processingLabels[summary]}</strong><span className="small muted">原圖儲存：{current?.storage==='stored'?'已儲存':current?.storage??'尚未確認'}{status.phase==='success'&&!current?' · 歷史版本':''}</span></div>
           {latest&&<Link className="text-link small" href={jobLink(latest.id)} onClick={e=>openLink(e,open?()=>open(latest.id):undefined)}>查看最近工作 <Icon name="chevron"/></Link>}
         </div>

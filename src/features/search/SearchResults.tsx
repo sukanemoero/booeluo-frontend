@@ -1,3 +1,4 @@
+import { MotionImage } from '../../shared/ui/MotionImage.tsx';
 import { useCallback, useRef, useState } from 'react';
 import { EmptyState, Badge } from '../../shared/ui/common.tsx';
 import { CollapsibleSection, PropertyList, TechnicalDetails } from '../../shared/ui/Information.tsx';
@@ -16,7 +17,7 @@ const coverageLabels = { complete: '證據完整', partial: '部分證據', none
 
 function ResultPreview({ item, concealed }: { item: TextResult; concealed: boolean }) {
   const [failed, setFailed] = useState(false);
-  return <div className="post-placeholder">{concealed ? <span role="status" className="muted small">搜尋結果未附分級；開啟後重新查證。</span> : failed ? <Icon name="image" /> : <img className="live-thumbnail" loading="lazy" decoding="async" alt="目前授權的 Asset 縮圖" src={`/v1/assets/${item.assetId}/media/preview`} onError={() => setFailed(true)} />}</div>;
+  return <div className="post-placeholder">{concealed ? <span role="status" className="muted small">搜尋結果未附分級；開啟後重新查證。</span> : failed ? <Icon name="image" /> : <MotionImage className="live-thumbnail" loading="lazy" decoding="async" alt="目前授權的 Asset 縮圖" src={`/v1/assets/${item.assetId}/media/preview`} onError={() => setFailed(true)} />}</div>;
 }
 
 function ResultEvidence({ item, result }: { item: TextResult; result: TextResultSet }) {
