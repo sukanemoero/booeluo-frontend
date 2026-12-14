@@ -42,9 +42,15 @@ export function loadLaunch(root = ROOT, shell: Record<string, string | undefined
   return resolveLaunch(values, shell);
 }
 export function configPath(settings: LaunchSettings, root = ROOT): string { return path.resolve(root, settings.BOOELUO_WEB_CONFIG_FILE); }
+/** The command line, not a persisted setting, selects the data source. */
+export function parseLaunchArgs(args: readonly string[]): boolean {
+  if (args.length === 0) return false;
+  if (args.length === 1 && args[0] === '--live') return true;
+  throw new Error('Use no arguments for Offline Mode or --live for Live Mode.');
+}
 export type LaunchConfig = { config: RuntimeConfig; gatewayEnv: NodeJS.ProcessEnv };
 /** Only the validated public config may reach the browser. The backend block is server-only. */
-export function readLaunchConfig(settings: LaunchSettings, root = ROOT, shell: NodeJS.ProcessEnv = process.env): LaunchConfig {
+export function readLaunchConfig(settings: LaunchSettings, root = ROOT, shell: NodeJS.ProcessEnv = process.env, live = false): LaunchConfig {
   const file = configPath(settings, root);
   let source: string;
   try {
@@ -57,7 +63,9 @@ export function readLaunchConfig(settings: LaunchSettings, root = ROOT, shell: N
     try { value = JSON.parse(source); } catch { throw new Error('Selected configuration is not valid JSON.'); }
   } else value = parseConfigYaml(source);
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Expected a configuration mapping.');
-  const { backend, ...publicValue } = value as Record<string, unknown>;
+  const { backend, dataSource, ...publicValue } = value as Record<string, unknown>;
+  // Validate legacy source configuration without treating it as launch authorization.
+  const sourceConfig = parseConfig({ ...publicValue, dataSource: Object.hasOwn(value, 'dataSource') ? dataSource : { mode: 'offline' } });
   const gatewayEnv: NodeJS.ProcessEnv = {};
   const fields = { url: 'BOOELUO_API_URL', clientTokenFile: 'BOOELUO_API_CLIENT_TOKEN_FILE', adminTokenFile: 'BOOELUO_API_ADMIN_TOKEN_FILE' } as const;
   if (backend !== undefined) {
@@ -76,6 +84,6 @@ export function readLaunchConfig(settings: LaunchSettings, root = ROOT, shell: N
     if (adminWrites !== '0' && adminWrites !== '1') throw new Error('BOOELUO_WEB_ADMIN_WRITES must be 0 or 1.');
     gatewayEnv.BOOELUO_WEB_ADMIN_WRITES = adminWrites;
   }
-  return { config: parseConfig(publicValue), gatewayEnv };
+  return { config: parseConfig({ ...sourceConfig, dataSource: { mode: live ? 'live' : 'offline' } }), gatewayEnv };
 }
 export function readConfig(settings: LaunchSettings, root = ROOT): RuntimeConfig { return readLaunchConfig(settings, root).config; }

@@ -27,15 +27,15 @@ const item = () => makeQueueItem(file, selection, config, '1', false);
 test('YAML baseline equals legacy JSON; reject duplicate keys, aliases and prototype keys', () => {
   const yaml = readFileSync(new URL('../../conf/frontend.yaml', import.meta.url), 'utf8');
   const json = JSON.parse(readFileSync(new URL('../../conf/frontend.json', import.meta.url), 'utf8'));
-  assert.deepEqual(JSON.parse(JSON.stringify(parseConfigYaml(yaml))), json);
+  assert.deepEqual({ ...JSON.parse(JSON.stringify(parseConfigYaml(yaml))), dataSource: { mode: 'offline' } }, json);
   for (const bad of ['a: 1\na: 2', 'a: &x 1\nb: *x', '__proto__: 1', 'a: !tag foo', 'a: |\n  text', 'a:\n\tb: 1', 'a: 1\n  b: 2']) assert.throws(() => parseConfigYaml(bad));
 });
 test('private YAML backend settings never enter public configuration; shell wins', () => {
   const dir = mkdtempSync(path.join(os.tmpdir(),'booeluo-yaml-'));
   try {
-    const source = readFileSync(new URL('../../conf/frontend.yaml', import.meta.url), 'utf8').replace('mode: offline','mode: live');
+    const source = readFileSync(new URL('../../conf/frontend.yaml', import.meta.url), 'utf8');
     writeFileSync(path.join(dir,'local.yaml'),source+'\nbackend:\n  url: http://127.0.0.1:46273\n  clientTokenFile: /private/sentinel-token-path\n');
-    const {config, gatewayEnv} = readLaunchConfig(resolveLaunch({}, { BOOELUO_WEB_CONFIG_FILE: 'local.yaml' }),dir,{ BOOELUO_API_URL:'http://127.0.0.1:48000', BOOELUO_WEB_ADMIN_WRITES:'1' });
+    const {config, gatewayEnv} = readLaunchConfig(resolveLaunch({}, { BOOELUO_WEB_CONFIG_FILE: 'local.yaml' }),dir,{ BOOELUO_API_URL:'http://127.0.0.1:48000', BOOELUO_WEB_ADMIN_WRITES:'1' },true);
     assert.equal(config.dataSource.mode,'live'); assert.equal(gatewayEnv.BOOELUO_API_URL,'http://127.0.0.1:48000'); assert.equal(gatewayEnv.BOOELUO_API_CLIENT_TOKEN_FILE,'/private/sentinel-token-path'); assert.ok(!JSON.stringify(config).includes('sentinel')); assert.ok(!Object.hasOwn(config,'backend')); assert.equal(gatewayEnv.BOOELUO_WEB_ADMIN_WRITES,'1'); assert.ok(!JSON.stringify(config).includes('ADMIN_WRITES')); assert.throws(()=>readLaunchConfig(resolveLaunch({}, { BOOELUO_WEB_CONFIG_FILE: 'local.yaml' }),dir,{ BOOELUO_WEB_ADMIN_WRITES:'yes' }));
   } finally { rmSync(dir,{recursive:true,force:true}); }
 });

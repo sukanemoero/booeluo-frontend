@@ -13,7 +13,7 @@ P0-P3 roadmap remains separate from the three frontend integration patches.
 | Area | Decision |
 |---|---|
 | Repository and toolchain | Independent `booeluo-frontend`, React/TypeScript/Vite, committed lockfile and pinned Yarn through Corepack |
-| Configuration | Default offline; explicit local live; restricted launcher YAML and legacy public JSON, private backend block never serialized to the browser |
+| Configuration | Default offline; explicit `--live` launch flag for dev/preview/config:check; source YAML mode no longer selects runtime mode (valid legacy values accepted); absolute or checkout-relative external token files; private backend block never serialized to the browser |
 | Access | One fixed loopback gateway, existing client/admin bearer principals; no login or public exposure; admin reads by default, narrow admin writes by explicit shell opt-in only |
 | Health | Shared observed health, independently loaded operational panels; distinguish unavailable, disabled and unknown; readiness is not inference proof |
 | Upload | Bounded raw JPEG/PNG to backend safety gateway; catalog-intersected v2 storage and v3/v4/v5 semantic plans; fixed consent and writeback opt-out, receipt reconciliation, verified preview only |

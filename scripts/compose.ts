@@ -5,6 +5,7 @@ import { launchDefaults, loadLaunch, readConfig, ROOT } from './launch.ts';
 const action = process.argv[2];
 try {
   if (action !== 'up' && action !== 'down' && action !== 'config') throw new Error('Use up, down, or config.');
+  if (process.argv.length !== 3) throw new Error('Static container mode is offline only; use the loopback host gateway for live integration.');
   const settings = loadLaunch();
   const engine = process.env.CONTAINER_ENGINE ?? 'docker';
   if (engine !== 'docker' && engine !== 'podman') throw new Error('CONTAINER_ENGINE must be docker or podman.');

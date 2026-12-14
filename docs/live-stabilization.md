@@ -16,8 +16,8 @@ probes, then start the frontend:
 
 ```bash
 export BOOELUO_WEB_CONFIG_FILE=./conf/frontend.local.yaml
-corepack yarn config:check
-corepack yarn dev
+corepack yarn config:check --live
+corepack yarn dev --live
 ```
 
 Confirm the effective API address, service health, required role heartbeats,
@@ -86,7 +86,7 @@ reads and rejects admin mutations. With an isolated trusted loopback gateway,
 restart explicitly with:
 
 ```bash
-BOOELUO_WEB_ADMIN_WRITES=1 corepack yarn dev
+BOOELUO_WEB_ADMIN_WRITES=1 corepack yarn dev --live
 ```
 
 Verify same-origin enforcement, explicit confirmation, record freshness checks

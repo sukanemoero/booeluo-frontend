@@ -138,16 +138,17 @@ fi
 Confirm that the local file is a regular, non-symlink file before editing it.
 If copying failed, stop; do not edit the tracked default instead.
 Use `vi conf/frontend.local.yaml` to retain all existing UI/module settings,
-select `dataSource.mode: live`, and add the private `backend` mapping described
-in [Configuration](docs/configuration.md). Set the actual numeric-loopback API
-address and absolute token-file paths outside the checkout. Never put token
-values into YAML or browser configuration.
+and add the private `backend` mapping described in
+[Configuration](docs/configuration.md). Remove the legacy `dataSource` block
+if present; it no longer selects the launch mode. Set the actual numeric-loopback
+API address and absolute or checkout-relative token-file paths outside the
+frontend checkout. Never put token values into YAML or browser configuration.
 
 ```bash
 unset BOOELUO_API_URL BOOELUO_API_CLIENT_TOKEN_FILE BOOELUO_API_ADMIN_TOKEN_FILE
 export BOOELUO_WEB_CONFIG_FILE=./conf/frontend.local.yaml
 export BOOELUO_WEB_ADMIN_WRITES=0
-corepack yarn config:check
+corepack yarn config:check --live
 ```
 
 These commands select the local YAML and explicitly disable admin writes.
@@ -156,8 +157,11 @@ If you intentionally use shell API overrides, review them separately before
 launch. After successful validation reporting `mode=live`, run:
 
 ```bash
-corepack yarn dev
+corepack yarn dev --live
 ```
+
+Without `--live`, the same local file starts in Offline Mode and no backend
+credentials are read. Restart to change modes.
 
 Use the loopback URL printed by Vite. If validation or startup fails, stop
 and correct the reported problem. Configuration validation is not a
@@ -167,7 +171,7 @@ allowlisted operational and managed AI mutations; see [Configuration](docs/confi
 This is a trusted, single-operator, loopback-only workspace, not a remotely
 accessible administration console. Restart after configuration or credential
 changes. For a built local preview, stop the dev server and run
-`corepack yarn build && corepack yarn preview` with the intended launch settings
+`corepack yarn build && corepack yarn preview --live` with the intended launch settings
 (default preview port 3000). The build is not a backend connectivity check.
 
 Use approved synthetic fixtures until live upload-security acceptance completes.

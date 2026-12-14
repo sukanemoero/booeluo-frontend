@@ -9,7 +9,7 @@
     "node": ">=22.12.0 <27"
   },
   "scripts": {
-    "dev": "vite --host 127.0.0.1",
+    "dev": "node --experimental-strip-types scripts/dev.ts",
     "build": "yarn typecheck && vite build",
     "preview": "node --experimental-strip-types scripts/serve.ts",
     "config:check": "node --experimental-strip-types scripts/config-check.ts",

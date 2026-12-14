@@ -2,11 +2,11 @@ import http from 'node:http';
 import { createLocalGateway } from './gateway.ts';
 import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
-import { loadLaunch, readLaunchConfig, ROOT } from './launch.ts';
+import { loadLaunch, parseLaunchArgs, readLaunchConfig, ROOT } from './launch.ts';
 import { forbiddenPath, isAppPath, safePath, staticHeaders } from './http-policy.ts';
 async function main() {
   const launch = loadLaunch();
-  const { config, gatewayEnv } = readLaunchConfig(launch);
+  const { config, gatewayEnv } = readLaunchConfig(launch, ROOT, process.env, parseLaunchArgs(process.argv.slice(2)));
   const gateway = config.dataSource.mode === 'live' ? createLocalGateway(Number(launch.BOOELUO_WEB_HOST_PORT), ROOT, gatewayEnv) : null;
   const dist = path.join(ROOT, 'dist');
   if (!existsSync(path.join(dist, 'index.html'))) throw new Error('Build the frontend before running preview.');

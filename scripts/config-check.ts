@@ -1,8 +1,8 @@
-import { loadLaunch, readLaunchConfig, ROOT } from './launch.ts';
+import { loadLaunch, parseLaunchArgs, readLaunchConfig, ROOT } from './launch.ts';
 import { createLocalGateway } from './gateway.ts';
 try {
   const settings = loadLaunch();
-  const { config, gatewayEnv } = readLaunchConfig(settings);
+  const { config, gatewayEnv } = readLaunchConfig(settings, ROOT, process.env, parseLaunchArgs(process.argv.slice(2)));
   if (config.dataSource.mode === 'live') {
     // Validate both supported launch ports and the actual token files without network I/O.
     createLocalGateway(Number(settings.BOOELUO_WEB_DEV_PORT), ROOT, gatewayEnv);

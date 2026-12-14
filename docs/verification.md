@@ -1,5 +1,16 @@
 # Verification
 
+## Launch mode and token paths - 2026-12-15
+
+The `dev` launch-mode change is based on `0876e77a8383`. It adds regression
+coverage for explicit `--live`, offline default even with legacy live YAML,
+public/private configuration separation, relative and absolute token paths,
+and rejection of checkout paths and unsafe symlinks. Source changes and added
+tests are not evidence of a completed pinned-toolchain check. Run `corepack
+yarn check`, `corepack yarn test:build-privacy`, and the offline/live launch
+checks in [Configuration](configuration.md) before claiming acceptance. Live
+backend, browser and container acceptance remain separate.
+
 ## API completion candidate - 2026-12-09
 
 | Repository | Reviewed branch | Commit |

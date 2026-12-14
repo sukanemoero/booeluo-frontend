@@ -1,5 +1,32 @@
 # Configuration
 
+## Launch mode
+
+Use the same local configuration for both modes:
+
+| Command | Mode |
+|---|---|
+| `corepack yarn dev` | Offline (default) |
+| `corepack yarn dev --live` | Live |
+| `corepack yarn config:check` | Offline configuration validation |
+| `corepack yarn config:check --live` | Live configuration and token-file validation |
+| `corepack yarn preview` | Built offline preview |
+| `corepack yarn preview --live` | Built live preview |
+
+The exact flag `--live` is the sole mode opt-in for these commands. Do not
+use values such as `--live=true` or pass duplicate or other flags. Select
+ports and files through the existing launch settings below. Restart to change
+modes; a live failure never falls back to offline data. Without the flag, no
+gateway is created and no token files are read. Static Compose remains offline
+only and rejects extra launch arguments.
+
+Remove `dataSource` from source YAML. Legacy YAML/JSON containing a valid
+`dataSource.mode` is still accepted without rewriting the file, but the saved
+value does not enable or disable Live Mode. The launcher generates the existing
+public runtime `dataSource.mode` from the command. Invalid legacy values or
+unknown keys still fail validation. The tracked public JSON remains a valid
+offline runtime fixture.
+
 ## YAML configuration (preferred)
 
 The launcher defaults to `conf/frontend.yaml`. Copy it to `conf/frontend.local.yaml` and edit the copy. An existing `.env` that selects JSON continues to select it until explicitly changed. Existing JSON files are accepted for public runtime settings; the optional private `backend` block is YAML-only. There is no automatic migration or overwrite of user configuration.
@@ -8,18 +35,16 @@ The supported YAML subset is deliberately bounded: indentation-based mappings, s
 
 ```yaml
 # Within the full local configuration; retain all other fields.
-dataSource:
-  mode: live
 backend:
   url: http://127.0.0.1:46273
-  clientTokenFile: /absolute/path/to/api_client_token
+  clientTokenFile: ../booeluo/secrets/api_client_token
   # Optional administrator credential (read-only by default):
   adminTokenFile: /absolute/path/to/api_admin_token
 ```
 
-The launcher separates the private backend block from the public configuration before validating and serving the browser snapshot. `backend.url` must be explicit HTTP numeric loopback with a non-recursive port. Token files are regular, non-symlink, absolute paths outside the frontend checkout; no inline tokens are accepted. The optional admin token is scoped to allowlisted diagnostics and operational reads by default. The gateway is for a trusted local operator, not a multi-user login or remotely exposed administrator console. Do not share local configuration files.
+The launcher separates the private backend block from the public configuration before validating and serving the browser snapshot. `backend.url` must be explicit HTTP numeric loopback with a non-recursive port. Token-file paths may be absolute or relative to the frontend checkout root (not the YAML directory or the shell working directory). The same rule applies to shell API overrides. Files must be regular and non-symlink; both the resolved path and its real filesystem location must be outside the frontend checkout. No inline tokens are accepted. The example filenames are illustrative; use your existing backend token files. The optional admin token is scoped to allowlisted diagnostics and operational reads by default. The gateway is for a trusted local operator, not a multi-user login or remotely exposed administrator console. Do not share local configuration files.
 
-Existing shell API variables override the matching YAML fields: `BOOELUO_API_URL`, `BOOELUO_API_CLIENT_TOKEN_FILE`, `BOOELUO_API_ADMIN_TOKEN_FILE`. Unset stale exports to use YAML exclusively. These API variables are not accepted in the root `.env` literal allowlist. The shell-only admin-write flag below is separate from them. `config:check` verifies configuration and configured token files without contacting the backend; `/health/live` and service endpoints verify connectivity independently.
+Existing shell API variables override the matching YAML fields: `BOOELUO_API_URL`, `BOOELUO_API_CLIENT_TOKEN_FILE`, `BOOELUO_API_ADMIN_TOKEN_FILE`. Unset stale exports to use YAML exclusively. These API variables are not accepted in the root `.env` literal allowlist. The shell-only admin-write flag below is separate from them. `config:check --live` verifies configuration and configured token files without contacting the backend; `/health/live` and service endpoints verify connectivity independently.
 
 ### Explicit local admin writes (optional)
 
@@ -39,20 +64,20 @@ Stop the read-only gateway first. With the intended local Live Mode file
 selected and its admin token configured, validate the write-enabled launch:
 
 ```bash
-BOOELUO_WEB_ADMIN_WRITES=1 corepack yarn config:check
+BOOELUO_WEB_ADMIN_WRITES=1 corepack yarn config:check --live
 ```
 
 After validation succeeds and reports `mode=live`, run in the same terminal:
 
 ```bash
-BOOELUO_WEB_ADMIN_WRITES=1 corepack yarn dev
+BOOELUO_WEB_ADMIN_WRITES=1 corepack yarn dev --live
 ```
 
 To return to read-only administration, stop the gateway and restart with
 an explicit disabled value, even if a previous shell export is still set:
 
 ```bash
-BOOELUO_WEB_ADMIN_WRITES=0 corepack yarn dev
+BOOELUO_WEB_ADMIN_WRITES=0 corepack yarn dev --live
 ```
 
 The same server-side opt-in applies to the built local preview. Keep it disabled

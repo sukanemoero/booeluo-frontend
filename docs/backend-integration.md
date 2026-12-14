@@ -139,17 +139,17 @@ The matching backend managed AI feature branch is still required.
 
 Select the existing local Live Mode YAML (or copy the example to a local file
 if none exists). It must contain the actual loopback Processing API URL and
-absolute client/admin token-file paths outside the frontend checkout.
+absolute or checkout-relative client/admin token-file paths outside the frontend checkout.
 For example, with your existing `conf/frontend.local.yaml`:
 
 ```bash
 unset BOOELUO_API_URL BOOELUO_API_CLIENT_TOKEN_FILE BOOELUO_API_ADMIN_TOKEN_FILE
 export BOOELUO_WEB_CONFIG_FILE=./conf/frontend.local.yaml
 export BOOELUO_WEB_ADMIN_WRITES=0
-corepack yarn config:check
+corepack yarn config:check --live
 ```
 
-After successful validation reporting `mode=live`, run `corepack yarn dev`
+After successful validation reporting `mode=live`, run `corepack yarn dev --live`
 in the same terminal. Open the
 loopback URL printed by Vite (default 127.0.0.1:5173).
 Inspect System > AI Configuration > Configurations / Runtime / Usage & Budget
@@ -162,13 +162,13 @@ Only when you intend to make a reviewed administrative change on the isolated
 stack, stop the read-only server with Ctrl+C and run:
 
 ```bash
-BOOELUO_WEB_ADMIN_WRITES=1 corepack yarn config:check
+BOOELUO_WEB_ADMIN_WRITES=1 corepack yarn config:check --live
 ```
 
 After successful validation reporting `mode=live`, run:
 
 ```bash
-BOOELUO_WEB_ADMIN_WRITES=1 corepack yarn dev
+BOOELUO_WEB_ADMIN_WRITES=1 corepack yarn dev --live
 ```
 
 For a manually configured empty registry or later edits, go to Connections /

@@ -12,18 +12,24 @@ export function parseUpstream(value: string, frontendPort: number): URL {
   if (port < 1 || port > 65535 || port === frontendPort) throw new Error('Invalid or self-referencing backend port.');
   return target;
 }
+function withinCheckout(root: string, file: string): boolean {
+  const rel = path.relative(root, file);
+  return rel === '' || (rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel));
+}
 function tokenFile(value: string | undefined, root: string, required: boolean, field: string): string | null {
   if (!value && !required) return null;
   try {
-    if (!value || !path.isAbsolute(value)) throw new Error();
-    const st = lstatSync(value);
+    if (!value || !value.trim() || value.length > 1024 || /[\u0000-\u001f\u007f]/.test(value)) throw new Error();
+    // Resolve relative paths from the checkout, not the caller's CWD.
+    const file = path.resolve(root, value);
+    if (withinCheckout(path.resolve(root), file)) throw new Error();
+    const st = lstatSync(file);
     if (!st.isFile() || st.isSymbolicLink() || st.size > 1026) throw new Error();
-    const rel = path.relative(realpathSync(root), realpathSync(value));
-    if (rel === '' || (!rel.startsWith('..' + path.sep) && rel !== '..' && !path.isAbsolute(rel))) throw new Error();
-    const token = readFileSync(value, 'utf8').trim();
+    if (withinCheckout(realpathSync(root), realpathSync(file))) throw new Error();
+    const token = readFileSync(file, 'utf8').trim();
     if (!/^[\x21-\x7e]{1,1024}$/.test(token)) throw new Error();
     return token;
-  } catch { throw new Error(`${field}: missing or unsafe API token file; use an absolute regular file outside the frontend checkout.`); }
+  } catch { throw new Error(`${field}: missing or unsafe API token file; use a regular file outside the frontend checkout (absolute or checkout-relative path).`); }
 }
 const jsonHeaders = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'", 'Referrer-Policy': 'no-referrer' };
 function fail(res: ServerResponse, status: number, code: string) {

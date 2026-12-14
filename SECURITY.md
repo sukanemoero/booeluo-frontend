@@ -32,7 +32,7 @@ precondition. A non-browser local process can supply request headers; loopback
 and Origin checks do not isolate mutually untrusted local users. Do not expose
 this gateway through port forwarding, a reverse proxy or a shared host service.
 
-Token files must be regular non-symlink files outside the checkout. Keep the
+Live Mode requires the explicit `--live` launch flag. Token files may use absolute or checkout-relative paths, but both resolved and real paths must be outside the checkout and the file must be regular and non-symlink. Keep the
 private backend mapping and credentials on the launcher side. Do not commit
 secret values, private endpoints, token paths, personal images or provider
 payloads, or put them in browser storage, logs, screenshots or build artifacts.

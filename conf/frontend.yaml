@@ -5,13 +5,11 @@ app:
   locale: zh-TW
   theme: system
   initialRoute: /posts
-dataSource:
-  mode: offline
-# To enable local Live Mode, set mode: live and uncomment/configure:
+# Configure the private backend in a local copy; start with --live to connect.
 # backend:
 #   url: http://127.0.0.1:46273
-#   clientTokenFile: /absolute/path/to/api_client_token
-#   adminTokenFile: /absolute/path/to/api_admin_token
+#   clientTokenFile: ../booeluo/secrets/api_client_token
+#   adminTokenFile: ../booeluo/secrets/api_admin_token
 modules:
   library:
     pageSize: 40
