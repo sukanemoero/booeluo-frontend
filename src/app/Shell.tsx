@@ -18,9 +18,10 @@ export function Shell({ config, status, location, children, uploadPanel }: { con
   const dialog = useRef<HTMLDialogElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
   const groups: { label: string; items: NavItem[] }[] = [
-    { label: 'LIBRARY', items: [{ path: '/posts', label: t.posts, icon: 'grid' }, ...(config.modules.upload.enabled ? [{ path: '/upload', label: t.upload, icon: 'upload' as const }] : []), { path: '/tags', label: t.tags, icon: 'tag' }, { path: '/pools', label: t.pools, icon: 'folder' }, { path: '/history', label: '上傳歷史', icon: 'clock' }] },
-    { label: 'EXPLORE', items: [...(config.modules.search.enabled ? [{ path: '/search', label: t.search, icon: 'search' as const }] : []), {path:'/graph',label:'知識圖譜',icon:'search'}, {path:'/atlas',label:'向量地圖',icon:'grid'}] },
-    { label: 'WORKSPACE', items: [...(config.modules.jobs.enabled ? [{ path: '/jobs', label: t.jobs, icon: 'jobs' as const }] : []), {path:'/review',label:'審核中心',icon:'jobs'}, { path: '/system', label: t.system, icon: 'server' }, { path: '/settings', label: t.settings, icon: 'settings' }] },
+    { label: 'LIBRARY', items: [{ path: '/posts', label: t.posts, icon: 'grid' }, { path: '/favorites', label: '收藏', icon: 'heart' }, { path: '/tags', label: t.tags, icon: 'tag' }, { path: '/pools', label: t.pools, icon: 'folder' }] },
+    { label: 'DISCOVER', items: [...(config.modules.search.enabled ? [{ path: '/search', label: t.search, icon: 'search' as const }] : []), {path:'/graph',label:'知識圖譜',icon:'search'}, {path:'/atlas',label:'向量地圖',icon:'grid'}] },
+    { label: 'WORKSPACE', items: [...(config.modules.upload.enabled ? [{ path: '/upload', label: t.upload, icon: 'upload' as const }] : []), ...(config.modules.jobs.enabled ? [{ path: '/jobs', label: 'Processing', icon: 'jobs' as const }] : []), {path:'/review',label:'審核中心',icon:'jobs'}, { path: '/history', label: '上傳歷史', icon: 'clock' }] },
+    { label: 'SYSTEM', items: [{ path: '/system', label: t.system, icon: 'server' }, { path: '/settings', label: t.settings, icon: 'settings' }] },
   ];
   function close() { setMobile(false); }
   useEffect(() => {

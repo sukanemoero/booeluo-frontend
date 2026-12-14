@@ -169,7 +169,7 @@ function RecoveryBody({api,assetId,revision,sourceJob,disabled=false,onBusyChang
     const ctrl=new AbortController();running.current=ctrl;setBusy(true);onBusyChange?.(true);setChoice(null);setMessage('');setJob(null);setUpdates([]);
     try{
       if(intents.length===1){
-        const intent=intents[0];
+        const intent=intents[0]!;
         if(!replay){
           const fresh=await api.processing(assetId,{signal:ctrl.signal});
           if(ctrl.signal.aborted)return;
@@ -189,7 +189,7 @@ function RecoveryBody({api,assetId,revision,sourceJob,disabled=false,onBusyChang
     finally{if(running.current===ctrl){running.current=null;if(live.current){setBusy(false);onBusyChange?.(false);setUnresolved(api.pending(assetId));refreshAll();}}}
   }
   const selectionValid=!!choice&&!!current&&allowed&&choice.every(i=>checkIntent(current,i)===null);
-  const confirmation=choice&&<div className="recovery-confirm" role="group" aria-label="確認階段操作"><strong>{choice.length>1?'確認依序批次重試':'確認'+(choice[0].mode==='retry'?'修復':'重新處理')}</strong>
+  const confirmation=choice&&<div className="recovery-confirm" role="group" aria-label="確認階段操作"><strong>{choice.length>1?'確認依序批次重試':'確認'+(choice[0]!.mode==='retry'?'修復':'重新處理')}</strong>
       <p>{choice.map(i=>name(i.capability)).join('、')}</p>
       <p className="small">影響階段：{[...new Set(choice.flatMap(i=>current?.stages.find(s=>s.capability===i.capability)?.[i.mode].affected??[]))].map(name).join('、')||'以後端方案為準'}。不會先刪除有效成果；可能產生 AI 費用，仍受外傳授權與預算限制。批次逐項等待、重新查證資格，遇到失敗或未知停止。</p>
       <div className="button-row"><button type="button" className="button primary" disabled={!selectionValid} onClick={()=>void execute(choice)}>確認提交</button><button type="button" className="button" onClick={()=>setChoice(null)}>取消</button></div>
