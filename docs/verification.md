@@ -439,3 +439,15 @@ layout movement, accounting for the existing layout delay and preserving
 the running effect. Regression fixtures cover decode fallback, quality
 retention and both viewers' overlap. Build, typecheck, and browser tests
 remain pending owner execution; no dependency or installation changes.
+
+### Scrollbar palette follow-up
+
+Both image inspectors retain native scrolling and stable gutters. The thumb
+visibility transition now interpolates a percentage rather than the native
+scrollbar-color property. Explicit Chromium/WebKit track and thumb styles
+keep the normal, hover and pressed palette consistent; forced-colors mode
+retains the system scrollbar. Existing timing and motion switches are reused.
+An isolated local Chromium CSS probe checked the visible dark-theme thumb,
+alpha fade, stable gutter, and reduced/forced-colors modes. This does not
+reproduce or verify the owner's intermittent platform-specific flash. The
+repository browser fixture is extended; full-suite execution remains pending.

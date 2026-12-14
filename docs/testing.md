@@ -222,8 +222,11 @@ The previous image and information must remain stable until the bounded
 presentation commits; a slow secondary response must not indefinitely hold
 the image. Check the pending and failed states, image concealment, and
 rapid cancellation. Hover, scroll, drag the native scrollbar and wait for
-idle in both inspectors; the thumb must not change content width or impair
-native input. Check same-image reload and failed/invalidated reads as well.
+idle in both inspectors; the thumb must retain the muted theme hue without
+a yellow or other platform-color flash. Visibility must not change content
+width or impair native input. Check dark and light themes, reduced motion
+and forced-colors mode. Check same-image reload and failed/invalidated reads
+as well.
 
 Then compare the off paths in a separate local checkout or with a clean
 working tree. Stop the preview, edit only the intended switch in

@@ -1,18 +1,53 @@
-/* Keep the native gutter and input behavior. Hiding the thumb does not
- * change overflow, viewport width, or the scroll position. */
+/* Keep a single theme hue through every visibility state. Animate the
+ * alpha, not scrollbar-color itself (native painters may redraw the thumb
+ * with platform colors during that transition). Geometry never changes. */
+@property --auto-scrollbar-visibility {
+  syntax: '<percentage>';
+  inherits: true;
+  initial-value: 0%;
+}
 .auto-scrollbar {
-  scrollbar-width:thin;
-  scrollbar-gutter:stable;
-  scrollbar-color:transparent transparent;
-  transition:scrollbar-color var(--motion-scrollbar-exit) var(--motion-easing-ease-out);
+  --auto-scrollbar-visibility: 0%;
+  --auto-scrollbar-thumb: color-mix(in srgb,var(--muted) var(--auto-scrollbar-visibility),transparent);
+  scrollbar-width: thin;
+  scrollbar-gutter: stable;
+  scrollbar-color: var(--auto-scrollbar-thumb) transparent;
+  transition: --auto-scrollbar-visibility var(--motion-scrollbar-exit) var(--motion-easing-ease-out);
 }
 .auto-scrollbar:hover {
-  scrollbar-color:color-mix(in srgb,var(--muted) 45%,transparent) transparent;
-  transition-duration:var(--motion-scrollbar-enter);
+  --auto-scrollbar-visibility: 45%;
+  transition-duration: var(--motion-scrollbar-enter);
 }
-.auto-scrollbar[data-scroll-active],.auto-scrollbar[data-scroll-thumb],.auto-scrollbar:focus-visible {
-  scrollbar-color:var(--muted) transparent;
-  transition-duration:var(--motion-scrollbar-enter);
+@media (hover: none) {
+  .auto-scrollbar { --auto-scrollbar-visibility: 45%; }
 }
-@media(forced-colors:active){.auto-scrollbar{scrollbar-color:auto;scrollbar-width:auto;}}
-@media(hover:none){.auto-scrollbar{scrollbar-color:color-mix(in srgb,var(--muted) 45%,transparent) transparent;}}
+.auto-scrollbar:is([data-scroll-active],[data-scroll-thumb],:focus-visible) {
+  --auto-scrollbar-visibility: 100%;
+  transition-duration: var(--motion-scrollbar-enter);
+}
+/* Chromium/WebKit can otherwise use a native hover/pressed tint. Style
+ * every scrollbar part explicitly; keep native scrolling and hit testing.
+ * Non-auto standard properties would override these pseudo-elements. */
+@supports selector(::-webkit-scrollbar) {
+  @media (forced-colors: none) {
+    .auto-scrollbar { scrollbar-width: auto; scrollbar-color: auto; }
+    .auto-scrollbar::-webkit-scrollbar { width: 8px; height: 8px; background: transparent; }
+    .auto-scrollbar::-webkit-scrollbar-track,
+    .auto-scrollbar::-webkit-scrollbar-track-piece,
+    .auto-scrollbar::-webkit-scrollbar-corner { background: transparent; }
+    .auto-scrollbar::-webkit-scrollbar-button { display: none; }
+    .auto-scrollbar::-webkit-scrollbar-thumb {
+      background: var(--auto-scrollbar-thumb);
+      border-radius: 8px;
+    }
+    .auto-scrollbar::-webkit-scrollbar-thumb:hover,
+    .auto-scrollbar::-webkit-scrollbar-thumb:active { background: var(--muted); }
+  }
+}
+/* Respect the user's high-contrast palette instead of overriding it. */
+@media (forced-colors: active) {
+  .auto-scrollbar { scrollbar-color: auto; scrollbar-width: auto; transition: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .auto-scrollbar { transition: none; }
+}

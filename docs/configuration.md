@@ -111,7 +111,7 @@ Changes require a new application load and, for a built preview or container,
 a rebuild. Do not put these keys in `.env` or runtime configuration. Follow
 [Motion acceptance](testing.md#motion-acceptance) for a safe off/on comparison.
 The workstation adds `workspace` (guarded image-focus and floating information-pane layout), `overlayControl`
-(preview button visibility), `scrollbar` (native thumb color transition),
+(preview button visibility), `scrollbar` (native thumb visibility transition),
 `reveal` (bounded presentation batching and fade) and `resize` (section
 height motion). The standalone floating Fit reset reuses the `mediaViewport`
 transform and delay; either the `viewer` or `mediaViewport` off switch skips

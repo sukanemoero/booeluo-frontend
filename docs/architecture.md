@@ -345,9 +345,13 @@ motion or the reveal off switch skips visual batching, not primary decoding.
 
 `StableResize` animates bounded natural section-height changes without
 cloning old content. Width changes and focused content snap to their real
-layout. Native auto-scrollbars reserve the gutter and only change thumb
-color/visibility on hover, scrolling and idle; wheel, keyboard and native
-thumb dragging remain browser-owned. Platform scrollbar behavior can differ.
+layout. Native auto-scrollbars reserve the gutter and fade only a registered
+visibility percentage, keeping the theme's muted thumb hue unchanged.
+Chromium/WebKit scrollbar parts have explicit normal, hover and pressed
+colors rather than native interaction tints. The standard scrollbar color
+path remains available to other engines; forced-colors mode retains the
+system palette. Wheel, keyboard and native thumb dragging remain browser-owned.
+Platform scrollbar behavior can differ.
 Same-identity detail refreshes retain the last confirmed display while
 gating inspector actions; errors and identity invalidation clear it.
 All layout/focus/scroll state is local memory, not persisted.
