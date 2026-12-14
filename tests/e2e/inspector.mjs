@@ -148,8 +148,25 @@ try{
   }
   assert.equal(reads.filter(p=>p===originalPath).length,0,'crop source is lazy until related view');
   const mediaViewport=page.getByTestId('media-viewport');
-  await page.getByRole('button',{name:'放大圖片',exact:true}).click();
+  const zoomInDetail=page.getByRole('button',{name:'放大圖片',exact:true});
+  const fitDetail=page.getByRole('button',{name:'適應視窗',exact:true});
+  await zoomInDetail.click();
   assert.ok(Number(await mediaViewport.getAttribute('data-zoom'))>1);
+  await fitDetail.click();
+  assert.equal(Number(await mediaViewport.getAttribute('data-zoom')),1);
+  await zoomInDetail.click();
+  await page.getByRole('button',{name:'結構',exact:true}).click();
+  assert.equal(Number(await mediaViewport.getAttribute('data-zoom')),1,'unlocked tab change resets zoom too');
+  await page.getByRole('button',{name:'概覽',exact:true}).click();
+  await zoomInDetail.click();
+  await page.keyboard.press('Space');
+  assert.equal(await page.getByTestId('image-detail').getAttribute('data-full-image'),'true');
+  assert.equal(Number(await mediaViewport.getAttribute('data-zoom')),1);
+  await zoomInDetail.click();
+  await page.keyboard.press('Space');
+  assert.equal(await page.getByTestId('image-detail').getAttribute('data-full-image'),'false');
+  assert.equal(Number(await mediaViewport.getAttribute('data-zoom')),1,'exit does not restore previous zoom');
+  await zoomInDetail.click();
   const frameBefore=await mediaViewport.boundingBox();
   await mediaViewport.locator('img[data-ready="true"]').waitFor();
   const baseImage=await mediaViewport.locator('img[data-ready="true"]').elementHandle();
@@ -160,7 +177,8 @@ try{
   assert.equal(Number(await mediaViewport.getAttribute('data-zoom')),1);
   assert.equal(await page.getByRole('button',{name:'放大圖片',exact:true}).isDisabled(),true);
   assert.equal(await page.getByRole('button',{name:'原始大小 1:1',exact:true}).isDisabled(),true);
-  assert.equal(await page.getByRole('slider',{name:'圖片縮放比例'}).isDisabled(),true);
+  assert.equal(await fitDetail.isDisabled(),true);
+  assert.equal(await page.getByRole('slider',{name:'圖片縮放比例'}).count(),0,'compact zoom replaces the range slider');
   const frameAfter=await mediaViewport.boundingBox();
   assert.ok(frameBefore&&frameAfter&&Math.abs(frameBefore.width-frameAfter.width)<1&&Math.abs(frameBefore.height-frameAfter.height)<1,'analysis tab preserves viewport dimensions');
   await mediaViewport.hover();

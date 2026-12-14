@@ -137,8 +137,7 @@ progress, tooltips and route/dialog entry on narrow and wide layouts.
 Concealment, deletion and unavailable states must not be delayed by animation.
 
 On a directly opened Post/Asset detail page, press Left/Right before clicking
-anything, then repeat from the tab strip and while a text field or zoom
-slider has focus. Verify the correct tab changes without stealing the form
+anything, then repeat from the tab strip and while a text field has focus. Verify the correct tab changes without stealing the form
 control's keys. Check light/dark keyboard focus on tabs, links, controls and
 thumbnail links; the focus marker must remain visible with motion disabled
 and system high-contrast mode. In Gallery, Favorites, Pool, Search results and
@@ -152,6 +151,19 @@ confirmed to open detail. Hold Enter to check that key repeat does not skip
 the preview. Check that form controls, evidence buttons and the image-source
 picker retain their own activation, and that closing the viewer restores
 the opening thumbnail focus. In Related, arrows must not change detail tabs.
+
+In the floating viewer, use Space to collapse and expand the information
+pane, including after using the zoom controls. Check that the image fits the
+new pane smoothly and previous/next arrows, buttons and touch swipes do not
+start a selection during the 320ms transition. Repeat Space during the
+transition; it must not queue another toggle. A fresh Enter on the neutral
+viewer must still open confirmed detail during the pane transition. Check
+that closing, reduced motion and the global off paths release the guard.
+In detail, Space toggles image focus with the same layout timing. Check the
+compact minus/percentage-Fit/plus control, wheel, double-click and drag in
+both viewers. Every panel toggle, image/tab/route change or return starts at
+Fit, with no restored pan or implicit original-file request. Verify the
+explicit 1:1 and original-file actions still follow the existing access rules.
 
 Switch between the sample and the analysis
 original, then move quickly through the floating viewer under slow media

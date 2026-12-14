@@ -1,7 +1,7 @@
 import './image-zoom.css';
 
 /** Shared compact view-only zoom. The middle button always means Fit,
- * not original-pixel sizing or an authorization/source change. */
+ * not original-pixel sizing, and never requests the original to enlarge a sample. */
 export function ImageZoomControls({label,enabled,canDecrease,canIncrease,onDecrease,onIncrease,onFit}:{
   label:string;enabled:boolean;canDecrease:boolean;canIncrease:boolean;
   onDecrease:()=>void;onIncrease:()=>void;onFit:()=>void;

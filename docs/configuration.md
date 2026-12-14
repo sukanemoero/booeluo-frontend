@@ -110,11 +110,14 @@ testing a single switch.
 Changes require a new application load and, for a built preview or container,
 a rebuild. Do not put these keys in `.env` or runtime configuration. Follow
 [Motion acceptance](testing.md#motion-acceptance) for a safe off/on comparison.
-The workstation adds `workspace` (guarded image-focus layout), `overlayControl`
+The workstation adds `workspace` (guarded image-focus and floating information-pane layout), `overlayControl`
 (preview button visibility), `scrollbar` (native thumb color transition),
 `reveal` (bounded presentation batching and fade) and `resize` (section
 height motion). The workspace switch does not disable the focus feature;
-it only removes its transition and local visual guard. Disabling reveal
+it only removes its transition and local visual guard. The floating pane also
+respects the `viewer` switch. Both pane transitions reuse the workspace delay,
+layout duration, panel fade and cooldown; the floating guard excludes detail
+navigation and close. Disabling reveal
 removes its batching delay, not image decoding or access checks. The scrollbar
 switch removes its visual transition while retaining native scrolling and the
 visibility hint.

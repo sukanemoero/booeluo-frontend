@@ -275,11 +275,81 @@ try {
   await viewer.getByRole('button',{name:'關閉',exact:true}).click();
   await viewer.waitFor({state:'hidden'});
   assert.equal(await cards.first().evaluate(node=>document.activeElement===node),true);
+
+  // Space owns the presentation surface, without guarding detail activation.
+  await cards.first().click();
+  await imageReady(1);
+  const layout=viewer.locator('.floating-image-layout');
+  const clip=viewer.locator('.viewer-info-clip');
+  const activeLayer=viewer.locator('.viewer-stage-layer[data-pending="false"][data-outgoing="false"]');
+  const activeViewport=activeLayer.locator('.floating-image-viewport');
+  const zoomIn=activeLayer.getByRole('button',{name:'放大圖片',exact:true});
+  const fit=activeLayer.getByRole('button',{name:'適應視窗',exact:true});
+  const waitPanel=()=>page.waitForFunction(()=>document.querySelector('.floating-image-layout')?.getAttribute('data-panel-moving')==='false');
+  const mediaReady=async id=>page.waitForFunction(id=>{
+    const image=document.querySelector('.viewer-stage-layer[data-pending="false"][data-outgoing="false"] img[data-ready="true"]');
+    return image?.complete&&image.naturalWidth>0&&image.getAttribute('src')?.includes('/posts/'+id+'/');
+  },id);
+  const splitWidth=(await activeViewport.boundingBox()).width;
+  await zoomIn.click();
+  assert.ok(Number(await activeViewport.getAttribute('data-zoom'))>1);
+  await fit.click();
+  assert.equal(Number(await activeViewport.getAttribute('data-zoom')),1);
+  await zoomIn.click();
+  await page.keyboard.press('Space');
+  assert.equal(await clip.getAttribute('data-panel-visible'),'false');
+  await waitPanel();
+  assert.equal(Number(await activeViewport.getAttribute('data-zoom')),1);
+  assert.ok((await activeViewport.boundingBox()).width>splitWidth);
+  await zoomIn.click();
+  await page.keyboard.press('ArrowRight');
+  await mediaReady(2);
+  assert.equal(Number(await activeViewport.getAttribute('data-zoom')),1,'image navigation resets zoom');
+  await zoomIn.click();
+  // Trigger competing events in the same turn: the synchronous local guard
+  // must reject all previous/next input before React commits disabled buttons.
+  await page.evaluate(()=>{
+    const bar=document.querySelector('.floating-image-toolbar');
+    bar.focus();
+    for(const key of [' ','ArrowLeft','ArrowRight',' ']){
+      bar.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
+    }
+  });
+  assert.equal(await clip.getAttribute('data-panel-visible'),'true');
+  await waitPanel();
+  assert.match(await viewer.locator('.viewer-position').innerText(),/2\s*\/\s*9/);
+  assert.equal(Number(await activeViewport.getAttribute('data-zoom')),1,'showing the pane resets zoom');
+  await zoomIn.click();
+  // Observe the moving state and dispatch Enter before its guard expires,
+  // rather than relying on timing between Playwright round trips.
+  await layout.evaluate(el=>{
+    const observer=new MutationObserver(()=>{
+      if(el.getAttribute('data-panel-moving')!=='true')return;
+      const bar=el.closest('dialog').querySelector('.floating-image-toolbar');
+      const next=bar.querySelector('button[aria-label="下一張"]');
+      el.dataset.guardObserved=String(next.disabled);
+      observer.disconnect();
+      bar.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+    });
+    observer.observe(el,{attributes:true,attributeFilter:['data-panel-moving']});
+  });
+  await page.keyboard.press('Space');
+  await page.waitForURL('**/posts/demo/2');
+  await page.getByRole('button',{name:'返回圖片瀏覽器'}).click();
+  await mediaReady(2);
+  assert.equal(await clip.getAttribute('data-panel-visible'),'false','panel preference survives detail return');
+  assert.equal(Number(await activeViewport.getAttribute('data-zoom')),1,'return starts at Fit');
+  await viewer.getByRole('button',{name:'關閉',exact:true}).click();
+  await viewer.waitFor({state:'hidden'});
+
   await page.emulateMedia({reducedMotion:'reduce'});
   await cards.first().click();
   await imageReady(1);
-  await viewer.getByRole('button',{name:'下一張',exact:true}).click();
-  await imageReady(2);
+  await page.keyboard.press('Space');
+  assert.equal(await layout.getAttribute('data-panel-moving'),'false','reduced motion skips the panel guard');
+  assert.equal(await clip.getAttribute('data-panel-visible'),'false');
+  await page.keyboard.press('ArrowRight');
+  await mediaReady(2);
   assert.equal(await viewer.locator('.viewer-stage-layer[data-outgoing="true"]').count(),0,'reduced motion skips crossfade');
   await viewer.getByRole('button',{name:'關閉',exact:true}).click();
   await viewer.waitFor({state:'hidden'});

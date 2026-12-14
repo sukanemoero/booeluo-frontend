@@ -175,7 +175,7 @@ the flags and timing in code and rebuild as described in
 persistence or Settings control. OS reduced motion takes precedence, including
 for in-flight visual guards and Web Animations API work.
 
-Guarded motion is local to a disclosure, upload row or image-focus toggle. The first action
+Guarded motion is local to a disclosure, upload row, image-focus toggle or floating information-pane toggle. The first action
 commits immediately; duplicate local gestures are ignored until the bounded
 motion window ends. Disabling the effect releases its visual guard. Visual-only
 motion (tabs, routes, native modal entry, authorized preview reveal, list reflow,
@@ -230,8 +230,7 @@ their native keyboard behavior. Enter activates the original link or button
 (the picker still selects a search origin). For viewer-enabled cards, Enter
 opens the floating preview; a fresh Enter from its neutral focus opens the
 current confirmed detail route. Pending reads and repeated Enter do not
-queue detail navigation. Explicitly focused modal controls retain native
-activation. The source focus and existing history-return behavior are
+queue detail navigation. Explicitly focused modal controls retain native Enter activation. The source focus and existing history-return behavior are
 preserved; moving focus itself never starts a media read or mutation.
 
 The detail viewport keeps a verified base sample while its currently
@@ -275,6 +274,23 @@ temporarily suppresses analysis overlays and zoom locks without changing
 the selected tab, annotation selection or visibility policy. The inspector
 remains mounted. Leaving restores its width, scroll position and analysis
 mode. Grid and opacity transitions share a bounded local 320ms guard.
+
+Space toggles image focus in the detail workspace and the information pane
+in the floating viewer. It is scoped to neutral view focus and presentation
+controls, leaving unrelated forms and management controls alone. The
+floating pane keeps its content mounted and animates the grid track and
+opacity (20ms delay, 280ms layout, 180ms fade). The same 320ms guard rejects
+repeated toggles and previous/next input, including touch swipes, but does
+not gate confirmed-detail Enter navigation or explicit close. Turning off
+workspace or viewer motion, or enabling reduced motion, settles the pane
+without a visual guard.
+
+Both viewers share the compact minus/percentage-Fit/plus control. The
+percentage button restores Fit; wheel zoom, double-click and drag remain
+local presentation actions. Changing a pane, image, detail tab or route
+resets zoom and pan instead of restoring an old transform. Explicit 1:1
+and original-file actions remain separate from ordinary zoom; analysis may
+still use its existing authorized original for overlay geometry.
 
 The shared coordinated-reveal controller batches registered read readiness
 for the current presentation. Detail entry and tab content use a stable

@@ -31,7 +31,7 @@
 .viewer-prev-icon { transform: rotate(180deg); }
 .viewer-notice { padding: 6px 18px; font-size: 12px; border-bottom: 1px solid var(--border); }
 .floating-image-layout {
-  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0,var(--viewer-info-width,clamp(290px,28%,420px)));
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0,var(--viewer-info-width,clamp(290px,28%,420px))); grid-template-rows:minmax(0,1fr);
   min-height: 0; min-width: 0; flex: 1; overflow: hidden;
 }
 /* Keep the layout and decoded outgoing pixels stable. The pending stage is

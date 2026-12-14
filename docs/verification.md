@@ -383,3 +383,16 @@ cases cover directional geometry, keyboard activation and focus restoration
 in the thumbnail-navigation unit fixture and content-rating, search and
 inspector browser fixtures. Execution remains pending; no build or
 browser acceptance result is claimed. No dependency or setup change.
+
+### Space pane toggle and compact zoom follow-up
+
+Space toggles the floating viewer's information pane and the detail
+workstation's image-focus mode. Both reuse the existing guarded workspace
+timing; the floating guard rejects previous/next input while preserving
+confirmed-detail Enter and close. The information pane stays mounted with
+stable geometry. Both viewers share compact zoom controls, and pane, image,
+tab and route changes reset zoom/pan to Fit. Original-file and 1:1 access
+remain separate. The content-rating and inspector browser fixtures cover
+keyboard toggles, guarded navigation, detail entry and zoom resets.
+No new dependency, installation step, motion switch or backend contract
+is introduced. Typecheck, build and browser acceptance remain pending.

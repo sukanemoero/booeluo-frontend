@@ -47,7 +47,7 @@ and verification distinct.
   state and releases animation-specific guards; it does not grant permission
   or release in-flight business operation protection. No Settings controls
   or persisted motion preferences are in scope.
-- Guarded motion is local to a disclosure, upload row or image-focus toggle: accept the first
+- Guarded motion is local to a disclosure, upload row, image-focus or floating information-pane toggle: accept the first
   action immediately and ignore repeated local gestures during the bounded
   transition. Visual-only motion is interruptible and never queues obsolete
   selections. Preserve the viewer's explicit modal close lifecycle.
@@ -59,7 +59,11 @@ and verification distinct.
   the shared thumbnail focus navigation and frame interaction styles; focus
   is not selection. Keep Enter activation native for cards and controls.
   The viewer's neutral Enter shortcut opens only its confirmed current
-  detail; never queue an activation from key repeat or pending reads.
+  detail, including during pane motion; never queue an activation from key
+  repeat or pending reads. Space toggles the information pane/focus mode on
+  the presentation surface; guard previous/next during the floating pane
+  transition, not detail entry or close. Keep compact zoom controls shared
+  and reset zoom/pan to Fit on pane, image, tab or route changes.
 - Keep the active image workstation within the available desktop height;
   use a compact header, fixed tab strip and independently scrolling body.
   Preserve native scrolling and stable scrollbar gutters. Focus mode is
