@@ -104,14 +104,15 @@ function ImageStage({image,concealed,active,resetKey,panelOpen,move,onSettled}: 
     return animation;
   }
   useRegisterWorkspaceFit(returnToFit,active);
-  // Identity changes cut to Fit; the guarded pane path prepares Fit before
-  // changing layout. The panel effect is only a defensive immediate reset.
+  // Identity changes cut to Fit. A guarded pane change overlaps only the
+  // tail of its existing Fit effect; never cancel that effect on layout entry.
   useLayoutEffect(()=>{
     cancelFit();stopDrag();setView(fitView);
   },[resetKey,concealed,path]);
   useLayoutEffect(()=>{
     if(previousPanel.current===panelOpen)return;
-    previousPanel.current=panelOpen;returnToFit(false);
+    previousPanel.current=panelOpen;
+    if(!workspace?.isMoving()||!fitAnimation.current)returnToFit(false);
   },[panelOpen]);
   useLayoutEffect(()=>{
     if(!active)stopDrag();

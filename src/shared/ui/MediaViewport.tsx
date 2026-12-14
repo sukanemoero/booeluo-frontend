@@ -13,7 +13,8 @@ const sameSize=(a:Size,b:Size)=>a.width===b.width&&a.height===b.height;
 
 /** Fixed viewport, one transform for the actual image rectangle and all overlays.
  * Sources must already have passed the caller's visibility/authorization checks.
- * Fit never requests the original merely to enlarge a sample. */
+ * Detail prefers the advertised original at any zoom; sample/preview is
+ * a temporary or unavailable-original fallback. Zoom is independent of quality. */
 export function MediaViewport({src,originalSrc,alt,locked,overlay,annotationControls,fallback}:{
   src:string|null;originalSrc:string|null;alt:string;locked:boolean;
   overlay:Overlay|null;annotationControls:ReactNode;fallback:ReactNode;
@@ -25,10 +26,10 @@ export function MediaViewport({src,originalSrc,alt,locked,overlay,annotationCont
   const [viewport,setViewport]=useState<Size>(emptySize);
   const [view,setView]=useState<MediaView>(fitView);
   const [direct,setDirect]=useState(false);
-  const [original,setOriginal]=useState(false),[actual,setActual]=useState(false);
-  const [baseLoaded,setBaseLoaded]=useState<Loaded|null>(null),[alternateLoaded,setAlternateLoaded]=useState<Loaded|null>(null);
-  const [baseFailed,setBaseFailed]=useState<string|null>(null),[alternateFailed,setAlternateFailed]=useState<string|null>(null);
-  const [attempt,setAttempt]=useState(0);
+  const [actual,setActual]=useState(false);
+  const [loaded,setLoaded]=useState<ReadonlyMap<string,Loaded>>(()=>new Map());
+  const [failures,setFailures]=useState<ReadonlySet<string>>(()=>new Set());
+  const [attempts,setAttempts]=useState<ReadonlyMap<string,number>>(()=>new Map());
   const drag=useRef<{id:number;x:number;y:number;view:MediaView}|null>(null);
 
   useLayoutEffect(()=>{
@@ -43,33 +44,38 @@ export function MediaViewport({src,originalSrc,alt,locked,overlay,annotationCont
     return ()=>observer.disconnect();
   },[]);
 
-  const requested=overlay?.source??(original?originalSrc:src)??src;
-  const alternate=requested&&requested!==src?requested:null;
-  const baseReady=!!src&&baseLoaded?.path===src&&baseFailed!==src;
-  const alternateReady=!!alternate&&alternateLoaded?.path===alternate&&alternateFailed!==alternate;
-  const requestedLoaded=alternate?alternateReady?alternateLoaded:null:baseReady?baseLoaded:null;
+  // All candidates are explicitly advertised/authorized by the caller.
+  // Keep the preferred original mounted across tabs, Fit and pane changes.
+  // An analysis-only source may be distinct and exists only for that scope.
+  const sources=Array.from(new Set([src,originalSrc,overlay?.source].filter((path):path is string=>!!path)));
+  const requested=overlay?.source??originalSrc??src;
+  const requestedLoaded=requested&&!failures.has(requested)?loaded.get(requested)??null:null;
   const mismatch=!!overlay&&!!requestedLoaded&&requested===overlay.source&&!sameSize(requestedLoaded.size,overlay.size);
-  const failed=alternate?alternateFailed:baseFailed;
+  const failed=requested&&failures.has(requested)?requested:null;
   const ready=!!requestedLoaded&&!mismatch;
-  useRevealPending(!!requested&&!ready&&failed!==requested&&!mismatch);
-  // Keep the authorized base sample mounted while the same revision's alternate
-  // source is decoded. Drop an alternate immediately when it is no longer
-  // requested/authorized. Never project overlay geometry onto the fallback.
+  useRevealPending(!!requested&&!ready&&!failed&&!mismatch);
+  // Remove obsolete analysis-only sources and their failure/attempt state.
+  // Source identity and authorization changes also remove their DOM nodes.
   useLayoutEffect(()=>{
-    setAlternateLoaded(old=>old?.path===alternate?old:null);
-    setAlternateFailed(old=>old===alternate?old:null);
-  },[alternate]);
-  useLayoutEffect(()=>{
-    if(!mismatch||!requested)return;
-    if(alternate)setAlternateFailed(requested);else setBaseFailed(requested);
-  },[mismatch,requested,alternate]);
-  const displayed=ready?requestedLoaded:baseReady&&!(mismatch&&requested===src)?baseLoaded:null;
+    const allowed=new Set(sources);
+    setLoaded(old=>{const next=new Map([...old].filter(([path])=>allowed.has(path)));return next.size===old.size?old:next;});
+    setFailures(old=>{const next=new Set([...old].filter(path=>allowed.has(path)));return next.size===old.size?old:next;});
+    setAttempts(old=>{const next=new Map([...old].filter(([path])=>allowed.has(path)));return next.size===old.size?old:next;});
+  },[src,originalSrc,overlay?.source]);
+  function markFailed(path:string){
+    setFailures(old=>old.has(path)?old:new Set([...old,path]));
+    setLoaded(old=>{if(!old.has(path))return old;const next=new Map(old);next.delete(path);return next;});
+  }
+  useLayoutEffect(()=>{if(mismatch&&requested)markFailed(requested);},[mismatch,requested]);
+  const eligible=(candidate:string|null)=>candidate&&!failures.has(candidate)&&!(mismatch&&candidate===requested)?loaded.get(candidate)??null:null;
+  const displayed=ready?requestedLoaded:eligible(originalSrc)??eligible(src);
   const path=displayed?.path??null;
   const activeOverlay=overlay&&ready&&path===overlay.source?overlay:null;
+  const quality=path===null?'unavailable':path===originalSrc?'original':path===src?'fallback':'analysis';
   const size=displayed?.size??null;
   const fitted=size?containSize(viewport,size):null;
   const range=detailZoomRange;
-  const actualReady=!locked&&actual&&original&&ready&&path===originalSrc&&!!fitted&&!!size;
+  const actualReady=!locked&&actual&&ready&&path===originalSrc&&!!fitted&&!!size;
   const targetZoom=actualReady?pixelZoom(fitted!,size!):clampZoom(view.zoom,range);
   const effective=locked?fitView:fitted?boundView({...view,zoom:targetZoom},viewport,fitted):fitView;
   const available=!locked&&!!displayed&&!!fitted;
@@ -81,14 +87,19 @@ export function MediaViewport({src,originalSrc,alt,locked,overlay,annotationCont
     setDirect(false);
   }
   function cancelFit(){const animation=fitAnimation.current;fitAnimation.current=null;animation?.cancel();}
-  // Zoom/pan are temporary presentation state. Every tab, route, focus
-  // mode or source identity change starts at Fit, including unlocked tabs.
-  // Explicit original sizing is not restored; analysis can still request its
-  // own verified overlay source through the existing authorization path.
+  // Identity/tab changes discard motion. A guarded pane change instead
+  // keeps the already-running Fit tail alive while the geometry expands.
+  // Neither kind of reset changes the authorized quality source.
   useLayoutEffect(()=>{
-    cancelFit();stopDrag();setView(fitView);setOriginal(false);setActual(false);
-  },[scope,full,locked,src,originalSrc]);
-  useLayoutEffect(()=>{if(!animateViewport||!available){cancelFit();setDirect(false);}},[animateViewport,available]);
+    cancelFit();stopDrag();setView(fitView);setActual(false);
+  },[scope,src,originalSrc]);
+  useLayoutEffect(()=>{
+    if(!workspace?.isMoving()||!fitAnimation.current){cancelFit();stopDrag();}
+    setView(fitView);setActual(false);
+  },[full,locked]);
+  useLayoutEffect(()=>{
+    if(!animateViewport||!displayed||!fitted||locked&&!workspace?.busy){cancelFit();setDirect(false);}
+  },[animateViewport,!!displayed,!!fitted,locked,workspace?.busy]);
   useLayoutEffect(()=>()=>cancelFit(),[]);
 
   function visualView():MediaView{
@@ -96,9 +107,8 @@ export function MediaViewport({src,originalSrc,alt,locked,overlay,annotationCont
     if(!box||!bounds||!fitted||box.width<=0)return effective;
     return boundView({zoom:box.width/fitted.width,x:box.left+box.width/2-bounds.left-bounds.width/2,y:box.top+box.height/2-bounds.top-bounds.height/2},viewport,fitted);
   }
-  /** Freeze the existing geometry until the rendered image reaches Fit.
-   * Keep an authorized original in place until the layout phase; never ask
-   * for another source merely to animate this reset. */
+  /** Start the reset in the existing geometry, retaining the authorized
+   * quality source through the small overlap with the layout transition. */
   function prepareFit(animate:boolean):Animation|null{
     const node=stage.current,from=visualView();
     cancelFit();stopDrag();setView(fitView);setActual(false);
@@ -118,12 +128,15 @@ export function MediaViewport({src,originalSrc,alt,locked,overlay,annotationCont
   useRegisterWorkspaceFit(prepareFit);
   function fit(){
     if(locked||workspace?.isMoving())return;
-    stopDrag();setView(fitView);setOriginal(false);setActual(false);
+    stopDrag();setView(fitView);setActual(false);
   }
   function originalPixels(){
     if(locked||!originalSrc||workspace?.isMoving())return;
-    stopDrag();setView(fitView);setOriginal(true);setActual(true);
-    if(failed===originalSrc){if(originalSrc===src){setBaseFailed(null);setBaseLoaded(null);}else{setAlternateFailed(null);setAlternateLoaded(null);}setAttempt(n=>n+1);}
+    stopDrag();setView(fitView);setActual(true);
+    if(failures.has(originalSrc)){
+      setFailures(old=>{const next=new Set(old);next.delete(originalSrc);return next;});
+      setAttempts(old=>new Map(old).set(originalSrc,(old.get(originalSrc)??0)+1));
+    }
   }
   function changeZoom(value:number,immediate=false,anchor={x:0,y:0}){
     if(!interactive||!fitted||workspace?.isMoving())return;
@@ -165,29 +178,28 @@ export function MediaViewport({src,originalSrc,alt,locked,overlay,annotationCont
     if(drag.current?.id===event.pointerId)stopDrag();
   }
 
-  function media(path:string,base:boolean){
+  function media(path:string){
     const isDisplayed=displayed?.path===path;
-    const setLoaded=base?setBaseLoaded:setAlternateLoaded;
-    const setFailed=base?setBaseFailed:setAlternateFailed;
-    return <img key={(base?'base:':'alternate:')+path+(base&&baseFailed!==path?'':':'+attempt)} src={path} alt={isDisplayed?alt:''} draggable={false} decoding="async" referrerPolicy="no-referrer"
+    return <img key={path+':'+(attempts.get(path)??0)} src={path} alt={isDisplayed?alt:''} draggable={false} decoding="async" referrerPolicy="no-referrer"
       className={'media-viewport-image'+(isDisplayed&&activeOverlay?' annotation-original':'')} data-ready={isDisplayed} aria-hidden={!isDisplayed}
       onLoad={event=>{
         const node=event.currentTarget;
         const commit=()=>{
           if(!node.isConnected)return;
           const image={width:node.naturalWidth,height:node.naturalHeight};
-          if(!image.width||!image.height||overlay&&path===overlay.source&&!sameSize(image,overlay.size)){setFailed(path);return;}
-          setLoaded({path,size:image});
+          if(!image.width||!image.height){markFailed(path);return;}
+          setLoaded(old=>new Map(old).set(path,{path,size:image}));
         };
-        // The actual mounted image is decoded before swapping visible layers;
-        // there is no second request or artificial blank/fade interval.
-        if(typeof node.decode==='function')void node.decode().then(commit,commit);else commit();
+        const fail=()=>{if(node.isConnected)markFailed(path);};
+        // Swap only after the mounted source really decodes. Do not replace
+        // a sharper image with a newly mounted lower-resolution fallback.
+        if(typeof node.decode==='function')void node.decode().then(commit,fail);else commit();
       }}
-      onError={()=>setFailed(path)}/>;
+      onError={event=>{if(event.currentTarget.isConnected)markFailed(path);}}/>;
   }
   return <div className="media-viewport" data-locked={locked}>
     <div ref={frame} className="media-viewport-frame" data-testid="media-viewport" data-locked={locked}
-      data-zoom={effective.zoom} data-pannable={interactive&&!!fitted&&(fitted.width*effective.zoom>viewport.width+.5||fitted.height*effective.zoom>viewport.height+.5)}
+      data-zoom={effective.zoom} data-source-quality={quality} data-pannable={interactive&&!!fitted&&(fitted.width*effective.zoom>viewport.width+.5||fitted.height*effective.zoom>viewport.height+.5)}
       data-direct={direct&&!locked} aria-label={locked?'圖片（僅可點選區域）':'圖片（滾輪縮放，放大後拖曳）'}
       onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerEnd} onPointerCancel={pointerEnd} onLostPointerCapture={pointerEnd}
       onDoubleClick={event=>{
@@ -197,8 +209,7 @@ export function MediaViewport({src,originalSrc,alt,locked,overlay,annotationCont
       }}>
       <div ref={stage} className={'media-viewport-stage'+(activeOverlay?' annotation-stage':'')}
         style={{width:fitted?.width??viewport.width,height:fitted?.height??viewport.height,transform:'translate(-50%, -50%) translate('+effective.x+'px, '+effective.y+'px) scale('+effective.zoom+')'}}>
-        {src&&baseFailed!==src&&media(src,true)}
-        {alternate&&alternateFailed!==alternate&&media(alternate,false)}
+        {sources.filter(source=>!failures.has(source)).map(media)}
         {activeOverlay?.render(true)}
       </div>
       {!displayed&&(!requested||failed===requested||mismatch)&&<div className="media-viewport-fallback">{fallback}</div>}
@@ -213,8 +224,8 @@ export function MediaViewport({src,originalSrc,alt,locked,overlay,annotationCont
       {originalSrc&&((locked||workspace?.busy)?<button type="button" className="button small-button" disabled>開啟原圖</button>:<a className="button small-button" href={originalSrc} target="_blank" rel="noreferrer">開啟原圖</a>)}
     </div>
     <div className="media-viewport-status" aria-live="polite">
-      {locked?<>{annotationControls??<span className="small muted">分析模式：圖片固定適應視窗，僅可點選區域。</span>}</>:<span className="small muted">{failed===requested&&requested?'圖片讀取失敗；可重試原始大小或恢復適應視窗。':original&&actual&&!actualReady?'正在載入授權原圖…':'拖曳滑桿或使用滾輪縮放，放大後拖曳；點擊比例恢復適應視窗。'}</span>}
-      {locked&&overlay&&failed===overlay.source&&<span className="small muted" role="status">原圖尺寸或讀取未確認，已停用標記。</span>}
+      {locked?<>{annotationControls??<span className="small muted">分析模式：圖片固定適應視窗，僅可點選區域。</span>}</>:<span className="small muted">{failed&&displayed?'原圖或分析來源讀取失敗，目前顯示已授權的備援圖片。':failed?'圖片讀取失敗；可重試原始大小。':actual&&!actualReady?'正在載入授權原圖…':'拖曳滑桿或使用滾輪縮放，放大後拖曳；點擊比例恢復適應視窗。'}</span>}
+      {locked&&overlay&&(failed===overlay.source||mismatch)&&<span className="small muted" role="status">原圖尺寸或讀取未確認，已停用標記。</span>}
     </div>
   </div>;
 }

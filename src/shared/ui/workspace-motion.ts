@@ -1,5 +1,5 @@
 import { createContext,useCallback,useContext,useLayoutEffect,useRef,useState,type RefObject } from 'react';
-import { workspaceGuardMs,workspaceFitDeadlineMs } from '../../core/motion.ts';
+import { workspaceGuardMs,workspaceFitDeadlineMs,workspaceFitLeadMs } from '../../core/motion.ts';
 import { useMotionAllowed } from './motion.ts';
 
 /** Presentation state only. The annotation provider remains mounted and keeps
@@ -30,12 +30,12 @@ export function useRegisterWorkspaceFit(prepare:PrepareFit,eligible=true){
 }
 
 type Phase='idle'|'fit'|'layout';
-type Operation={target:boolean;animation:Animation|null;timer:ReturnType<typeof setTimeout>|null};
+type Operation={target:boolean;animation:Animation|null;timer:ReturnType<typeof setTimeout>|null;frame:number|null;layoutStarted:boolean};
 
-/** Compound guarded transition. Keep the old pane geometry through Fit, then
- * commit the requested layout. No queues; a real animation completion advances
- * the first phase, with a bounded fallback for canceled/paused browser motion.
- * Scope changes and close invalidate the operation before callbacks can run. */
+/** Compound guarded transition. Start Fit in the old geometry and overlap
+ * only its short tail with the layout. Follow the actual animation clock,
+ * not a second independent duration. Completion/cancellation and a bounded
+ * fallback settle stalled motion; no queues or obsolete callbacks. */
 export function useWorkspaceToggle(initialFull=false,enabled=true,scope=''){
   const [full,setFull]=useState(initialFull),[phase,setPhase]=useState<Phase>('idle');
   const fullRef=useRef(initialFull);
@@ -47,6 +47,8 @@ export function useWorkspaceToggle(initialFull=false,enabled=true,scope=''){
     if(operation.current===op)operation.current=null;
     if(op.timer!==null)clearTimeout(op.timer);
     op.timer=null;
+    if(op.frame!==null)cancelAnimationFrame(op.frame);
+    op.frame=null;
     op.animation?.cancel();op.animation=null;
   }
   function cancel(){
@@ -63,9 +65,13 @@ export function useWorkspaceToggle(initialFull=false,enabled=true,scope=''){
     if(!allowed&&op){dispose(op);commit(op.target);setPhase('idle');}
   },[allowed]);
   function beginLayout(op:Operation){
-    if(operation.current!==op)return;
+    if(operation.current!==op||op.layoutStarted)return;
+    op.layoutStarted=true;
     if(op.timer!==null)clearTimeout(op.timer);
-    op.timer=null;op.animation=null;
+    if(op.frame!==null)cancelAnimationFrame(op.frame);
+    op.timer=null;op.frame=null;
+    // Keep the Fit effect alive during its tail. Disposal still owns it
+    // if the user closes or the scope changes during the overlap.
     commit(op.target);setPhase('layout');
     op.timer=setTimeout(()=>{
       if(operation.current===op){dispose(op);setPhase('idle');}
@@ -79,7 +85,7 @@ export function useWorkspaceToggle(initialFull=false,enabled=true,scope=''){
       commit(target);
       return true;
     }
-    const op:Operation={target,animation:null,timer:null};
+    const op:Operation={target,animation:null,timer:null,frame:null,layoutStarted:false};
     operation.current=op;
     let animation:Animation|null=null;
     try{animation=prepareFit.current?.(true)??null;}catch{/* Fall back to the normal immediate Fit/layout path. */}
@@ -89,6 +95,16 @@ export function useWorkspaceToggle(initialFull=false,enabled=true,scope=''){
     op.animation=animation;setPhase('fit');
     const advance=()=>{if(operation.current===op)beginLayout(op);};
     void animation.finished.then(advance,advance);
+    const lead=workspaceFitLeadMs();
+    function watchTail(){
+      op.frame=null;
+      if(operation.current!==op||op.layoutStarted||!animation)return;
+      const current=animation.currentTime,end=animation.effect?.getComputedTiming().endTime;
+      if(animation.playState==='running'&&typeof current==='number'&&typeof end==='number'&&animation.playbackRate>0&&
+        (end-current)/animation.playbackRate<=lead){advance();return;}
+      op.frame=requestAnimationFrame(watchTail);
+    }
+    if(lead>0)op.frame=requestAnimationFrame(watchTail);
     op.timer=setTimeout(()=>{
       if(operation.current!==op)return;
       // Fit state is already committed underneath the effect. Cancel a
