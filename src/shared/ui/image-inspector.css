@@ -66,3 +66,22 @@
 .image-detail-content>.inspector-stack{padding:0}
 @media(max-width:520px){.image-detail-tabs button{padding-inline:7px}.image-detail-content .image-result-group{padding-top:8px}}
 
+
+/* Image detail is a one-dimensional document, not a nested grid.
+ * Implicit auto tracks + percentage max-widths on deep facet lists can cause
+ * pathological repeated intrinsic-size measurement in Chromium. Keep the
+ * outer two-column responsive grid and chip wrapping, but use single-axis
+ * flex layout for the vertical content, including the subject facet lists.
+ * Do not hide the analysis or change the data to work around layout cost. */
+.image-detail-layout .image-inspector,
+.image-detail-layout .image-detail-content,
+.image-detail-layout .image-detail-content .inspector-stack,
+.image-detail-layout .image-detail-content .inspector-facets,
+.image-detail-layout .image-detail-content .inspector-rows,
+.image-detail-layout .image-detail-content .inspector-facets > li {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  min-width: 0;
+}
+.image-detail-layout .inspector-subject-map { align-self: center; }
