@@ -197,3 +197,33 @@ Viewer read coalescing and region-crop decode dwell are independent of visual
 configuration, as are the capability catalog, API request scheduling, receipt
 reconciliation, write locks, retries, and server-side safety rules. No additional
 animation dependency is introduced.
+
+### Stable media, focus and live snapshots
+
+Small preview containers own their size or aspect ratio independently of the
+image element. The shared `src/thumbnail.css` rules keep gallery, upload,
+related, review, Job and Processing previews inside the existing layout,
+including when a link or placeholder replaces the media. An image load must
+not resize its surrounding row. Only authorized media is mounted.
+
+The active detail route handles Left/Right without requiring initial tab
+focus. Form controls and other arrow-key widgets retain their own behavior;
+an open modal owns its keyboard interaction. Keyboard focus uses the
+theme-aware internal markers and selection styles in `src/focus.css`, rather
+than a second bright outer ring. Focus stays immediately discernible from
+selection; forced-colors mode retains the system focus outline.
+
+The detail viewport keeps a verified base sample while its currently
+authorized alternate source decodes. The floating viewer keeps only one
+still-visible previous image and one hidden candidate while a new selection
+is checked and decoded. The previous selection is identified as such and
+cannot be acted on; completion swaps the actual mounted image instead of
+fading the entire workspace to empty. Failed reads, concealment, deletion and
+identity/authorization changes invalidate the appropriate pixels promptly.
+
+Job lists and Processing status use same-loader refresh snapshots via
+`useRefreshingRequest`. A normal refresh shows the last successful result
+as such while checking and gates stage mutations. Changing query/identity or
+receiving an error clears the affected data. Same-revision thumbnails can
+remain during revalidation only while the source job and visibility checks
+still permit them. Live status updates do not replay page-entry motion.

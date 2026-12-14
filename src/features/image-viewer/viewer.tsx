@@ -125,7 +125,7 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
   function finishCandidate(value:ViewerReadState){
     if(closingRef.current||requested.current.key!==value.key||requested.current.attempt!==value.attempt)return;
     setLoaded(value);
-    setCandidate(old=>old===value?null:old);
+    setCandidate(old=>old&&old.key===value.key&&old.attempt===value.attempt?null:old);
   }
   useLayoutEffect(()=>{
     if(pendingCandidate&&!candidateHasMedia)finishCandidate(pendingCandidate);

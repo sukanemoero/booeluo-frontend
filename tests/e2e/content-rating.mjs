@@ -23,14 +23,15 @@ try {
     post(4,null),post(5,general,{rating:'e'}),post(6,rating('questionable','succeeded','succeeded')),
     post(7,rating('general','failed','not_started')),post(8,{...general,schema_version:2}),post(9,explicit,{media_restricted:'quarantined'})];
   const pixel=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3iUAAAAASUVORK5CYII=','base64');
-  await page.route('**/*', route=>{
+  let holdSample=null;
+  await page.route('**/*', async route=>{
     const req=route.request(),url=new URL(req.url()),p=url.pathname;
     if(url.origin!==origin.origin){external.push(url.origin);return route.abort();}
     const json=(body,status=200)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(body)});
     if(p==='/runtime-config.json')return json({...config,dataSource:{mode:'live'}});
     if(p.startsWith('/v1/')&&req.method()!=='GET'){writes.push(p);return json({error:{code:'forbidden'}},403);}
     if(p.startsWith('/v1/assets/'))analysisReads.push(p);
-    if(p.includes('/media/')){mediaReads.push(p);return p.startsWith('/v1/booru/posts/9/')?json({error:{code:'forbidden'}},403):route.fulfill({contentType:'image/png',body:pixel});}
+    if(p.includes('/media/')){mediaReads.push(p);if(p==='/v1/booru/posts/4/media/sample'&&holdSample)await holdSample;return p.startsWith('/v1/booru/posts/9/')?json({error:{code:'forbidden'}},403):route.fulfill({contentType:'image/png',body:pixel});}
     if(p==='/v1/booru/posts')return json({instance_id:'demo',page:1,has_more:false,posts});
     const detail=/^\/v1\/booru\/posts\/(\d+)$/.exec(p);
     if(detail)return json(posts.find(x=>x.id===Number(detail[1]))??{},posts.some(x=>x.id===Number(detail[1]))?200:404);
@@ -152,7 +153,7 @@ try {
   assert.equal(analysisReads.some(p=>/\/(observations|regions|comparisons)$/.test(p)),false);
   assert.deepEqual(writes,[]);assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
 
-  // Actual keyboard events, delayed samples, fade-only transitions and history restoration.
+  // Actual keyboard events, decoded image swaps and history restoration.
   await page.emulateMedia({reducedMotion:'no-preference'});
   await page.goto(new URL('/posts',origin).href);
   await cards.nth(8).waitFor();
@@ -160,24 +161,34 @@ try {
   const imageReady=async id=>{
     await viewer.getByRole('heading',{name:'#'+id,exact:true}).waitFor();
     await page.waitForFunction(id=>{
-      const image=document.querySelector('.floating-image-viewport img');
+      const image=document.querySelector('.viewer-stage-layer[data-pending="false"] img[data-ready="true"]');
       return image?.complete&&image.naturalWidth>0&&image.getAttribute('src')?.includes('/posts/'+id+'/')&&getComputedStyle(image).opacity==='1';
     },id);
   };
   await cards.first().click();
   await imageReady(1);
   const before=mediaReads.length;
+  const displayed=viewer.locator('.viewer-stage-layer[data-pending="false"] img[data-ready="true"]');
+  const previousImage=await displayed.elementHandle();
+  let resumeSample;
+  holdSample=new Promise(resolve=>{resumeSample=resolve;});
   await page.evaluate(()=>{
     for(let i=0;i<3;i++)document.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}));
   });
+  await viewer.locator('.viewer-stage-layer[data-pending="true"] img').waitFor({state:'attached'});
+  assert.ok(await previousImage.evaluate(el=>el.isConnected&&getComputedStyle(el).visibility==='visible'));
+  assert.equal(await viewer.locator('.floating-image-layout').evaluate(el=>getComputedStyle(el).opacity),'1');
+  await viewer.locator('.viewer-switch-status').waitFor();
+  resumeSample();holdSample=null;
   await imageReady(4);
+  assert.equal(await viewer.locator('.viewer-stage-layer').count(),1);
   assert.equal(mediaReads.slice(before).some(p=>/\/posts\/[23]\/media\/sample$/.test(p)),false,'skipped candidates must not request full samples');
   await viewer.getByRole('button',{name:'上一張',exact:true}).click();
   await imageReady(3);
   await page.evaluate(()=>document.activeElement?.blur());
   await page.keyboard.press('ArrowRight');
   await imageReady(4);
-  assert.equal(await viewer.locator('.floating-image-viewport img').evaluate(el=>el.getAnimations().every(a=>a.effect?.getKeyframes().every(f=>!('transform' in f)))),true);
+  assert.equal(await viewer.locator('.viewer-stage-layer[data-pending="false"] img[data-ready="true"]').evaluate(el=>el.getAnimations().every(a=>a.effect?.getKeyframes().every(f=>!('transform' in f)))),true);
   await viewer.getByRole('link',{name:'完整圖片資訊'}).click();
   await page.waitForURL('**/posts/demo/4');
   await page.getByRole('button',{name:'返回圖片瀏覽器'}).waitFor();
@@ -196,5 +207,5 @@ try {
   await viewer.getByRole('button',{name:'關閉',exact:true}).click();
   await viewer.waitFor({state:'hidden'});
   assert.deepEqual(writes,[]);assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
-  console.log('Viewer fixture: fade-only, coalesced navigation, keyboard, full detail and history restoration.');
+  console.log('Viewer fixture: decoded swaps, coalesced navigation, keyboard, full detail and history restoration.');
 } finally { await browser.close(); }

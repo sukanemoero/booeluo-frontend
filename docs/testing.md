@@ -136,6 +136,25 @@ mutation. Check image entry, viewport Fit/zoom/drag, queue insert/remove/reflow,
 progress, tooltips and route/dialog entry on narrow and wide layouts.
 Concealment, deletion and unavailable states must not be delayed by animation.
 
+On a directly opened Post/Asset detail page, press Left/Right before clicking
+anything, then repeat from the tab strip and while a text field or zoom
+slider has focus. Verify the correct tab changes without stealing the form
+control's keys. Check light/dark keyboard focus on tabs, links, controls and
+thumbnail links; the focus marker must remain visible with motion disabled
+and system high-contrast mode. Switch between the sample and the analysis
+original, then move quickly through the floating viewer under slow media
+responses. The existing authorized image remains visible until a decoded
+replacement is ready; an unavailable or concealed image is not retained.
+
+In Processing, observe an active job through several status reads, manually
+refresh the list and asset workspace, and check the job drawer. The last
+snapshot remains identifiable during the read, mutation controls stay gated,
+and the thumbnail frame and existing stage rows do not disappear/reappear.
+Check gallery, upload, related and review thumbnail geometry at narrow and
+wide layouts, with authorized, pending, failed and concealed media. The
+content-rating, inspector, operations and upload-confirmation fixtures
+include focused regression cases for these paths.
+
 Then compare the off paths in a separate local checkout or with a clean
 working tree. Stop the preview, edit only the intended switch in
 `src/core/motion.ts`, and use `corepack yarn build` followed by the explicit

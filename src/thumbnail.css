@@ -35,5 +35,6 @@
   pointer-events: none;
 }
 @media(forced-colors:active){
-  .thumbnail-link:focus-visible::after{background:Highlight}
+  .thumbnail-link:focus-visible::after{background:Highlight;forced-color-adjust:none}
+  .thumbnail-link:focus-visible{outline-offset:-2px}
 }

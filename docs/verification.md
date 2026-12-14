@@ -325,3 +325,19 @@ loading/failed/disabled states remain meaningful with motion off.
 The documentation-only synchronization does not change the toolchain,
 installation scripts, configuration schema, application code or backend.
 No new installation, test or deployment result is claimed by that review.
+
+## Detail, preview and Processing stability — 2026-12-14
+
+This follow-up addresses reported focus-dependent detail navigation, visible
+image flashes, bright outer focus rings, and Job/Processing refresh flashes.
+The implementation retains stable thumbnail frames, swaps decoded authorized
+media without a workspace-wide fade, and uses explicit same-scope refresh
+snapshots with mutation gating. It preserves immediate concealment and
+permission/identity invalidation. All shared motion flags remain enabled.
+
+Focused regressions are added or updated in `tests/e2e/inspector.mjs`,
+`content-rating.mjs`, `operations.mjs` and `upload-confirmation.mjs`.
+No new dependency, installation procedure, backend contract or persisted
+preference is introduced. Typecheck, build, unit tests and browser acceptance
+are pending; no execution result is claimed. Follow
+[Testing](testing.md#motion-acceptance) for manual acceptance.

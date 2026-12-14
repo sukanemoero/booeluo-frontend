@@ -51,7 +51,16 @@ and verification distinct.
   action immediately and ignore repeated local gestures during the bounded
   transition. Visual-only motion is interruptible and never queues obsolete
   selections. Preserve the viewer's explicit modal close lifecycle.
-- Keep keyboard focus and direct pointer manipulation immediate. Clean up
+- Keep keyboard focus and direct pointer manipulation immediate. Use the
+  shared theme-aware focus markers; do not replace a visible keyboard focus
+  indicator with an unmarked control. Preserve forced-colors accessibility.
+  The active image detail route handles Left/Right while form controls and
+  modals retain their own keyboard interaction.
+- Keep thumbnail geometry in the outer preview container, not in the image.
+  Retain only same-scope, still-authorized display data during refresh or
+  decoding; label previous snapshots, gate writes, and clear invalidated
+  data. Live Job/Processing snapshots must not replay page-entry motion.
+- Clean up
   timers, observers and animations on interruption or unmount. Do not delay
   authorization changes, remove unavailable states, fake progress or retain
   deleted/concealed/unauthorized media for exit animation.

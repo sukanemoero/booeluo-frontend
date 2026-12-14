@@ -71,7 +71,7 @@ try{
   const listBox=await groupFrame.boundingBox();
   let resumeJobs;
   holdJobs=new Promise(resolve=>{resumeJobs=resolve;});
-  await page.locator('.jobs-workspace .information-toolbar').first().getByRole('button',{name:'重新讀取',exact:true}).click();
+  await page.locator('.jobs-workspace .information-toolbar').first().getByRole('button',{name:'重新檢查',exact:true}).click();
   await page.getByText('正在更新工作列表；以下為最近取得的資料。',{exact:true}).waitFor();
   assert.equal(await page.locator('.job-image-group').count(),2);
   assert.ok(await groupFrame.evaluate(el=>el.isConnected));
