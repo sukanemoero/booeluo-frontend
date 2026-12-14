@@ -48,7 +48,7 @@ function ClassificationSummary({ item }: { item: Classification }) {
 }
 export type UnderstandingView = 'overview' | 'structure' | 'mood';
 export function SnapshotUnderstanding({ content, view }: { content: SnapshotContent | null; view: UnderstandingView }) {
-  if (!content) return <p>尚未取得 Snapshot 內容；可在證據分頁查看已取得的 Observation，不會將其自動視為採用結果。</p>;
+  if (!content) return <p>尚未取得 Snapshot 內容；可展開分析證據查看已取得的 Observation，不會將其自動視為採用結果。</p>;
   return <div className="inspector-stack" data-testid="snapshot-understanding">
     {view === 'overview' && <section className="inspector-stack"><h3>採用的圖片描述</h3>{content.caption ? <><p className="inspector-caption">{content.caption.text}</p><ProvenanceDetails source={content.caption}/></> : <p className="muted">未回報採用的描述。</p>}</section>}
     {content.classifications === null ? <p className="muted">未回報分類列表。</p> : !content.classifications.length ? <p className="muted">Snapshot 沒有分類紀錄。</p> : content.classifications.map((c,i) => <section className="inspector-classification inspector-stack" key={`${c.observationId}:${i}`}><div className="inspector-heading"><h3>{view === 'overview' ? '圖片摘要' : view === 'structure' ? '結構與主體' : '意境'}{content.classifications!.length > 1 ? ` · 來源 ${i+1}` : ''}</h3><span className="muted small">{c.sourceKind}</span></div>

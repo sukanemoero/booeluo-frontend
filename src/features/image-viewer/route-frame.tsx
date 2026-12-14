@@ -11,7 +11,7 @@ type RouteContext = Readonly<{ active: boolean; openDetail: ((href: string) => v
 const Context = createContext<RouteContext>({ active: true, openDetail: null, returnToViewer: null });
 export function useViewerRoute() { return useContext(Context); }
 
-/** Retain at most one inert source page, only for its exact history pair. */
+/** Retain at most two inert source pages for exact, contiguous history entries. */
 export function ViewerRouteFrame({ renderPage }: { renderPage: (location: string) => ReactNode }) {
   const navigation = useNavigation();
   const getEntry = useMemo(() => {
@@ -28,21 +28,25 @@ export function ViewerRouteFrame({ renderPage }: { renderPage: (location: string
   const actual = useSyncExternalStore(navigation.subscribe, getEntry);
   const { key, location } = actual;
   const [shown, setShown] = useState<RouteEntry>(actual);
-  const [pair, setPair] = useState<ReturnPair | null>(null);
-  const valid = pair && (same(actual, pair.origin) || same(actual, pair.detail)) ? pair : null;
-  const crossing = !!valid && !same(shown, actual) && (same(shown, valid.origin) || same(shown, valid.detail)) && !reducedViewerMotion();
+  const [pairs,setPairs]=useState<readonly ReturnPair[]>([]);
+  const chain=pairs.length?[pairs[0]!.origin,...pairs.map(p=>p.detail)]:[];
+  const actualIndex=chain.findIndex(e=>same(e,actual));
+  const valid=actualIndex>=0;
+  const crossing=valid&&!same(shown,actual)&&chain.some(e=>same(e,shown))&&!reducedViewerMotion();
   const displayed = crossing ? shown : actual;
   useLayoutEffect(() => {
     if (!crossing) { if (!same(shown, actual)) setShown(actual); return; }
     const timer = setTimeout(() => setShown(actual), viewerMotion.fadeOut);
     return () => clearTimeout(timer);
   }, [key, location, shown, crossing]);
-  useLayoutEffect(() => { if (pair && !valid) setPair(null); }, [pair, valid]);
-  useLayoutEffect(() => {
-    if (!valid || !same(displayed, valid.origin) || crossing || !same(actual, valid.origin)) return;
-    const frame = requestAnimationFrame(() => window.scrollTo({ top: valid.scroll }));
-    return () => cancelAnimationFrame(frame);
-  }, [valid, displayed.key, displayed.location, crossing, key, location]);
+  useLayoutEffect(()=>{if(pairs.length&&!valid)setPairs([]);},[pairs,valid]);
+  useLayoutEffect(()=>{
+    if(!valid||crossing||!same(displayed,actual))return;
+    const saved=pairs.find(p=>same(p.origin,actual));
+    if(!saved)return;
+    const frame=requestAnimationFrame(()=>window.scrollTo({top:saved.scroll}));
+    return ()=>cancelAnimationFrame(frame);
+  },[pairs,valid,displayed.key,displayed.location,crossing,key,location]);
   function openDetail(href: string) {
     if (!navigation.getEntryKey || !navigation.back) { navigation.navigate(href); return; }
     const origin = { key: navigation.getEntryKey(), location: navigation.getLocation() };
@@ -51,14 +55,19 @@ export function ViewerRouteFrame({ renderPage }: { renderPage: (location: string
     // This is called from an explicit link action, never a render/effect.
     flushSync(() => {
       navigation.navigate(href);
-      setPair({ origin, detail: { key: navigation.getEntryKey!(), location: navigation.getLocation() }, scroll });
+      const next={origin,detail:{key:navigation.getEntryKey!(),location:navigation.getLocation()},scroll};
+      setPairs(old=>{
+        const index=old.findIndex(p=>same(p.detail,origin));
+        return [...(index>=0?old.slice(0,index+1):[]),next].slice(-2);
+      });
     });
   }
-  const entries = valid && !same(displayed, valid.origin) ? [valid.origin, displayed] : [displayed];
+  const displayedIndex=chain.findIndex(e=>same(e,displayed));
+  const entries=valid&&displayedIndex>=0?chain.slice(0,displayedIndex+1):[displayed];
   return <>{entries.map(entry => {
     const visible = same(entry, displayed);
     const active = visible && !crossing && same(entry, actual);
-    const returning = !!valid && active && same(entry, valid.detail);
+    const returning=valid&&active&&pairs.some(p=>same(entry,p.detail));
     return <Context.Provider key={entry.key} value={{ active, openDetail, returnToViewer: returning && navigation.back ? () => navigation.back!() : null }}>
       <div className="viewer-route-frame" hidden={!visible} inert={!active} data-route-fade={visible && valid ? crossing ? 'out' : 'in' : 'none'}>
         {renderPage(entry.location)}
@@ -67,7 +76,7 @@ export function ViewerRouteFrame({ renderPage }: { renderPage: (location: string
   })}</>;
 }
 
-export function ViewerBackLink({ className, children, fallbackHref='/posts' }: { className?: string; children: ReactNode; fallbackHref?:string }) {
+export function ViewerBackLink({ className, children, fallbackHref='/posts',returnLabel='返回圖片瀏覽器' }: { className?: string; children: ReactNode; fallbackHref?:string;returnLabel?:string }) {
   const { returnToViewer } = useViewerRoute();
-  return returnToViewer ? <button type="button" className={(className ?? 'text-link')+' viewer-back-link'} onClick={returnToViewer}>返回圖片瀏覽器</button> : <Link className={className ?? 'text-link'} href={fallbackHref}>{children}</Link>;
+  return returnToViewer ? <button type="button" className={(className ?? 'text-link')+' viewer-back-link'} onClick={returnToViewer}>{returnLabel}</button> : <Link className={className ?? 'text-link'} href={fallbackHref}>{children}</Link>;
 }

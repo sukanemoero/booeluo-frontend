@@ -17,7 +17,9 @@ export { refreshPlans } from '../../core/analysis-refresh.ts';
 export type { RefreshPlan } from '../../core/analysis-refresh.ts';
 export interface LiveAnalysisRead {
   read(ref:PostRef,context?:RequestContext):Promise<LiveEvidence>;
-  readAsset(id:string,revision:number|null,context?:RequestContext):Promise<LiveEvidence>;
+  readAsset(id:string,revision:number|null,context?:RequestContext,mode?:'image'|'advanced'|'full'):Promise<LiveEvidence>;
+  readObservations(id:string,revision:number,context?:RequestContext):Promise<readonly Evidence[]>;
+  readRelated(id:string,revision:number,context?:RequestContext):Promise<{regions:ReadPart<readonly RegionSet[]>;comparisons:ReadPart<{items:readonly Comparison[];hidden:number}>}>;
   setTransferApproval(id:string,revision:number,expectedActive:boolean,active:boolean,note:string,confirmed:boolean,context?:RequestContext):Promise<boolean>;
   refresh(id:string,revision:number,plan:RefreshPlan,key:string,approved:boolean,context?:RequestContext):Promise<{jobId:string;plan:string;revision:number}>;
 }
@@ -42,20 +44,26 @@ export function createLiveAnalysisRead(http: HttpClient & Partial<Pick<WritableJ
     try{const a=record(await http.get(`/v1/assets/${uuid(id)}/transfer-approval`,undefined,ctx));if(uuid(a.asset_id)!==id||a.scope!=='external_model'||typeof a.active!=='boolean')return invalidResponse();return a.active;}
     catch(e){if(e instanceof AppError&&e.code==='not_found')return false;throw e;}
   }
-  async function readAsset(id:string,requested:number|null,ctx?:RequestContext):Promise<LiveEvidence>{
+  async function readObservations(id:string,revision:number,ctx?:RequestContext){return mapEvidence(await http.get('/v1/assets/'+uuid(id)+'/observations',{revision,limit:200},ctx),id,revision);}
+  async function readRelated(id:string,revision:number,ctx?:RequestContext){
+    const base='/v1/assets/'+uuid(id);
+    const [regions,comparisons]=await Promise.all([part(http.get(base+'/regions',{revision,limit:20},ctx).then(v=>mapRegions(v,id,revision))),part(http.get(base+'/comparisons',{limit:20},ctx).then(v=>mapComparisons(v,id,revision)))]);
+    return {regions,comparisons};
+  }
+  async function readAsset(id:string,requested:number|null,ctx?:RequestContext,mode:'image'|'advanced'|'full'='full'):Promise<LiveEvidence>{
     const asset=await assetRead(id,ctx);const revision=requested??asset.currentRevision;
     if(!Number.isSafeInteger(revision)||revision<1||!asset.revisions.some(r=>r.revision===revision))throw new AppError('not_found','此 Revision 不在後端授權的資產中。');
     const base=`/v1/assets/${id}`;
     const [observations,snapshot,regions,comparisons,approval]=await Promise.all([
-      part(http.get(`${base}/observations`,{revision,limit:200},ctx).then(v=>mapEvidence(v,id,revision))),
-      part((async()=>{try{return mapSnapshot(await http.get(`${base}/snapshot`,{revision},ctx),id,revision);}catch(e){if(e instanceof AppError&&e.code==='not_found')return null;throw e;}})()),
-      part(http.get(`${base}/regions`,{revision,limit:20},ctx).then(v=>mapRegions(v,id,revision))),
-      part(http.get(`${base}/comparisons`,{limit:20},ctx).then(v=>mapComparisons(v,id,revision))),
-      part(approvalRead(id,ctx)),
+      mode==='full'?part(readObservations(id,revision,ctx)):Promise.resolve<ReadPart<readonly Evidence[]>>({value:[],error:null}),
+      mode!=='advanced'?part((async()=>{try{return mapSnapshot(await http.get(`${base}/snapshot`,{revision},ctx),id,revision);}catch(e){if(e instanceof AppError&&e.code==='not_found')return null;throw e;}})()):Promise.resolve<ReadPart<Snapshot|null>>({value:null,error:null}),
+      mode==='full'?part(http.get(`${base}/regions`,{revision,limit:20},ctx).then(v=>mapRegions(v,id,revision))):Promise.resolve(noPart<readonly RegionSet[]>()),
+      mode==='full'?part(http.get(`${base}/comparisons`,{limit:20},ctx).then(v=>mapComparisons(v,id,revision))):Promise.resolve(noPart<{items:readonly Comparison[];hidden:number}>()),
+      mode!=='image'?part(approvalRead(id,ctx)):Promise.resolve(noPart<boolean>()),
     ]);
     return {assetId:id,revision,asset,observations:observations.value??[],snapshot:snapshot.value,errors:[...(observations.error?['Observation: '+observations.error]:[]),...(snapshot.error?['Snapshot: '+snapshot.error]:[])],regions,comparisons,approval};
   }
-  return {readAsset,async read(ref,ctx){
+  return {readAsset,readObservations,readRelated,async read(ref,ctx){
     if (!/^[1-9][0-9]{0,15}$/.test(ref.postId) || !Number.isSafeInteger(Number(ref.postId))) throw new AppError('validation','圖片 ID 無效。');
     const p = record(await http.get(`/v1/booru/posts/${ref.postId}`, undefined, ctx));
     if (string(p.instance_id) !== ref.instanceId || String(integer(p.id)) !== ref.postId) throw new AppError('not_found','圖片識別不一致。');

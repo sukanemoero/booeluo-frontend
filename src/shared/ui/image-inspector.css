@@ -47,3 +47,13 @@
 /* The Post inspector and Asset inspector share content without nested card padding. */
 .image-inspector .image-inspector { padding: 0; }
 .image-inspector > div > .panel { border: 0; background: transparent; }
+
+/* Unified inspector: no nested tabs or outer cards around content fragments. */
+.image-detail-content{gap:12px}
+.image-detail-content h3{font-size:14px;margin:0}
+.image-detail-content .inspector-stack{gap:9px}
+.image-detail-disclosure{border-top:1px solid var(--border);padding:8px 0;min-width:0}
+.image-detail-disclosure>summary{cursor:pointer;font-weight:600;font-size:.875rem;min-height:32px;line-height:32px}
+.image-disclosure-body{padding:6px 0}
+.image-detail-tabs button{font-size:.875rem;padding-inline:9px}
+.image-detail-content>.inspector-stack{padding:0}

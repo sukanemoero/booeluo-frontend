@@ -1,20 +1,23 @@
 import { CorrectionPanel } from './CorrectionPanel.tsx';
 import type { KnowledgeCorrectionAPI } from './corrections.ts';
-import { ProcessingIndicator,useProcessingSummary } from '../image-recovery/ui.ts';
+import { ProcessingIndicator,useProcessingSummary,RelatedImages } from '../image-recovery/ui.ts';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { PostRef } from '../../core/contracts.ts';
+import type { AssetRef } from '../../core/contracts.ts';
 import { safeError } from '../../core/errors.ts';
 import { useRequest } from '../../shared/use-request.ts';
-import { Loading, OfflineState, PageHeader } from '../../shared/ui/common.tsx';
+import { Badge,Loading, OfflineState, PageHeader } from '../../shared/ui/common.tsx';
 import { Link } from '../../shared/navigation.tsx';
 import { TransferApprovalControl } from './TransferApprovalControl.tsx';
 import { refreshPlans } from './live.ts';
 import type { LiveAnalysisRead, LiveEvidence, RefreshPlan } from './live.ts';
 import { AnalysisWorkspace } from './AnalysisWorkspace.tsx';
+import { ImageDetail,type ImageDetailTab } from '../../shared/ui/ImageDetail.tsx';
+import { CollapsibleSection } from '../../shared/ui/Information.tsx';
+import { ContentRatingDetails } from '../../shared/ui/ContentRatingDetails.tsx';
 import { DeletionControls, useDeletionRecords } from '../library/ui.ts';
 import { deletionVisibility, type DeletionController } from '../library/index.ts';
-import type { ViewerRatingMode } from '../image-viewer/index.ts';
-import { ViewerBackLink } from '../image-viewer/ui.ts';
+import { viewerConcealed,type ViewerRatingMode } from '../image-viewer/index.ts';
+import { ViewerBackLink,useViewerRoute } from '../image-viewer/ui.ts';
 
 function RefreshControl({api,data,reload}:{api:LiveAnalysisRead;data:LiveEvidence;reload:()=>void}){
   const [plan,setPlan]=useState<RefreshPlan>('p2-semantic-v5-refresh'),[approved,setApproved]=useState(false),[busy,setBusy]=useState(false),[locked,setLocked]=useState(false),[message,setMessage]=useState(''),[jobId,setJobId]=useState<string|null>(null);
@@ -36,32 +39,53 @@ function RefreshControl({api,data,reload}:{api:LiveAnalysisRead;data:LiveEvidenc
   </section>;
 }
 export function ProcessingAdvancedControls({api,id,revision}:{api:LiveAnalysisRead;id:string;revision:number}){
-  const result=useRequest(useCallback((signal:AbortSignal)=>api.readAsset(id,revision,{signal}),[api,id,revision]));
+  const result=useRequest(useCallback((signal:AbortSignal)=>api.readAsset(id,revision,{signal},'advanced'),[api,id,revision]));
   if(result.phase==='loading')return <Loading/>;
   if(result.phase==='error')return <OfflineState error={result.error} retry={result.refresh}/>;
   const data=result.data;
   if(data.assetId!==id||data.revision!==revision||data.asset?.currentRevision!==revision||data.asset.lifecycle!=='active')return <p>目前資產版本已變更或不可用，進階操作停用。</p>;
   return <div className="inspector-stack"><TransferApprovalControl api={api} data={data} reload={result.refresh}/><RefreshControl key={id+':'+revision} api={api} data={data} reload={result.refresh}/></div>;
 }
-function AnalysisContent({api,data,reload,full=false,deletion=null,ratingDisplay='show',corrections=null}:{api:LiveAnalysisRead;data:LiveEvidence;reload:()=>void;full?:boolean;deletion?:DeletionController|null;ratingDisplay?:ViewerRatingMode;corrections?:KnowledgeCorrectionAPI|null}){
-  const records=useDeletionRecords(deletion);
+function CorrectionControls({data,corrections,reload}:{data:LiveEvidence;corrections:KnowledgeCorrectionAPI|null;reload:()=>void}){
   const asset=data.asset;
-  const target=asset?.post&&data.revision===asset.currentRevision?{ref:asset.post,asset:{assetId:asset.id,contentRevision:String(data.revision),generation:String(asset.generation)}}:null;
-  if(full&&deletionVisibility(records,asset?.post,asset?.id)!=='visible')return <DeletionControls controller={deletion} target={target}/>;
-  return <AnalysisWorkspace data={data} full={full} ratingDisplay={ratingDisplay} management={<>
-    {full&&<DeletionControls controller={deletion} target={target}/>}
-    {full&&corrections&&asset&&data.revision===asset.currentRevision&&asset.lifecycle==='active'&&asset.revisions.some(r=>r.revision===data.revision&&r.lifecycle==='active'&&r.storageState==='stored')&&<CorrectionPanel key={asset.id+':'+asset.generation+':'+(data.snapshot?.id??'none')} api={corrections} target={{assetId:asset.id,revision:asset.currentRevision,generation:asset.generation,snapshotId:data.snapshot?.id??null}} reload={reload}/>}
-  </>}/>;
+  if(!corrections||!asset||data.revision!==asset.currentRevision||asset.lifecycle!=='active'||!asset.revisions.some(r=>r.revision===data.revision&&r.lifecycle==='active'&&r.storageState==='stored'))return null;
+  return <CollapsibleSection title="人工修正分析成果"><CorrectionPanel key={asset.id+':'+asset.generation+':'+(data.snapshot?.id??'none')} api={corrections} target={{assetId:asset.id,revision:asset.currentRevision,generation:asset.generation,snapshotId:data.snapshot?.id??null}} reload={reload}/></CollapsibleSection>;
 }
-export function LiveAnalysisPanel({api,post}:{api:LiveAnalysisRead;post:PostRef}){
-  const {instanceId,postId}=post;
-  const result=useRequest(useCallback((signal:AbortSignal)=>api.read({instanceId,postId},{signal}),[api,instanceId,postId]));
-  return <section className="panel">{result.phase==='loading'?<Loading/>:result.phase==='error'?<OfflineState error={result.error} retry={result.refresh}/>:<AnalysisContent api={api} data={result.data} reload={result.refresh}/>}</section>;
+export function LiveAnalysisPanel({api,asset,tab,ratingDisplay='show',corrections=null}:{api:LiveAnalysisRead;asset:AssetRef|null;tab:ImageDetailTab;ratingDisplay?:ViewerRatingMode;corrections?:KnowledgeCorrectionAPI|null}){
+  const id=asset?.assetId??null,revision=asset?Number(asset.contentRevision):null;
+  const result=useRequest(useCallback((signal:AbortSignal)=>id&&revision!==null?api.readAsset(id,revision,{signal},'image'):Promise.resolve(null),[api,id,revision]));
+  if(!id||revision===null)return tab==='understanding'?<p className="muted">尚未取得圖片分析。</p>:null;
+  if(result.phase==='loading')return <Loading/>;
+  if(result.phase==='error')return <OfflineState error={result.error} retry={result.refresh}/>;
+  const data=result.data;
+  if(!data||data.assetId!==id||data.revision!==revision)return <p>圖片版本尚未確認。</p>;
+  if(data.asset?.lifecycle!=='active'||!data.asset.revisions.some(r=>r.revision===revision&&r.lifecycle==='active'))return <p>此資產版本目前不可用。</p>;
+  return <><AnalysisWorkspace api={api} data={data} tab={tab} nativePost ratingDisplay={ratingDisplay}/><div hidden={tab!=='understanding'} inert={tab!=='understanding'}><CorrectionControls data={data} corrections={corrections} reload={result.refresh}/></div></>;
 }
 export function AssetDetailPage({api,id,revision,deletion=null,ratingDisplay='show',corrections=null}:{api:LiveAnalysisRead;id:string;revision:number|null;deletion?:DeletionController|null;ratingDisplay?:ViewerRatingMode;corrections?:KnowledgeCorrectionAPI|null}){
-  const result=useRequest(useCallback((signal:AbortSignal)=>api.readAsset(id,revision,{signal}),[api,id,revision]));
-  const records=useDeletionRecords(deletion);
-  const visible=result.phase==='success'&&deletionVisibility(records,result.data.asset?.post,result.data.asset?.id)==='visible';
-  const processing=useProcessingSummary(result.data?.assetId??null,result.data?.revision??null,visible);
-  return <><ViewerBackLink>返回圖庫</ViewerBackLink><PageHeader eyebrow="LIBRARY / ASSET" title={id} description="資產版本、技術屬性與 AI 證據。" action={<div className="button-row">{visible&&<ProcessingIndicator summary={processing} iconOnly/>}<button className="button" onClick={result.refresh}>重新讀取</button></div>}/>{visible&&<ProcessingIndicator summary={processing}/>}<section className="panel">{result.phase==='loading'?<Loading/>:result.phase==='error'?<OfflineState error={result.error} retry={result.refresh}/>:<AnalysisContent api={api} data={result.data} reload={result.refresh} full deletion={deletion} ratingDisplay={ratingDisplay} corrections={corrections}/>}</section></>;
+  const [tab,setTab]=useState<ImageDetailTab>('overview');
+  const [original,setOriginal]=useState(false);
+  const result=useRequest(useCallback((signal:AbortSignal)=>api.readAsset(id,revision,{signal},'image'),[api,id,revision]));
+  const records=useDeletionRecords(deletion),route=useViewerRoute();
+  const data=result.phase==='success'?result.data:null,a=data?.asset??null,rev=data?.revision??null;
+  const current=!!a&&rev===a.currentRevision;
+  const visible=!!a&&deletionVisibility(records,a.post,a.id)==='visible'&&a.lifecycle==='active';
+  const concealed=!visible||viewerConcealed({rating:data?.snapshot?.content?.nsfw??null,requireRating:true},ratingDisplay);
+  const processing=useProcessingSummary(data?.assetId??null,rev,visible);
+  const indicatorProps=route.openDetail?{onOpen:route.openDetail}:{};
+  const target=a?.post&&current?{ref:a.post,asset:{assetId:a.id,contentRevision:String(rev),generation:String(a.generation)}}:null;
+  return <><ViewerBackLink>返回圖庫</ViewerBackLink>
+    <PageHeader eyebrow="LIBRARY / IMAGE" title={a?.post?'#'+a.post.postId:'Image '+id.slice(0,8)} description={rev===null?'':(current?'Revision ':'歷史 Revision ')+rev} action={<div className="button-row">{visible&&<ProcessingIndicator summary={processing} iconOnly {...indicatorProps}/>}<button className="button" onClick={result.refresh}>重新讀取</button></div>}/>
+    {result.phase==='loading'?<Loading/>:result.phase==='error'?<OfflineState error={result.error} retry={result.refresh}/>:data&&a&&rev!==null&&(!visible?<DeletionControls controller={deletion} target={target}/>:<ImageDetail tab={tab} onTab={setTab}
+      media={<>{!current?<p>歷史版本不顯示目前媒體。</p>:concealed?<p>依內容分級偏好遮蔽圖片。</p>:a.media.sample||a.media.preview||a.media.original?<img className={'live-original'+(original?' image-media-original':'')} src={(original?a.media.original:null)??a.media.sample??a.media.preview??a.media.original??undefined} alt="目前授權資產"/>:<p>尚未取得可讀取的授權圖片。</p>}
+      {!concealed&&current&&a.media.original&&<div className="button-row"><button type="button" className="button small-button" onClick={()=>setOriginal(v=>!v)}>{original?'適應視窗 / Sample':'顯示原始解析度'}</button><a className="button small-button" href={a.media.original} target="_blank" rel="noreferrer">開啟原圖</a></div>}</>}
+      summary={<><div className="inspector-heading"><Badge>{current?'目前版本':'歷史版本'}</Badge><span className="small muted">Revision {rev}</span></div><ProcessingIndicator summary={processing} {...indicatorProps}/></>}>
+      {tab==='overview'&&<ContentRatingDetails summary={data.snapshot?.content?.nsfw}/>}
+      {tab==='related'&&<><Link className="button small-button" href={'/search?asset='+a.id+'&revision='+rev}>搜尋相似圖片</Link><RelatedImages key={a.id+':'+rev} assetId={a.id} revision={rev}/></>}
+      {(!concealed||tab==='overview'||tab==='tags'||tab==='related')&&<AnalysisWorkspace api={api} data={data} tab={tab} ratingDisplay={ratingDisplay}/>}
+      {concealed&&tab==='understanding'&&<p>依內容分級偏好遮蔽分析內容。</p>}
+      <div hidden={tab!=='understanding'||concealed} inert={tab!=='understanding'||concealed}>{!concealed&&<CorrectionControls data={data} corrections={corrections} reload={result.refresh}/>}</div>
+      <div hidden={tab!=='overview'} inert={tab!=='overview'}><CollapsibleSection title="圖片管理"><DeletionControls controller={deletion} target={target}/></CollapsibleSection></div>
+    </ImageDetail>)}
+  </>;
 }

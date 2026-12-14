@@ -93,6 +93,7 @@ try {
   await selector.selectOption('show');
   await media.locator('img').waitFor();
   assert.equal(await page.getByRole('link',{name:'開啟原圖'}).count(),1);
+  await page.getByRole('button',{name:'概覽',exact:true}).click();
   await page.getByRole('button',{name:'詳細資料',exact:true}).click();
   await page.getByText('AI Content Rating',{exact:true}).waitFor();
   await selector.selectOption('conceal_high');
