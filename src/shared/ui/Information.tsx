@@ -19,15 +19,17 @@ type DisclosureProps = {
   children: ReactNode;
   defaultOpen?: boolean;
   animated?: boolean;
+  /** Read-only detail only: do not mount expensive children while closed. */
+  deferContent?: boolean;
 };
 
 /** Titles and summaries are display-only content, not interactive controls. */
-function Disclosure({ title, summary, children, open, onOpen, animated = false }: DisclosureProps & { open: boolean; onOpen: (open: boolean) => void }) {
+function Disclosure({ title, summary, children, open, onOpen, animated = false, deferContent = false }: DisclosureProps & { open: boolean; onOpen: (open: boolean) => void }) {
   const id = useId();
   const bodyRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const { moving, run } = useDisclosureMotion(animated);
-  const body = <div ref={bodyRef} className="information-disclosure-body" id={id} hidden={!open && !moving} inert={!open} aria-hidden={!open || undefined}>{children}</div>;
+  const body = <div ref={bodyRef} className="information-disclosure-body" id={id} hidden={!open && !moving} inert={!open} aria-hidden={!open || undefined}>{!deferContent||open||moving?children:null}</div>;
   return <div className={'information-disclosure' + (animated ? ' is-animated' : '')}>
     <button ref={buttonRef} type="button" className="information-disclosure-button" aria-expanded={open} aria-controls={id} aria-disabled={moving || undefined} onClick={() => run(() => {
       if (open && bodyRef.current?.contains(document.activeElement)) buttonRef.current?.focus({ preventScroll: true });

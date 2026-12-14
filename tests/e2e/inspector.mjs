@@ -11,10 +11,12 @@ try{
   const config=await(await context.request.get(new URL('/runtime-config.json',origin).href)).json();
   assert.equal(config.dataSource.mode,'offline');assert.equal(config.modules.analysis.enabled,true);
   const page=await context.newPage(),errors=[],writes=[],external=[],reads=[];
+  page.setDefaultTimeout(10000);
   page.on('pageerror',e=>errors.push(e.message));
   const asset='00000000-0000-4000-8000-000000000001',snap='00000000-0000-4000-8000-000000000002',obs='00000000-0000-4000-8000-000000000003',other='00000000-0000-4000-8000-000000000004';
   const prov={observation_id:obs,source_kind:'model',source_ref:'vision-fixture'};
-  const snapshot=revision=>({id:snap,asset_id:asset,revision,version:1,policy_version:'fixture',observation_ids:[obs],content:{caption:{...prov,text:'Snapshot adopted caption'},tags:[{tag:'night',namespace:'booru',state:'accepted_by_policy',evidence:[]}],tag_candidates:[{tag:'cold_light',namespace:'booru',state:'candidate',evidence:[]}],suppressed_tags:[],entities:[],classifications:[{...prov,value:{taxonomy:'vision-taxonomy-v2',domain:'illustration',understanding:{content_kind:'scene',real_person_count:'none',fictional_character_count:'one',facets:[{dimension:'appearance',state:'unknown',tags:[]},{dimension:'clothing',state:'present',tags:['black_dress']}],impressions:[{kind:'atmosphere',description:'Quiet mood',tags:['quiet'],evidence_tags:['black_dress']}]},subject_analysis:{coverage:'visible',subjects:[{id:'s1',kind:'character',box:[10,20,300,400],facets:[]}],relations:[]}}}]}});
+  const manyTags=Array.from({length:450},(_,i)=>({tag:'fixture_tag_'+i,namespace:'booru',state:'candidate',evidence:Array.from({length:16},()=>({...prov,score_kind:'uncalibrated',raw_score:0.314159}))}));
+  const snapshot=revision=>({id:snap,asset_id:asset,revision,version:1,policy_version:'fixture',observation_ids:[obs],content:{caption:{...prov,text:'Snapshot adopted caption'},tags:[{tag:'night',namespace:'booru',state:'accepted_by_policy',evidence:[]}],tag_candidates:[{tag:'cold_light',namespace:'booru',state:'candidate',evidence:[]},...manyTags],suppressed_tags:[],entities:[],classifications:[{...prov,value:{taxonomy:'vision-taxonomy-v2',domain:'illustration',understanding:{content_kind:'scene',real_person_count:'none',fictional_character_count:'one',facets:[{dimension:'appearance',state:'unknown',tags:[]},{dimension:'clothing',state:'present',tags:['black_dress']}],impressions:[{kind:'atmosphere',description:'Quiet mood',tags:['quiet'],evidence_tags:['black_dress']}]},subject_analysis:{coverage:'visible',subjects:[{id:'s1',kind:'character',box:[10,20,300,400],facets:[]}],relations:[]}}}]}});
   const post={id:1,instance_id:'demo',tags:['white_hair','artist_name','night','untyped','x'.repeat(180)],tag_types:{white_hair:'general',artist_name:'artist',night:'general'},rating:'s',width:512,height:768,source:'fixture',processing:{asset_id:asset,revision:2},media:{sample:'/v1/booru/posts/1/media/sample'}};
   const pixel=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3iUAAAAASUVORK5CYII=','base64');
   const originalPath=`/v1/assets/${asset}/media/original`;
@@ -77,6 +79,25 @@ try{
   await inspector.getByText('black dress',{exact:true}).waitFor();
   await page.getByRole('button',{name:'標籤',exact:true}).click();
   await inspector.getByText('booru:cold_light',{exact:true}).waitFor();
+  assert.equal(await inspector.getByTestId('snapshot-tag-evidence-list').count(),0,'closed evidence must not mount its list');
+  // Use the actual disclosure button for the candidate section; adopted list
+  // and suppressed list must remain unmounted.
+  const candidates=inspector.getByRole('button',{name:'逐標籤狀態與來源',exact:true}).last();
+  await candidates.click();
+  const list=inspector.getByTestId('snapshot-tag-evidence-list');
+  await list.waitFor();
+  assert.equal(await list.locator('ul.inspector-rows > li').count(),24);
+  assert.equal(await list.getByText('0.314159',{exact:false}).count(),0);
+  await list.getByRole('button',{name:/fixture_tag_0/}).click();
+  await list.getByText(/0\.314159/).first().waitFor();
+  await candidates.click();
+  assert.equal(await list.count(),0,'closing unmounts the raw evidence tree');
+  for(const label of ['概覽','結構與主體','意境','標籤','概覽']){
+    const button=page.getByRole('navigation',{name:'圖片資訊分頁'}).getByRole('button',{name:label,exact:true});
+    await button.click();
+    assert.equal(await button.getAttribute('aria-pressed'),'true');
+    assert.equal(await page.locator('.viewer-route-frame:not([hidden])[inert]').count(),0,'visible route cannot remain inert');
+  }
   assert.equal(reads.filter(p=>p===originalPath).length,0,'crop source is lazy until related view');
   await page.getByRole('button',{name:'關聯',exact:true}).click();
   const cropCard=inspector.locator('.region-crop-card').filter({hasText:'face'});
@@ -120,6 +141,15 @@ try{
   assert.equal(await historical.locator('canvas').count(),0);
   assert.equal(reads.filter(p=>p===originalPath).length,originalReadsBeforeHistory,'historical revisions cannot read current original for crops');
   assert.equal(reads.some(p=>p.endsWith('/crop')),false);
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await page.goto(new URL('/posts',origin).href);
+  await page.locator('.post-card[data-viewer-key]').first().click();
+  const viewer=page.getByRole('dialog',{name:'圖片瀏覽器'});await viewer.waitFor();
+  await viewer.getByRole('link',{name:/詳細資料/}).click();
+  await page.getByRole('navigation',{name:'圖片資訊分頁'}).waitFor();
+  assert.equal(await page.locator('dialog[open]').count(),0,'viewer releases modal lock before detail');
+  assert.equal(await page.locator('.viewer-route-frame:not([hidden])[inert]').count(),0);
+  await page.getByRole('navigation',{name:'圖片資訊分頁'}).getByRole('button',{name:'意境',exact:true}).click();
   assert.deepEqual(writes,[]);assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
   console.log('Image inspector fixture passed. No real backend or provider call was forwarded.');
 }finally{await browser.close();}

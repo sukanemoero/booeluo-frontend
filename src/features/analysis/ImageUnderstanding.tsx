@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { CollapsibleSection, PropertyList, TechnicalDetails } from '../../shared/ui/Information.tsx';
 import { TagChips } from '../../shared/ui/TagChips.tsx';
 import { Badge } from '../../shared/ui/common.tsx';
@@ -10,7 +11,7 @@ const contentKinds: Readonly<Record<string,string>> = { scene: '場景', screens
 const label = (labels: Readonly<Record<string,string>>, value: string | null) => value === null ? '未提供' : Object.hasOwn(labels,value) ? labels[value] ?? value : value;
 const shown = (v: string | number | boolean | null) => v === null ? '未提供' : String(v);
 export function ProvenanceDetails({ source }: { source: Provenance }) {
-  return <TechnicalDetails title="來源與觀察證據"><PropertyList items={[
+  return <TechnicalDetails title="來源與觀察證據" deferContent><PropertyList items={[
     ['來源', source.sourceKind], ['Source ref', source.sourceRef], ['Observation ID', source.observationId],
   ]} /></TechnicalDetails>;
 }
@@ -57,14 +58,31 @@ export function SnapshotUnderstanding({ content, view,showCaption=true }: { cont
     </section>)}
   </div>;
 }
+const EVIDENCE_PAGE=24;
+function TagEvidence({tag:t}:{tag:SnapshotTag}){
+  const [limit,setLimit]=useState(EVIDENCE_PAGE);
+  return <div className="inspector-stack">{t.evidence.slice(0,limit).map((e,j) => <PropertyList key={`${e.observationId}:${j}`} items={[[ 'Observation',e.observationId ],['來源',`${e.sourceKind} / ${e.sourceRef}`],['Score kind / raw',`${shown(e.scoreKind)} / ${shown(e.rawScore)}`],['Independent / Passes',`${shown(e.independent)} / ${shown(e.passes)}`], ...(e.ratingEvidence ? [['NSFW 分類', e.ratingEvidence.category], ['分類來源', e.ratingEvidence.source ?? '未提供'], ['正規化自', e.ratingEvidence.normalizedFrom ?? '—']] as const : [])]}/>)}
+    {t.evidence.length>limit&&<button type="button" className="button small-button" onClick={()=>setLimit(n=>n+EVIDENCE_PAGE)}>顯示更多來源（還有 {t.evidence.length-limit} 筆）</button>}
+  </div>;
+}
+function TagEvidenceList({tags}:{tags:readonly SnapshotTag[]}){
+  const [limit,setLimit]=useState(EVIDENCE_PAGE);
+  return <div className="inspector-stack" data-testid="snapshot-tag-evidence-list"><ul className="inspector-rows">
+    {tags.slice(0,limit).map((t,i)=><li key={t.namespace+':'+t.tag+':'+i}><CollapsibleSection title={t.tag} summary={t.namespace+' · '+t.state+' · '+t.evidence.length+' 筆證據'} deferContent><TagEvidence tag={t}/></CollapsibleSection></li>)}
+  </ul>{tags.length>limit&&<button type="button" className="button small-button" onClick={()=>setLimit(n=>n+EVIDENCE_PAGE)}>顯示更多標籤來源（還有 {tags.length-limit} 個）</button>}</div>;
+}
 function TagSection({ title, tags, note }: { title: string; tags: readonly SnapshotTag[] | null; note: string }) {
+  const [limit,setLimit]=useState(120);
   return <section className="inspector-stack"><div className="inspector-heading"><h3>{title}</h3><span className="muted small">{tags?.length ?? '未知'}</span></div><p className="muted small">{note}</p>
-    {tags === null ? <p>未回報。</p> : <><TagChips tags={tags.map(t => `${t.namespace ? `${t.namespace}:` : ''}${t.tag}`)} raw empty="沒有紀錄"/>{!!tags.length && <CollapsibleSection title="逐標籤狀態與來源"><ul className="inspector-rows">{tags.map((t,i) => <li key={`${t.namespace}:${t.tag}:${i}`}><CollapsibleSection title={t.tag} summary={`${t.namespace} · ${t.state} · ${t.evidence.length} 筆證據`}>{t.evidence.map((e,j) => <PropertyList key={`${e.observationId}:${j}`} items={[[ 'Observation',e.observationId ],['來源',`${e.sourceKind} / ${e.sourceRef}`],['Score kind / raw',`${shown(e.scoreKind)} / ${shown(e.rawScore)}`],['Independent / Passes',`${shown(e.independent)} / ${shown(e.passes)}`], ...(e.ratingEvidence ? [['NSFW 分類', e.ratingEvidence.category], ['分類來源', e.ratingEvidence.source ?? '未提供'], ['正規化自', e.ratingEvidence.normalizedFrom ?? '—']] as const : [])]}/>)}</CollapsibleSection></li>)}</ul></CollapsibleSection>}</>}
+    {tags === null ? <p>未回報。</p> : <><TagChips tags={tags.slice(0,limit).map(t => (t.namespace ? t.namespace+':' : '')+t.tag)} raw empty="沒有紀錄"/>
+      {tags.length>limit&&<button type="button" className="button small-button" onClick={()=>setLimit(n=>n+120)}>顯示更多標籤（還有 {tags.length-limit} 個）</button>}
+      {!!tags.length&&<CollapsibleSection title="逐標籤狀態與來源" deferContent><TagEvidenceList tags={tags}/></CollapsibleSection>}
+    </>}
   </section>;
 }
 export function SnapshotTags({ content }: { content: SnapshotContent | null }) {
   if (!content) return <p className="muted">尚未取得 Snapshot 標籤內容。</p>;
-  return <div className="inspector-stack"><TagSection title="Snapshot 已採用" tags={content.tags} note="融合結果，不等於 Booru 正式標籤或已寫回。"/><TagSection title="AI／其他候選標籤" tags={content.candidates} note="候選仍需依後端政策處理；不能當成正式 Tag。"/><CollapsibleSection title="已抑制標籤" summary={`${content.suppressed?.length ?? '未知'} 筆`}><TagSection title="抑制紀錄" tags={content.suppressed} note="保留政策及人工拒絕等來源紀錄。"/></CollapsibleSection></div>;
+  return <div className="inspector-stack"><TagSection title="Snapshot 已採用" tags={content.tags} note="融合結果，不等於 Booru 正式標籤或已寫回。"/><TagSection title="AI／其他候選標籤" tags={content.candidates} note="候選仍需依後端政策處理；不能當成正式 Tag。"/><CollapsibleSection title="已抑制標籤" deferContent summary={`${content.suppressed?.length ?? '未知'} 筆`}><TagSection title="抑制紀錄" tags={content.suppressed} note="保留政策及人工拒絕等來源紀錄。"/></CollapsibleSection></div>;
 }
 export function EntityMentions({ content }: { content: SnapshotContent | null }) {
   const entities = content?.entities;

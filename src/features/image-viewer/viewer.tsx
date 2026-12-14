@@ -117,8 +117,14 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
     if(closingRef.current)return;
     closingRef.current=true;setClosing(true);setVisible(false);
     request.current?.abort();request.current=null;
-    if(reducedViewerMotion()){after();return;}
-    closeTimer.current=setTimeout(after,viewerMotion.close);
+    const finish=()=>{
+      // Release the native modal's top-layer input lock before changing route.
+      const modal=dialog.current;
+      if(modal?.open)modal.close();
+      after();
+    };
+    if(reducedViewerMotion()){finish();return;}
+    closeTimer.current=setTimeout(finish,viewerMotion.close);
   }
   const adjacent=(direction:-1|1)=>adjacentViewerEntry(page.items,current,direction);
   const boundary=(direction:-1|1)=>direction===1?page.next:page.previous;

@@ -1,7 +1,6 @@
 import { createContext, useContext, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { Link, useNavigation } from '../../shared/navigation.tsx';
-import { reducedViewerMotion, viewerMotion } from './interaction.ts';
 import './viewer.css';
 
 type RouteEntry = Readonly<{ key: string; location: string }>;
@@ -27,26 +26,20 @@ export function ViewerRouteFrame({ renderPage }: { renderPage: (location: string
   }, [navigation]);
   const actual = useSyncExternalStore(navigation.subscribe, getEntry);
   const { key, location } = actual;
-  const [shown, setShown] = useState<RouteEntry>(actual);
   const [pairs,setPairs]=useState<readonly ReturnPair[]>([]);
   const chain=pairs.length?[pairs[0]!.origin,...pairs.map(p=>p.detail)]:[];
   const actualIndex=chain.findIndex(e=>same(e,actual));
   const valid=actualIndex>=0;
-  const crossing=valid&&!same(shown,actual)&&chain.some(e=>same(e,shown))&&!reducedViewerMotion();
-  const displayed = crossing ? shown : actual;
-  useLayoutEffect(() => {
-    if (!crossing) { if (!same(shown, actual)) setShown(actual); return; }
-    const timer = setTimeout(() => setShown(actual), viewerMotion.fadeOut);
-    return () => clearTimeout(timer);
-  }, [key, location, shown, crossing]);
+  // The current history entry is always interactive immediately. Do not
+  // leave a visible page inert while waiting for a transition timer.
   useLayoutEffect(()=>{if(pairs.length&&!valid)setPairs([]);},[pairs,valid]);
   useLayoutEffect(()=>{
-    if(!valid||crossing||!same(displayed,actual))return;
+    if(!valid)return;
     const saved=pairs.find(p=>same(p.origin,actual));
     if(!saved)return;
     const frame=requestAnimationFrame(()=>window.scrollTo({top:saved.scroll}));
     return ()=>cancelAnimationFrame(frame);
-  },[pairs,valid,displayed.key,displayed.location,crossing,key,location]);
+  },[pairs,valid,key,location]);
   function openDetail(href: string) {
     if (!navigation.getEntryKey || !navigation.back) { navigation.navigate(href); return; }
     const origin = { key: navigation.getEntryKey(), location: navigation.getLocation() };
@@ -62,14 +55,12 @@ export function ViewerRouteFrame({ renderPage }: { renderPage: (location: string
       });
     });
   }
-  const displayedIndex=chain.findIndex(e=>same(e,displayed));
-  const entries=valid&&displayedIndex>=0?chain.slice(0,displayedIndex+1):[displayed];
+  const entries=valid?chain.slice(0,actualIndex+1):[actual];
   return <>{entries.map(entry => {
-    const visible = same(entry, displayed);
-    const active = visible && !crossing && same(entry, actual);
+    const active=same(entry,actual);
     const returning=valid&&active&&pairs.some(p=>same(entry,p.detail));
     return <Context.Provider key={entry.key} value={{ active, openDetail, returnToViewer: returning && navigation.back ? () => navigation.back!() : null }}>
-      <div className="viewer-route-frame" hidden={!visible} inert={!active} data-route-fade={visible && valid ? crossing ? 'out' : 'in' : 'none'}>
+      <div className="viewer-route-frame" hidden={!active} inert={!active} data-route-fade={active&&valid?'in':'none'}>
         {renderPage(entry.location)}
       </div>
     </Context.Provider>;

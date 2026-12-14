@@ -451,3 +451,10 @@ and other advanced maintenance remain available on the complete Job page.
 The progress bar uses validated Job progress/state_counts only; unknown
 classification is neutral and historical job results are separate from current
 asset capability state. No new backend endpoint or direct provider access.
+
+Image inspector interaction: the current route is interactive immediately;
+retained history sources remain hidden/inert, and the floating viewer closes
+its native modal before navigation. Read-only raw tag/Observation evidence
+mounts only on disclosure, with bounded incremental lists. Main image
+analysis tabs and their direct presentation remain unchanged. This avoids
+building large hidden evidence trees during ordinary tab switches.
