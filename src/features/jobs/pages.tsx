@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { SideDrawer } from '../../shared/ui/SideDrawer.tsx';
 import { JobProgressBar } from '../../shared/ui/JobProgressBar.tsx';
 import { t } from '../../shared/text.ts';
-import { useRequest } from '../../shared/use-request.ts';
+import { useRequest,useRefreshingRequest } from '../../shared/use-request.ts';
 import { Link } from '../../shared/navigation.tsx';
 import { Badge, EmptyState, Loading, Notice, OfflineState, PageHeader } from '../../shared/ui/common.tsx';
 import { CollapsibleSection, CompactToolbar, CopyableValue, PropertyList, ResourceRow, SummaryStrip, TechnicalDetails } from '../../shared/ui/Information.tsx';
@@ -35,7 +35,7 @@ export function JobsPage({ api, limit, assetViewer=null, ratingDisplay='show', d
   const [assetInput,setAssetInput]=useState(''),[assetFilter,setAssetFilter]=useState('');
   const [cursors,setCursors]=useState<readonly (string|null)[]>([null]);
   const cursor=cursors.at(-1)??null;
-  const result=useRequest(useCallback((signal:AbortSignal)=>api.listJobs({limit,...(state==='all'?{}:{state}),...(assetFilter?{assetId:assetFilter}:{}),...(cursor?{cursor}:{})},{signal}),[api,limit,state,cursor,assetFilter]));
+  const result=useRefreshingRequest(useCallback((signal:AbortSignal)=>api.listJobs({limit,...(state==='all'?{}:{state}),...(assetFilter?{assetId:assetFilter}:{}),...(cursor?{cursor}:{})},{signal}),[api,limit,state,cursor,assetFilter]));
   const rows=result.phase==='success'?result.data.items:noJobs;
   const groups=useMemo(()=>groupJobs(rows),[rows]);
   const observed=useJobGroupObservations(groups,api,assetViewer);
@@ -57,10 +57,11 @@ export function JobsPage({ api, limit, assetViewer=null, ratingDisplay='show', d
     <CompactToolbar label="任務篩選">
       <label>任務狀態<select value={state} onChange={e=>{setState(jobStates.find(v=>v===e.target.value)??'all');setCursors([null]);}}><option value="all">全部</option>{jobStates.map(s=><option key={s} value={s}>{jobLabel(s)}</option>)}</select></label>
       <form className="jobs-asset-filter" onSubmit={e=>{e.preventDefault();if(validAsset){setAssetFilter(assetInput.trim().toLowerCase());setCursors([null]);}}}><label>Asset ID<input value={assetInput} maxLength={36} onChange={e=>setAssetInput(e.target.value)} placeholder="UUID"/></label><button type="submit" className="button" disabled={!validAsset}>篩選</button></form>
-      <button type="button" className="button" disabled={result.phase==='loading'} onClick={result.refresh}>{t.refresh}</button>
+      <button type="button" className="button" disabled={result.checking} onClick={result.refresh}>{t.refresh}</button>
     </CompactToolbar>
     {!validAsset&&<p className="small" role="status">請輸入有效 Asset UUID，或留空顯示全部。</p>}
-    <section className="panel panel-body">
+    <section className="panel panel-body" aria-busy={result.checking}>
+      {result.phase==='success'&&<p className="small muted processing-refresh-status" role="status">{result.checking?'正在更新工作列表；以下為最近取得的資料。':'最近取得的工作列表。'}</p>}
       {result.phase==='loading'?<Loading/>:result.phase==='error'?<OfflineState error={result.error} retry={result.refresh}/>:rows.length===0?<EmptyState icon="jobs"/>:<>
         <SummaryStrip label="本頁任務摘要" compact items={[{id:'images',label:'圖片／版本',value:groups.length},{id:'jobs',label:'任務',value:rows.length},{id:'active',label:'進行中',value:rows.filter(j=>['running','queued','pending','cancel_requested'].includes(j.state)).length},{id:'issues',label:'失敗／重試等待',value:rows.filter(hasJobIssues).length}]}/>
         {groups.map(group=>{
@@ -68,7 +69,7 @@ export function JobsPage({ api, limit, assetViewer=null, ratingDisplay='show', d
           const post=observation?.jobs.values().next().value?.post;
           const title=image?.title??(post?'Post #'+post.postId:'Asset '+group.assetId.slice(0,8));
           return <section className="job-image-group" key={group.key}>
-            <ResourceRow visual={image&&!blocked&&source?<Link href={assetHref(group)} aria-label="開啟已驗證圖片" data-viewer-key={group.key} onClick={e=>viewer.open(e,source,group.key)}><JobPreview image={image} ratingDisplay={ratingDisplay}/></Link>:<JobPreview image={image} ratingDisplay={ratingDisplay} blocked={blocked} pending={!observation}/>}
+            <ResourceRow visual={<JobPreview image={image} ratingDisplay={ratingDisplay} blocked={blocked} pending={result.checking||!observation||observation.checking} link={image&&!blocked&&source?{href:assetHref(group),key:group.key,onOpen:e=>viewer.open(e,source,group.key)}:null}/>}
               primary={title} secondary={<>Revision {group.revision} · {group.jobs.length} 個本頁任務{observation?.unavailable?' · 部分詳細資料未取得':''}</>}
               actions={<>{!blocked&&<Link className="button small-button" href={processingHref(group.assetId,group.revision)}>處理圖片</Link>}<TechnicalDetails title="Asset 識別"><CopyableValue label="Asset ID" value={group.assetId}/></TechnicalDetails>{image&&!blocked&&<Link className="button small-button" href={assetHref(group)}>圖片詳細資料</Link>}</>}/>
             <div className="jobs-group-rows">{group.jobs.map(summary=>{
@@ -81,7 +82,7 @@ export function JobsPage({ api, limit, assetViewer=null, ratingDisplay='show', d
           </section>;
         })}
       </>}
-      <CompactToolbar label="任務分頁"><button type="button" className="button" disabled={cursors.length===1||result.phase==='loading'} onClick={()=>setCursors(v=>v.slice(0,-1))}>上一頁</button><span>第 {cursors.length} 頁</span><button type="button" className="button" disabled={result.phase!=='success'||!result.data.nextCursor} onClick={()=>{if(result.phase==='success'&&result.data.nextCursor){const next=result.data.nextCursor;setCursors(v=>[...v,next]);}}}>下一頁</button></CompactToolbar>
+      <CompactToolbar label="任務分頁"><button type="button" className="button" disabled={cursors.length===1||result.checking} onClick={()=>setCursors(v=>v.slice(0,-1))}>上一頁</button><span>第 {cursors.length} 頁</span><button type="button" className="button" disabled={result.checking||result.phase!=='success'||!result.data.nextCursor} onClick={()=>{if(result.phase==='success'&&result.data.nextCursor){const next=result.data.nextCursor;setCursors(v=>[...v,next]);}}}>下一頁</button></CompactToolbar>
     </section>
     {drawer&&renderJob&&<SideDrawer title="工作詳情" href={jobHref(drawer)} busy={drawerBusy} onClose={()=>{setDrawer(null);result.refresh();}}>{renderJob(drawer,setDrawerBusy,result.refresh)}</SideDrawer>}
     <Notice>只統計目前頁面。詳細資料以最多三組並行讀取，狀態可能晚於列表快照；不代表整庫統計。已終止步驟不是成功率或推論百分比。</Notice>
@@ -117,7 +118,7 @@ export function JobDetailPage({api,events,id,initialTab,maintenance=null,adminWr
   const job=mismatch?null:view.job,blocked=busy||view.checking||view.error!==null||!!job&&job.cursor===uncertainCursor;
   const eligible=!embedded&&!!job&&jobPreviewEligible(job)&&!view.error;
   const imageId=eligible&&job?job.assetId:null,imageRevision=eligible&&job?job.revision:null;
-  const imageRead=useRequest(useCallback(async(signal:AbortSignal):Promise<ViewerImage|null>=>{
+  const imageRead=useRefreshingRequest(useCallback(async(signal:AbortSignal):Promise<ViewerImage|null>=>{
     if(!assetViewer||!imageId||imageRevision===null)return null;
     const key=imageId+':'+imageRevision;
     const image=await assetViewer(imageId,imageRevision,key,signal);
@@ -134,7 +135,7 @@ export function JobDetailPage({api,events,id,initialTab,maintenance=null,adminWr
     catch(error){if(pending.current===ctrl){const e=safeError(error);if(['acceptance_unknown','unavailable','timeout','offline','canceled','unknown'].includes(e.code))markUncertain(job.cursor);else{jobUncertainty(api).delete(id);setUncertainCursor(null);}setNotice(e.message);}}
     finally{if(pending.current===ctrl){pending.current=null;setBusy(false);refresh();onChanged?.();}}
   }
-  return <div className="operations-workspace">
+  return <div className="operations-workspace job-detail-workspace">
     {!embedded&&<><Link className="text-link back-link" href="/jobs">返回 Processing</Link>
     <PageHeader eyebrow="PROCESSING / JOB DETAIL" title={job?(image?.title??(job.post?'Post #'+job.post.postId:'Asset '+job.assetId.slice(0,8))):`Job ${id.slice(0,8)}`} description={job?`Job ${id.slice(0,8)} · Revision ${job.revision}`:t.jobHelp} action={<button className="button" disabled={busy} onClick={refresh}>{t.refresh}</button>}/></>}
     {mismatch&&<Notice>工作識別與來源不符，已停止顯示及操作。</Notice>}
@@ -142,7 +143,7 @@ export function JobDetailPage({api,events,id,initialTab,maintenance=null,adminWr
     {job&&view.error&&<Notice>暫時無法更新；以下為最後取得的快照。{view.error.message}</Notice>}
     {!job?<section className="panel">{mismatch?<p>無法確認工作識別。</p>:view.error?<OfflineState error={view.error} retry={refresh}/>:<Loading/>}</section>:<>
       <section className="panel panel-body operations-summary">
-        {embedded?<div className="processing-section-heading"><div><h3>{job.plan}</h3><span className="small muted">Revision {job.revision} · {jobDate(job.createdAt)}</span></div><button className="button small-button" disabled={busy||repairBusy} onClick={refresh}>{t.refresh}</button></div>:<ResourceRow visual={image&&source?<Link href={assetHref(job)} data-viewer-key={image.key} aria-label="開啟已驗證圖片" onClick={e=>viewer.open(e,source,image.key)}><JobPreview image={image} ratingDisplay={ratingDisplay}/></Link>:<JobPreview image={image} ratingDisplay={ratingDisplay} blocked={imageBlocked} pending={imageRead.phase==='loading'&&eligible}/>}
+        {embedded?<div className="processing-section-heading"><div><h3>{job.plan}</h3><span className="small muted">Revision {job.revision} · {jobDate(job.createdAt)}</span></div><button className="button small-button" disabled={busy||repairBusy} onClick={refresh}>{t.refresh}</button></div>:<ResourceRow visual={<JobPreview image={image} ratingDisplay={ratingDisplay} blocked={imageBlocked} pending={imageRead.checking&&eligible} link={image&&source?{href:assetHref(job),key:image.key,onOpen:e=>viewer.open(e,source,image.key)}:null}/>}
           primary={job.plan} secondary={<>建立：{jobDate(job.createdAt)} · 更新：{jobDate(job.updatedAt)}{job.finishedAt?' · 終止：'+jobDate(job.finishedAt):''}{jobWallTime(job)?' · 牆鐘耗時 '+jobWallTime(job):''}</>}
           actions={image&&source?<Link href={assetHref(job)} className="button small-button">圖片詳細資料</Link>:undefined}/>}
         {uncertainCursor===job.cursor&&<Notice>結果仍未確認；等待新的後端快照，不再送出相同操作。</Notice>}

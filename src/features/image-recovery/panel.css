@@ -27,7 +27,9 @@ a.processing-indicator:hover,a.processing-indicator:focus-visible{background:var
 .processing-overview{display:grid;gap:9px}
 .processing-overview-top,.processing-job-caption{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .processing-overview-main{flex:1;min-width:0;display:grid;gap:3px}
-.processing-thumb{width:48px;height:48px;object-fit:contain;border-radius:4px;background:var(--soft)}
+.processing-thumb{width:48px;height:48px;flex:0 0 48px;display:grid;place-items:center;color:var(--muted);border-radius:4px;background:var(--soft)}
+.processing-thumb > .icon{width:20px;height:20px}
+.processing-refresh-status{min-height:1.5em}
 .processing-stage-row{padding:8px 0;gap:8px}
 .processing-stage-main{flex:1 1 11rem}
 .processing-stage-icon{width:16px;height:16px;flex:none;color:var(--muted)}

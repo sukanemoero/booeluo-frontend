@@ -63,7 +63,9 @@ img[data-motion-ready="true"], .region-crop-preview canvas[data-ready="true"] {
        details[open] > :not(summary)) {
   animation: motion-content-enter var(--motion-list-duration) var(--motion-easing-standard) var(--motion-list-delay) backwards;
 }
-@keyframes motion-content-enter { from { opacity: .88; } to { opacity: 1; } }
+@keyframes motion-content-enter { from { opacity: .96; } to { opacity: 1; } }
+/* Live job snapshots update in place, not as repeated page entries. */
+:where(.jobs-workspace,.processing-workspace,.job-detail-workspace) :is(.information-resource-row,details[open] > :not(summary)) { animation: none; }
 
 /* Delay pointer-only hints; keyboard focus gets the hint immediately. */
 .process-track:hover .process-tooltip {

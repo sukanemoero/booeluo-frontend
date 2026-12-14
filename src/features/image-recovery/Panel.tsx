@@ -2,7 +2,7 @@ import { MotionImage } from '../../shared/ui/MotionImage.tsx';
 import { compareRelationshipScores,relationshipWithinLimit,type RelationshipScore } from '../../core/relationship-score.ts';
 import { useCallback,useEffect,useMemo,useRef,useState,type ReactNode,type MouseEvent } from 'react';
 import { Link } from '../../shared/navigation.tsx';
-import { useRequest } from '../../shared/use-request.ts';
+import { useRequest,useRefreshingRequest } from '../../shared/use-request.ts';
 import { safeError } from '../../core/errors.ts';
 import { PageHeader,Badge } from '../../shared/ui/common.tsx';
 import { useRecovery } from './context.tsx';
@@ -36,7 +36,7 @@ function openLink(event:MouseEvent<HTMLAnchorElement>,open:(()=>void)|undefined)
   event.preventDefault();open();
 }
 function useProcessingRead(api:RecoveryAPI,assetId:string){
-  return useRequest(useCallback((signal:AbortSignal)=>api.processing(assetId,{signal}),[api,assetId]));
+  return useRefreshingRequest(useCallback((signal:AbortSignal)=>api.processing(assetId,{signal}),[api,assetId]));
 }
 function useOverview(api:RecoveryAPI,assetId:string,revision:number,reload:number,poll:boolean){
   const [value,setValue]=useState<{page:HistoryPage|null;job:Job|null;error:string|null;detailError:string|null;checking:boolean}>({page:null,job:null,error:null,detailError:null,checking:true});
@@ -73,19 +73,20 @@ function ConnectedWorkspace({api,assetId,revision,back,advanced,renderAdvanced,r
   const [reload,setReload]=useState(0),[drawer,setDrawer]=useState<Job|null>(null);
   const status=useProcessingRead(api,assetId);
   const current=status.phase==='success'&&isCurrent(status.data,assetId,revision)?status.data:null;
-  const [backendBusy,setBackendBusy]=useState(false);
-  useEffect(()=>{if(status.phase==='success')setBackendBusy(!!current?.busy);if(status.phase==='error')setBackendBusy(false);},[status.phase,current]);
+  const backendBusy=!!current?.busy;
   const overview=useOverview(api,assetId,revision,reload,backendBusy||repairBusy);
   const refresh=useCallback(()=>{status.refresh();setReload(n=>n+1);},[status.refresh]);
   const refreshHistory=useCallback(()=>setReload(n=>n+1),[]);
   const previewAllowed=!locallyBlocked&&!!current&&current.storage==='stored'&&(!current.blocked||current.blocked==='another processing job is active');
   const imageKey=assetId+':'+revision;
-  const imageRead=useRequest(useCallback(async(signal:AbortSignal)=>{
+  const imageRead=useRefreshingRequest(useCallback(async(signal:AbortSignal)=>{
     if(!readImage||!previewAllowed)return null;
     const image=await readImage(assetId,revision,imageKey,signal);
     return image.key===imageKey&&image.asset?.assetId===assetId&&image.asset.contentRevision===String(revision)?image:null;
   },[readImage,previewAllowed,assetId,revision,imageKey]));
   const image=previewAllowed&&imageRead.phase==='success'?imageRead.data:null;
+  const preview=image&&!viewerConcealed(image,ratingDisplay)?image.preview:null;
+  const [failedPreview,setFailedPreview]=useState<string|null>(null);
   const [openError,setOpenError]=useState(''),[openingJob,setOpeningJob]=useState(false);
   const opening=useRef<AbortController|null>(null);
   useEffect(()=>()=>opening.current?.abort(),[]);
@@ -106,15 +107,17 @@ function ConnectedWorkspace({api,assetId,revision,back,advanced,renderAdvanced,r
   return <div className="operations-workspace processing-workspace">
     {back??<Link className="text-link" href="/jobs">返回 Processing</Link>}
     <PageHeader eyebrow="PROCESSING / IMAGE" title={locallyBlocked?'圖片處理':title} description={'Revision '+revision+' · '+assetId.slice(0,8)} action={<div className="button-row">
-      <button type="button" className="button small-button" disabled={blocked} onClick={refresh}><Icon name="refresh"/>重新讀取</button>
+      <button type="button" className="button small-button" disabled={blocked||status.checking} onClick={refresh}><Icon name="refresh"/>重新讀取</button>
       {!locallyBlocked&&<Link className="button small-button" href={'/asset/'+encodeURIComponent(assetId)+'?revision='+revision}>查看圖片</Link>}
-      {(renderAdvanced||advanced)&&<button type="button" className="button small-button" aria-expanded={advancedOpen} disabled={blocked||!!drawer||!!api.pending(assetId)} onClick={()=>{setAdvancedVisited(true);setAdvancedOpen(v=>!v);}}>⋯ 進階操作</button>}
+      {(renderAdvanced||advanced)&&<button type="button" className="button small-button" aria-expanded={advancedOpen} disabled={blocked||status.checking||!!drawer||!!api.pending(assetId)} onClick={()=>{setAdvancedVisited(true);setAdvancedOpen(v=>!v);}}>⋯ 進階操作</button>}
     </div>}/>
     {locallyBlocked?<p role="status">圖片處於刪除或待查證狀態；處理操作已停用。</p>:<>
       <section className="processing-overview panel panel-body">
         <div className="processing-overview-top">
-          {image?.preview&&!viewerConcealed(image,ratingDisplay)&&<MotionImage className="processing-thumb" src={image.preview} alt={image.title} loading="lazy" decoding="async"/>}
-          <div className="processing-overview-main"><strong>{processingLabels[summary]}</strong><span className="small muted">原圖儲存：{current?.storage==='stored'?'已儲存':current?.storage??'尚未確認'}{status.phase==='success'&&!current?' · 歷史版本':''}</span></div>
+          <div className="thumbnail-frame processing-thumb" data-testid="processing-thumbnail" title={image&&viewerConcealed(image,ratingDisplay)?'圖片已遮蔽':preview&&preview!==failedPreview?'已查證的縮圖':'縮圖未確認'}>
+            {preview&&preview!==failedPreview?<MotionImage src={preview} alt={image?.title??'圖片縮圖'} loading="lazy" decoding="async" onError={()=>setFailedPreview(preview)}/>:<Icon name="image"/>}
+          </div>
+          <div className="processing-overview-main"><strong>{processingLabels[summary]}</strong><span className="small muted">原圖儲存：{current?.storage==='stored'?'已儲存':current?.storage??'尚未確認'}{status.phase==='success'&&!current?' · 歷史版本':''}</span><span className="small muted processing-refresh-status" role="status">{status.checking?'正在更新狀態…':status.phase==='error'?'狀態未確認':'最近確認狀態'}</span></div>
           {latest&&<Link className="text-link small" href={jobLink(latest.id)} onClick={e=>openLink(e,open?()=>open(latest.id):undefined)}>查看最近工作 <Icon name="chevron"/></Link>}
         </div>
         {overview.error?<p role="status">工作紀錄未取得：{overview.error}</p>:overview.detailError?<p role="status">最近工作步驟未確認：{overview.detailError}</p>:latest?<><div className="processing-job-caption"><span className="small muted">最近取得的工作 · {latest.plan}</span><Badge tone={hasJobIssues(latest)?'warning':latest.state==='succeeded'?'good':'neutral'}>{latest.state==='succeeded'&&hasJobIssues(latest)?'部分完成':state(latest.state)}</Badge></div><JobProgressBar progress={latest.progress} stale={overview.checking}/></>:<p className="small muted">{overview.checking?'讀取工作紀錄…':'此版本尚無工作紀錄。'}</p>}
@@ -145,14 +148,14 @@ function RecoveryBody({api,assetId,revision,sourceJob,disabled=false,onBusyChang
   const [message,setMessage]=useState(''),[job,setJob]=useState<string|null>(null),[busy,setBusy]=useState(false);
   const [updates,setUpdates]=useState<BatchUpdate[]>([]);
   const [unresolved,setUnresolved]=useState<RecoveryIntent|null>(()=>api.pending(assetId));
-  useEffect(()=>{if(!busy)setUnresolved(api.pending(assetId));},[api,assetId,status.phase,busy]);
+  useEffect(()=>{if(!busy)setUnresolved(api.pending(assetId));},[api,assetId,status.phase,status.checking,busy]);
   const running=useRef<AbortController|null>(null);
   const live=useRef(true);
   useEffect(()=>{live.current=true;return()=>{live.current=false;running.current?.abort();};},[]);
   const refresh=status.refresh;
   const refreshAll=()=>{refresh();onChanged?.();};
-  useEffect(()=>{if(!current?.busy||busy)return;const timer=window.setTimeout(refresh,6000);return()=>window.clearTimeout(timer);},[current,busy,refresh]);
-  const allowed=!!current&&!current.busy&&!current.blocked&&current.storage==='stored'&&!busy&&!disabled&&!unresolved;
+  useEffect(()=>{if(!current?.busy||busy||status.checking)return;const timer=window.setTimeout(refresh,6000);return()=>window.clearTimeout(timer);},[current,busy,status.checking,refresh]);
+  const allowed=!status.checking&&!!current&&!current.busy&&!current.blocked&&current.storage==='stored'&&!busy&&!disabled&&!unresolved;
   const candidates=current?repairStages(current,sourceJob?.id):[];
   const visibleStages=current?(sourceJob?current.stages.filter(s=>s.latest?.jobId===sourceJob.id&&s.latest.state==='failed'):current.stages):[];
   const historical=sourceJob?.steps?.filter(s=>s.state==='failed'&&!visibleStages.some(stage=>stage.latest?.stepId===s.id))??[];
@@ -166,7 +169,7 @@ function RecoveryBody({api,assetId,revision,sourceJob,disabled=false,onBusyChang
     if(intents.length)setChoice(intents);
   }
   async function execute(intents:readonly RecoveryIntent[],replay=false){
-    if(running.current||disabled||!intents.length||(!replay&&(!allowed||api.pending(assetId))))return;
+    if(running.current||disabled||status.checking||!intents.length||(!replay&&(!allowed||api.pending(assetId))))return;
     if(replay&&(intents[0]?.revision!==revision||intents[0]?.assetId!==assetId||sourceJob&&intents[0]?.jobId!==sourceJob.id))return;
     const ctrl=new AbortController();running.current=ctrl;setBusy(true);onBusyChange?.(true);setChoice(null);setMessage('');setJob(null);setUpdates([]);
     try{
@@ -218,11 +221,12 @@ function RecoveryBody({api,assetId,revision,sourceJob,disabled=false,onBusyChang
   }
   return <div className="recovery-content">
     <div className="processing-section-heading"><h2>{sourceJob?'失敗階段修復':'待處理問題'}{current?' ('+visibleStages.filter(issue).length+')':''}</h2><div className="button-row">
-      {sourceJob&&<button type="button" className="button small-button" disabled={busy} onClick={refreshAll}>重新讀取</button>}
+      {sourceJob&&<button type="button" className="button small-button" disabled={busy||status.checking} onClick={refreshAll}>重新讀取</button>}
       <button type="button" className="button small-button" disabled={!allowed||candidates.length===0} onClick={selectBatch}>批次重試{candidates.length?' ('+candidates.length+')':''}</button>
     </div></div>
     {choice&&(choice.length>1||!visibleStages.some(s=>s.capability===choice[0]?.capability))&&confirmation}
     {status.phase==='loading'&&<p role="status">讀取處理狀態…</p>}
+    {current&&<p className="small muted processing-refresh-status" role="status">{status.checking?'重新確認中；以下為最近取得的狀態，暫停提交。':'已取得目前處理狀態。'}</p>}
     {status.phase==='error'&&<p role="status">{status.error.message}（重試資格未確認）</p>}
     {status.phase==='success'&&!current&&<p>圖片 Revision 已變更，歷史版本不可直接重試。</p>}
     {current&&<>
@@ -234,7 +238,7 @@ function RecoveryBody({api,assetId,revision,sourceJob,disabled=false,onBusyChang
     {historical.length>0&&<details><summary>原工作其餘失敗階段（{historical.length}，無已確認的修復資格）</summary><ul>{historical.map((s,i)=><li key={s.id??i}>{name(s.name)} · {s.errorCode??'失敗'} <button type="button" className="button small-button" disabled>重試</button></li>)}</ul><p className="small muted">目前狀態未將此原始 Step 宣告為可修復來源；不可推測或重跑歷史版本。</p></details>}
     {sourceJob&&!disabled&&<Link className="text-link" href={processingHref(assetId,revision)}>查看此圖片的所有處理階段與歷史</Link>}
     {busy&&<p role="status">正在提交或核對修復工作。離開頁面會停止後續批次提交，已受理工作仍由後端執行。</p>}
-    {unresolved&&<div className="recovery-confirm"><p>受理結果未知；只允許用原 Idempotency-Key 查證。</p><button type="button" className="button" disabled={busy||disabled||unresolved.revision!==revision||!!sourceJob&&unresolved.jobId!==sourceJob.id} onClick={()=>void execute([unresolved],true)}>使用原識別碼查證／提交</button></div>}
+    {unresolved&&<div className="recovery-confirm"><p>受理結果未知；只允許用原 Idempotency-Key 查證。</p><button type="button" className="button" disabled={busy||disabled||status.checking||unresolved.revision!==revision||!!sourceJob&&unresolved.jobId!==sourceJob.id} onClick={()=>void execute([unresolved],true)}>使用原識別碼查證／提交</button></div>}
     {message&&<p role="status">{message}</p>}{job&&<Link href={jobLink(job)} onClick={e=>openLink(e,onOpenJob?()=>onOpenJob(job):undefined)}>查看已受理工作</Link>}
     {updates.length>0&&<ul className="processing-stage-list">{updates.map(u=><li key={repairKey(u.intent)} className="processing-stage-row"><span>{name(u.intent.capability)} · {u.message}</span>{u.jobId&&<Link href={jobLink(u.jobId)} onClick={e=>openLink(e,onOpenJob?()=>onOpenJob(u.jobId!):undefined)}>查看工作</Link>}</li>)}</ul>}
   </div>;

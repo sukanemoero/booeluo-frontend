@@ -32,3 +32,14 @@ export function jobWallTime(job:Pick<Job,'createdAt'|'finishedAt'>):string|null 
   if(!Number.isFinite(ms)||ms<0)return null;
   return ms<1000?ms+' ms':(ms/1000).toFixed(1)+' s';
 }
+
+/** Preserve media only for the same asset/revision and a still eligible
+ * source job. An explicit failure or unknown newer security snapshot
+ * invalidates the old observation; same-cursor summaries may omit fields. */
+export function canRetainJobImage(group:JobGroup,source:Job,image:ViewerImage):boolean {
+  if(!matchingJobImage(group,group.key,image)||!jobPreviewEligible(source))return false;
+  return group.jobs.some(summary=>summary.id===source.id&&summary.assetId===source.assetId&&summary.revision===source.revision&&summary.plan===source.plan&&
+    (jobPreviewEligible(summary)||(matchingJob(summary,source)&&
+      (summary.securityState===null||summary.securityState==='passed')&&
+      (summary.storageState===null||summary.storageState==='stored')&&summary.imageStored!==false)));
+}
