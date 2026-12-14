@@ -26,7 +26,9 @@
 .inspector-facets, .inspector-rows { display: grid; gap: 0; list-style: none; margin: 0; padding: 0; min-width: 0; }
 .inspector-facets > li, .inspector-rows > li { padding: 8px 0; border-bottom: 1px solid var(--border); }
 .inspector-facets > li { display: grid; gap: 6px; }
-.inspector-subject-map { width: min(100%, 300px); height: auto; margin-inline: auto; color: var(--muted); background: var(--soft); }
+.inspector-subject-map { position: relative; width: 100%; max-width: 300px; aspect-ratio: 1 / 1; justify-self: center; box-sizing: border-box; overflow: hidden; contain: layout paint; border: 1px solid var(--muted); color: var(--muted); background: var(--soft); }
+.inspector-subject-box { position: absolute; box-sizing: border-box; border: 2px solid currentColor; min-width: 0; overflow: hidden; }
+.inspector-subject-box > span { position: absolute; top: 0; left: 0; max-width: 100%; font-size: 12px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--soft); color: var(--text); }
 .inspector-observation { margin: 0; }
 .inspector-stack .post-results { padding: 4px 0; grid-template-columns: repeat(auto-fill, minmax(min(130px, 100%), 1fr)); }
 .region-crop-card[data-expanded="true"] { grid-column: 1 / -1; }

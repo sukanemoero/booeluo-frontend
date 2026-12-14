@@ -74,6 +74,26 @@ try{
   await page.getByRole('button',{name:'結構與主體',exact:true}).click();
   await inspector.getByText('不確定',{exact:true}).first().waitFor();
   await inspector.getByText(/未提供維度/).first().waitFor();
+  const positionMap=inspector.getByTestId('subject-position-map');
+  await positionMap.waitFor();
+  assert.equal(await positionMap.locator('.inspector-subject-box').count(),1);
+  assert.equal(await positionMap.locator('svg').count(),0);
+  const mapSize=await positionMap.boundingBox();
+  assert.ok(mapSize&&mapSize.width>0&&mapSize.width<=300&&Math.abs(mapSize.width-mapSize.height)<1,'bounded square subject position map');
+  const boxStyle=await positionMap.locator('.inspector-subject-box').evaluate(e=>({left:e.style.left,top:e.style.top,width:e.style.width,height:e.style.height}));
+  assert.deepEqual(boxStyle,{left:'1%',top:'2%',width:'29%',height:'38%'});
+  for(const width of [320,768,1440]){
+    await page.setViewportSize({width,height:900});
+    for(let i=0;i<2;i++){
+      await page.getByRole('button',{name:'概覽',exact:true}).click({timeout:5000});
+      await page.getByRole('button',{name:'結構與主體',exact:true}).click({timeout:5000});
+      await positionMap.waitFor({timeout:5000});
+      await inspector.getByText('s1 · character',{exact:true}).waitFor({timeout:5000});
+      assert.equal(await page.locator('.viewer-route-frame:not([hidden])[inert]').count(),0);
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'structure view must fit viewport');
+    }
+  }
+  assert.equal(reads.some(p=>p.endsWith('/observations')||p.endsWith('/regions')||p.endsWith('/comparisons')),false,'structure tab uses the loaded snapshot');
   await page.getByRole('button',{name:'意境',exact:true}).click();
   await inspector.getByText('Quiet mood',{exact:true}).waitFor();
   await inspector.getByText('black dress',{exact:true}).waitFor();

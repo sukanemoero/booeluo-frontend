@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { groupTags, literalTag, selectedQuery, galleryTagSummary } from '../../src/features/library/tag-presentation.ts';
 import { mapSnapshot, mapSnapshotContent } from '../../src/features/analysis/snapshot-model.ts';
-import { imageDimensions, missingDimensions, facetStateLabel } from '../../src/features/analysis/understanding-presentation.ts';
+import { imageDimensions, missingDimensions, facetStateLabel,subjectPosition } from '../../src/features/analysis/understanding-presentation.ts';
 const asset='00000000-0000-4000-8000-000000000001', snap='00000000-0000-4000-8000-000000000002', obs='00000000-0000-4000-8000-000000000003';
 const provenance={observation_id:obs,source_kind:'model',source_ref:'vision-v3'};
 const raw={id:snap,asset_id:asset,revision:2,version:1,policy_version:'fusion-v1',observation_ids:[obs],content:{caption:{...provenance,text:'Adopted caption'},tags:[{tag:'night',namespace:'booru',state:'accepted_by_policy',evidence:[{...provenance,raw_score:.93421,score_kind:'uncalibrated',passes:true,independent:true}]}],tag_candidates:[{tag:'cold_light',namespace:'booru',state:'candidate',evidence:[]}],suppressed_tags:[{tag:'red_hair',namespace:'booru',state:'rejected_by_human',evidence:[]}],classifications:[{...provenance,value:{taxonomy:'vision-taxonomy-v2',understanding:{content_kind:'scene',real_person_count:'none',fictional_character_count:'one',facets:[{dimension:'appearance',state:'unknown',tags:[]},{dimension:'clothing',state:'present',tags:['black_dress']}],impressions:[{kind:'atmosphere',tags:['quiet'],description:'Quiet mood',evidence_tags:['black_dress']}]},subject_analysis:{coverage:'visible',subjects:[{id:'s1',kind:'character',box:[1,2,300,400],facets:[]}],relations:[]}}}],entities:[{ref:{entity_type:'character',namespace:'booru',name:'candidate_character'},state:'candidate',observation_ids:[obs]}]}};
@@ -47,4 +47,11 @@ test('old snapshots and missing lists remain unavailable, not invented empty evi
   assert.equal(mapSnapshotContent({})?.classifications,null);
   assert.deepEqual(mapSnapshotContent({classifications:[]})?.classifications,[]);
   assert.throws(()=>mapSnapshotContent({classifications:[{...provenance,value:{subject_analysis:{subjects:[{id:'s1',kind:'character'},{id:'s1',kind:'character'}]}}}]}));
+});
+
+test('subject position has finite bounded CSS geometry and rejects invalid proposals',()=>{
+  assert.deepEqual(subjectPosition([10,20,300,400]),{left:1,top:2,width:29,height:38});
+  assert.deepEqual(subjectPosition([0,0,1000,1000]),{left:0,top:0,width:100,height:100});
+  assert.deepEqual(subjectPosition([999,999,1000,1000]),{left:99.9,top:99.9,width:0.1,height:0.1});
+  for(const box of [null,undefined,[],[0,0,10],[0,0,0,10],[10,0,2,10],[-1,0,2,10],[0,0,1001,20],[0,0,NaN,20],[0,0,Infinity,20],[0.5,0,2,10]])assert.equal(subjectPosition(box),null);
 });
