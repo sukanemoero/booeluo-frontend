@@ -119,3 +119,9 @@
 .related-thumb img{display:block;width:100%;height:100%;object-fit:contain}
 .related-thumb-label{font-size:.78rem;overflow-wrap:anywhere}
 @media(max-width:520px){.related-thumb-card{flex-basis:calc((100% - 16px)/3)}}
+
+/* The left column remains single-axis as well, even when the original
+   changes from sample to verified annotation geometry. */
+.image-detail-layout .image-media{display:flex;flex-direction:column;align-items:stretch}
+.annotation-box:hover{background:transparent}
+.annotation-crop-select:focus-visible,.annotation-select:focus-visible,.annotation-box:focus-visible{outline:2px solid var(--text);outline-offset:2px}

@@ -21,6 +21,8 @@ try{
   const pixel=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3iUAAAAASUVORK5CYII=','base64');
   const originalPath=`/v1/assets/${asset}/media/original`;
   const regionSet='00000000-0000-4000-8000-000000000005', region='00000000-0000-4000-8000-000000000006', outside='00000000-0000-4000-8000-000000000007';
+  const relatedAsset='00000000-0000-4000-8000-000000000008',staleAsset='00000000-0000-4000-8000-000000000009';
+  const edge1='00000000-0000-4000-8000-000000000010',edge2='00000000-0000-4000-8000-000000000011';
   let originalMode='error';
   await page.route('**/*',route=>{
     const req=route.request(),url=new URL(req.url()),p=url.pathname;
@@ -39,6 +41,15 @@ try{
     if(p==='/v1/booru/posts')return json({instance_id:'demo',page:1,has_more:false,posts:[post]});
     if(p===`/v1/assets/${asset}`)return json({id:asset,current_revision:2,generation:1,lifecycle:'active',revisions:[{revision:1,lifecycle:'superseded',storage:{state:'stored'}},{revision:2,lifecycle:'active',storage:{state:'stored'}}],links:{media_original:originalPath,media_sample:`/v1/assets/${asset}/media/sample`},attributes:{measurements:[{revision:2,oriented_width:60,oriented_height:80}]},tags:{booru:{tags:post.tags}}});
     const rev=Number(url.searchParams.get('revision')??2);
+    if(p===`/v1/assets/${asset}/relationships`)return json({asset_id:asset,asset_revision:2,analysis_state:'computed',next_cursor:null,relationships:[
+      {id:edge1,relation:'SIMILAR_VISUAL',direction:'outgoing',verdict:'candidate',algorithm:'fixture',related_asset_id:relatedAsset,related_asset_revision:1},
+      {id:edge2,relation:'SIMILAR_VISUAL',direction:'outgoing',verdict:'candidate',algorithm:'fixture',related_asset_id:staleAsset,related_asset_revision:1},
+    ]});
+    if(p===`/v1/assets/${relatedAsset}`||p===`/v1/assets/${staleAsset}`){
+      const id=p.split('/').at(-1),current=id===relatedAsset?1:2;
+      return json({id,current_revision:current,generation:1,lifecycle:'active',revisions:[{revision:current,lifecycle:'active',storage:{state:'stored'}}],links:{media_preview:`/v1/assets/${id}/media/preview`,media_sample:`/v1/assets/${id}/media/sample`}});
+    }
+    if(p===`/v1/assets/${relatedAsset}/snapshot`)return json({...snapshot(rev),asset_id:relatedAsset});
     if(p===`/v1/assets/${asset}/snapshot`)return json(snapshot(rev));
     if(p===`/v1/assets/${asset}/observations`)return json({observations:[{id:other,asset_id:asset,revision:rev,kind:'caption',source_kind:'model',source_ref:'older-fixture',lifecycle:'active',value:{text:'Raw unadopted caption'},raw_score:.934216,score_kind:'uncalibrated'}]});
     if(p===`/v1/assets/${asset}/regions`)return json({region_sets:[{id:regionSet,asset_id:asset,revision:rev,detector_id:'fixture',outcome:'expanded',detected:true,source_width:60,source_height:80,regions:[
@@ -117,10 +128,30 @@ try{
   await inspector.locator('canvas[data-ready="true"]').first().waitFor();
   await inspector.getByRole('button',{name:'聚焦 s1 的裁切預覽',exact:true}).click();
   assert.equal(await overlay.getByRole('button',{name:'定位 s1',exact:true}).getAttribute('aria-pressed'),'true');
+  for(const width of [320,768,1440]){
+    await page.setViewportSize({width,height:900});
+    const image=await page.locator('.annotation-stage img').boundingBox(),layer=await overlay.boundingBox();
+    assert.ok(image&&layer&&Math.abs(image.x-layer.x)<1&&Math.abs(image.y-layer.y)<1&&Math.abs(image.width-layer.width)<1&&Math.abs(image.height-layer.height)<1,'overlay must match displayed original');
+    assert.ok(image.width>0&&Math.abs(image.width/image.height-60/80)<.02,'oriented aspect preserved');
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'subject tab fits viewport');
+  }
   await page.getByRole('button',{name:'概覽',exact:true}).click();
   assert.equal(await overlay.count(),0);
   originalMode='error';
   await page.getByRole('button',{name:'關聯',exact:true}).click();
+  const strip=page.getByTestId('related-image-strip');
+  const related=strip.locator('a[href="/asset/'+relatedAsset+'?revision=1"]');
+  await related.locator('img').waitFor();
+  const stale=strip.locator('a[href="/asset/'+staleAsset+'?revision=1"]');
+  await stale.getByText('縮圖未確認',{exact:true}).waitFor();
+  assert.equal(await stale.locator('img').count(),0);
+  assert.equal(reads.some(p=>p.startsWith('/v1/assets/'+staleAsset+'/media/')),false);
+  await related.click();
+  const relatedViewer=page.getByRole('dialog',{name:'圖片瀏覽器'});
+  await relatedViewer.waitFor();await relatedViewer.locator('.floating-image-viewport img').waitFor();
+  assert.equal(new URL(page.url()).pathname,'/posts/demo/1');
+  await relatedViewer.getByRole('button',{name:'關閉',exact:true}).click();
+  await relatedViewer.waitFor({state:'detached'});
   const cropCard=inspector.locator('.region-crop-card').filter({hasText:'face'});
   await cropCard.getByTestId('region-crop-preview').scrollIntoViewIfNeeded();
   await cropCard.getByText('授權原圖載入失敗。',{exact:true}).waitFor();

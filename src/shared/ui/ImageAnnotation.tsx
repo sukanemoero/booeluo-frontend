@@ -53,12 +53,13 @@ export function AnnotationCropSelect({item,children}:{item:Pick<AnnotationItem,'
   return <button type="button" className="annotation-crop-select" aria-label={'聚焦 '+item.label+' 的裁切預覽'} aria-pressed={active} disabled={!usable}
     style={active?{borderColor:item.color}:undefined} onClick={()=>context?.select(active?null:item.key)} onPointerEnter={()=>context?.hover(item.key)} onPointerLeave={()=>context?.hover(null)}>{children}</button>;
 }
-function OverlayImage({layer,alt,original}:{layer:AnnotationLayer;alt:string;original:boolean}){
+function OverlayImage({layer,alt,original,fallback}:{layer:AnnotationLayer;alt:string;original:boolean;fallback:ReactNode}){
   const context=useImageAnnotation();
   const [loaded,setLoaded]=useState(false),[failed,setFailed]=useState(false);
   const {width,height}=layer.size,ratio=width/height;
   const active=context?.hovered??context?.selected;
   const widthStyle=original?'min(100%, '+width+'px)':'min(100%, '+width+'px, '+78*ratio+'vh, '+1200*ratio+'px)';
+  if(failed)return <div className="annotation-media-stack">{fallback}<span className="small muted" role="status">原圖尺寸或讀取未確認，已停用標記。</span></div>;
   return <div className="annotation-media-stack">
     <div className="annotation-stage" style={{width:widthStyle,aspectRatio:width+'/'+height}}>
       <img src={layer.source} alt={alt} className="annotation-original" referrerPolicy="no-referrer" decoding="async"
@@ -74,11 +75,12 @@ function OverlayImage({layer,alt,original}:{layer:AnnotationLayer;alt:string;ori
         })}
       </div>}
     </div>
-    <div className="annotation-toolbar"><span className="small muted">{failed?'原圖尺寸或讀取未確認，已停用標記。':layer.mode==='subjects'?'AI 主體位置提議 · 對應授權原圖':'局部區域 · 對應授權原圖'}</span><button type="button" className="button small-button" disabled={!context?.selected} onClick={()=>context?.select(null)}>顯示全部</button></div>
+    <div className="annotation-toolbar"><span className="small muted">{layer.mode==='subjects'?'AI 主體位置提議 · 對應授權原圖':'局部區域 · 對應授權原圖'}</span><button type="button" className="button small-button" disabled={!context?.selected} onClick={()=>context?.select(null)}>顯示全部</button></div>
   </div>;
 }
 /** Only the active annotation tab can temporarily replace the sample with its exact original. */
-export function ImageDetailImage({src,alt,original}:{src:string;alt:string;original:boolean}){
+export function ImageDetailImage({src,alt,original,fallback}:{src:string|null;alt:string;original:boolean;fallback?:ReactNode}){
   const layer=useImageAnnotation()?.layer;
-  return layer?<OverlayImage key={layer.mode+':'+layer.source+':'+layer.size.width+':'+layer.size.height} layer={layer} alt={alt} original={original}/>:<img className={'live-original'+(original?' image-media-original':'')} src={src} alt={alt}/>;
+  const plain=src?<img className={'live-original'+(original?' image-media-original':'')} src={src} alt={alt}/>:fallback??<p>沒有可讀取的授權圖片。</p>;
+  return layer?<OverlayImage key={layer.mode+':'+layer.source+':'+layer.size.width+':'+layer.size.height} layer={layer} alt={alt} original={original} fallback={plain}/>:plain;
 }

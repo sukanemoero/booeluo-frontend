@@ -26,7 +26,7 @@ export function SubjectWorkspace({asset,revision,content}:{asset:AssetSummary;re
       // derivative, not a region crop. Legacy observations without its artifact
       // reference cannot be projected onto the original.
       const box=size&&c.sourceKind==='model'&&c.understanding?.subjectInputArtifactId?normalizedSubjectBox(subject.box,size):null;
-      return {key:c.observationId+':'+group+':'+subject.id,label:subject.id,color:annotationColor(index++),box,group,subject};
+      return {key:c.observationId+':'+group+':'+subject.id,label:(classifications?.length??0)>1?'來源 '+(group+1)+' · '+subject.id:subject.id,color:annotationColor(index++),box,group,subject};
     }));
   },[classifications,size]);
   const url=items.some(i=>i.box)?verifiedOriginal(asset,revision):null;
