@@ -1,5 +1,6 @@
 import { array, bool, integer, invalidResponse, record, string, uuid, type JsonClient } from '../../infrastructure/http/client.ts';
 import { safeError, AppError } from '../../core/errors.ts';
+import { relationshipScore } from '../../core/relationship-score.ts';
 import type { RequestContext } from '../../core/contracts.ts';
 import { createLiveJobsAPI,mapJob } from '../jobs/index.ts';
 
@@ -25,7 +26,7 @@ export type ProcessingStage = Processing['stages'][number];
 export function mapRelationships(v: unknown) {
   const r=record(v);
   return {assetId:uuid(r.asset_id),revision:integer(r.asset_revision),state:string(r.analysis_state),next:optional(r.next_cursor),
-    items:array(r.relationships??[]).map(v=>{const e=record(v);return {id:uuid(e.id),relation:string(e.relation),direction:string(e.direction),verdict:string(e.verdict),algorithm:string(e.algorithm),assetId:uuid(e.related_asset_id),revision:integer(e.related_asset_revision)};})};
+    items:array(r.relationships??[]).map(v=>{const e=record(v);return {id:uuid(e.id),relation:string(e.relation),direction:string(e.direction),verdict:string(e.verdict),algorithm:string(e.algorithm),assetId:uuid(e.related_asset_id),revision:integer(e.related_asset_revision),score:relationshipScore(string(e.algorithm),e.evidence)};})};
 }
 export type RecoveryIntent = Readonly<{assetId:string;revision:number;generation:number;capability:string;mode:'retry'|'reprocess';jobId?:string;stepId?:string;key:string}>;
 export function createRecoveryAPI(http: JsonClient) {

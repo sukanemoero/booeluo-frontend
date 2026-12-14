@@ -43,10 +43,9 @@ export function SubjectWorkspace({asset,revision,content}:{asset:AssetSummary;re
       {items.filter(i=>i.group===group).map(item=><article key={item.key} className="inspector-stack image-result-group" data-annotation-key={item.key}>
         <div className="annotation-result-row">
           <div className="annotation-crop-column">{size&&item.box?<AnnotationCropSelect item={item}><CropPreview size={size} box={item.box} source={source} label={item.label}/></AnnotationCropSelect>:<div className="annotation-missing-preview small muted">{subjectPosition(item.subject.box)?'位置尚未核對':'未定位'}</div>}</div>
-          <div className="annotation-row-details inspector-stack"><AnnotationSelect item={item}>{item.label} · {item.subject.kind}</AnnotationSelect><span className="small muted">{subjectPosition(item.subject.box)?'AI 位置提議':'未定位'}</span></div>
+          <div className="annotation-row-details inspector-stack"><AnnotationSelect item={item}>{item.label} · {item.subject.kind}</AnnotationSelect>{subjectPosition(item.subject.box)&&item.subject.box&&<small className="annotation-coordinates" data-testid="subject-coordinates" title="模型正規化位置提議，非原圖像素">{item.subject.box.slice(0,2).join(', ')} → {item.subject.box.slice(2).join(', ')} · 0–1000</small>}</div>
         </div>
         <FacetRows facets={item.subject.facets} expected={subjectDimensions}/>
-        <TechnicalDetails title="位置座標"><p>{item.subject.box?.join(', ')??'未定位'}</p></TechnicalDetails>
       </article>)}
       {c.understanding.relations.length>0&&<section className="inspector-stack"><h4>主體關係</h4><ul className="inspector-rows">{c.understanding.relations.map((r,i)=><li key={i}>{r.from} → {r.kind} → {r.to}</li>)}</ul></section>}
       <TechnicalDetails title="主體分析版本"><PropertyList items={[[ 'Taxonomy',c.understanding.subjectTaxonomy??'未提供' ],['Input artifact',c.understanding.subjectInputArtifactId??'未提供']]}/></TechnicalDetails>

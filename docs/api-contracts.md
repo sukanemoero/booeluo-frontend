@@ -469,3 +469,18 @@ Snapshot adopted, candidate and suppressed tag lists group by the exact backend 
 
 ### Main inspector facet visibility
 Structure and subject tabs show only present facets with non-blank tags. Absent, unknown, not-applicable and empty dimensions are omitted from the main presentation; an entirely empty subject facet list renders no placeholder rows. Diagnostic Observation views retain every original state, tag and missing-dimension explanation. This is a read-only presentation filter, not a change to Snapshot fusion, evidence, taxonomy or processing.
+
+### Focus inspector and thresholded relationships
+Subject/Region coordinates are small inline read-only metadata under the title:
+normalized model edges (0–1000) versus oriented-original pixel boxes. Empty
+region sets, entity groups and comparison lists are omitted; failures and
+actual evidence remain accessible. The main picture shades to 40% after a
+150ms stable-view debounce; then boxes scale .8–1 and fade in over 100ms
+with 25ms staggering capped at 100ms. Selection and tab changes are immediate.
+Only verified same-source geometry may briefly fade out; stale/invalidated
+media never remains interactive. Reduced motion skips entry/exit animations.
+Nonessential crop decoding is canceled before launch on rapid tab changes.
+The backend filters visual-embedding distances before pagination and sorts
+within space. The frontend reads typed distance/fingerprint evidence, displays
+raw distances (not percentages) and discards scores beyond an explicitly
+returned maximum. It does not guess a legacy backend's metric or cutoff.

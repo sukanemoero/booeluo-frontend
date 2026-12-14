@@ -111,7 +111,8 @@ export function SnapshotTags({ content }: { content: SnapshotContent | null }) {
   if (!content) return <p className="muted">尚未取得 Snapshot 標籤內容。</p>;
   return <div className="inspector-stack"><TagSection title="Snapshot 已採用" tags={content.tags} note="融合結果，不等於 Booru 正式標籤或已寫回。"/><TagSection title="AI／其他候選標籤" tags={content.candidates} note="候選仍需依後端政策處理；不能當成正式 Tag。"/><CollapsibleSection title="已抑制標籤" deferContent summary={`${content.suppressed?.length ?? '未知'} 筆`}><TagSection title="抑制紀錄" tags={content.suppressed} note="保留政策及人工拒絕等來源紀錄。"/></CollapsibleSection></div>;
 }
-export function EntityMentions({ content }: { content: SnapshotContent | null }) {
+export function EntityMentions({ content,omitEmpty=false }: { content: SnapshotContent | null;omitEmpty?:boolean }) {
   const entities = content?.entities;
+  if(omitEmpty&&!entities?.length)return null;
   return <section className="inspector-stack"><h3>實體關聯</h3><p className="muted small">以下為 Snapshot 的實體提及與狀態；候選不代表已確認角色身分、作品或合併。</p>{entities == null ? <p>尚未取得實體資料。</p> : entities.length ? entities.map((e,i) => <CollapsibleSection key={`${e.nodeId ?? e.anonymousKey ?? e.name}:${i}`} title={e.name ?? '匿名實體'} summary={`${e.type} · ${e.namespace} · ${e.state}`}><PropertyList items={[[ 'Node ID',e.nodeId ?? '未提供' ],['Anonymous key',e.anonymousKey ?? '未提供'],['Observation IDs',e.observationIds.join(' · ') || '未提供'],['Ambiguous candidates',e.ambiguous.join(' · ') || '—']]}/></CollapsibleSection>) : <p>沒有回報實體關聯。</p>}</section>;
 }

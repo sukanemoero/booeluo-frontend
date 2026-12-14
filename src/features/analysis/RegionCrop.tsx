@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { annotationMotion } from '../../core/annotation-motion.ts';
 import { AnnotationCropSelect,type AnnotationItem } from '../../shared/ui/ImageAnnotation.tsx';
 import type { Region, RegionSet } from './evidence-model.ts';
 import { planRegionCrop, validRegionGeometry, REGION_CROP_THUMB_EDGE, REGION_CROP_EXPANDED_EDGE, type RegionCropPlan } from './region-crop.ts';
@@ -14,18 +15,20 @@ export function useRegionCropSource(url: string | null): SourceResult {
     setLoaded(null);
     if (!url) return;
     let active = true;
-    const image = new Image();
-    image.decoding = 'async';
-    image.referrerPolicy = 'no-referrer';
-    image.src = url;
-    void image.decode().then(() => {
-      if (active) setLoaded({ url, attempt, state: { kind: 'ready', image } });
-    }).catch(() => {
-      if (active) setLoaded({ url, attempt, state: { kind: 'error' } });
-    });
-    return () => {
-      active = false;
-      image.removeAttribute('src');
+    let image:HTMLImageElement|undefined;
+    // Nonessential original decode is canceled if a user merely passes
+    // through the tab; the tab contents and ordinary API reads stay immediate.
+    const timer=setTimeout(()=>{
+      const next=new Image();image=next;
+      next.decoding='async';next.referrerPolicy='no-referrer';next.src=url;
+      void next.decode().then(()=>{
+        if(active)setLoaded({url,attempt,state:{kind:'ready',image:next}});
+      }).catch(()=>{
+        if(active)setLoaded({url,attempt,state:{kind:'error'}});
+      });
+    },annotationMotion.settle);
+    return ()=>{
+      active=false;clearTimeout(timer);image?.removeAttribute('src');
     };
   }, [url, attempt]);
   const state: SourceState = !url ? { kind: 'unavailable' }

@@ -42,8 +42,8 @@ try{
     if(p===`/v1/assets/${asset}`)return json({id:asset,current_revision:2,generation:1,lifecycle:'active',revisions:[{revision:1,lifecycle:'superseded',storage:{state:'stored'}},{revision:2,lifecycle:'active',storage:{state:'stored'}}],links:{media_original:originalPath,media_sample:`/v1/assets/${asset}/media/sample`},attributes:{measurements:[{revision:2,oriented_width:60,oriented_height:80}]},tags:{booru:{tags:post.tags}}});
     const rev=Number(url.searchParams.get('revision')??2);
     if(p===`/v1/assets/${asset}/relationships`)return json({asset_id:asset,asset_revision:2,analysis_state:'computed',next_cursor:null,relationships:[
-      {id:edge1,relation:'SIMILAR_VISUAL',direction:'outgoing',verdict:'candidate',algorithm:'fixture',related_asset_id:relatedAsset,related_asset_revision:1},
-      {id:edge2,relation:'SIMILAR_VISUAL',direction:'outgoing',verdict:'candidate',algorithm:'fixture',related_asset_id:staleAsset,related_asset_revision:1},
+      {id:edge1,relation:'SIMILAR_VISUAL',direction:'outgoing',verdict:'candidate',algorithm:'visual-embedding:fixture',related_asset_id:relatedAsset,related_asset_revision:1,evidence:{score_kind:'distance',raw_score:0.041,metric:'cosine',max_distance:0.30,space_id:'fixture',rank:0}},
+      {id:edge2,relation:'SIMILAR_VISUAL',direction:'outgoing',verdict:'candidate',algorithm:'visual-embedding:fixture',related_asset_id:staleAsset,related_asset_revision:1,evidence:{score_kind:'distance',raw_score:0.128,metric:'cosine',max_distance:0.30,space_id:'fixture',rank:1}},
     ]});
     if(p===`/v1/assets/${relatedAsset}`||p===`/v1/assets/${staleAsset}`){
       const id=p.split('/').at(-1),current=id===relatedAsset?1:2;
@@ -135,6 +135,8 @@ try{
   originalMode='success';
   await page.getByRole('button',{name:'主體',exact:true}).click();
   const overlay=page.getByTestId('image-annotation-layer');
+  await page.getByTestId('subject-coordinates').first().waitFor();
+  assert.equal(await page.getByTestId('subject-coordinates').first().textContent(),'10, 20 → 300, 400 · 0–1000');
   await overlay.waitFor();assert.equal(await overlay.getAttribute('data-mode'),'subjects');
   const subjectFacets=page.getByTestId('subject-workspace').locator('.inspector-facets > li');
   await subjectFacets.getByText('pink hair',{exact:true}).waitFor();
@@ -159,6 +161,7 @@ try{
   const strip=page.getByTestId('related-image-strip');
   const related=strip.locator('a[href="/asset/'+relatedAsset+'?revision=1"]');
   await related.locator('img').waitFor();
+  assert.equal(await related.getByTestId('relationship-score').textContent(),'距離 0.041');
   const stale=strip.locator('a[href="/asset/'+staleAsset+'?revision=1"]');
   await stale.getByText('縮圖未確認',{exact:true}).waitFor();
   assert.equal(await stale.locator('img').count(),0);
@@ -170,6 +173,8 @@ try{
   await relatedViewer.getByRole('button',{name:'關閉',exact:true}).click();
   await relatedViewer.waitFor({state:'detached'});
   const cropCard=inspector.locator('.region-crop-card').filter({hasText:'face'});
+  await cropCard.getByTestId('region-coordinates').waitFor();
+  assert.equal(await inspector.getByRole('heading',{name:'圖片比較',exact:true}).count(),0);
   await cropCard.getByTestId('region-crop-preview').scrollIntoViewIfNeeded();
   await cropCard.getByText('授權原圖載入失敗。',{exact:true}).waitFor();
   originalMode='oriented';
@@ -193,6 +198,26 @@ try{
   assert.equal(await invalid.locator('canvas').count(),0);
   assert.equal(await invalid.getByRole('link',{name:'查看後端 Crop Artifact'}).count(),1);
   assert.equal(reads.some(p=>p.endsWith('/crop')),false,'no automatic backend crop read, even with artifact_id');
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  const tabs=page.getByRole('navigation',{name:'圖片資訊分頁'});
+  // Synchronous actions do not wait for motion to settle.
+  await tabs.getByRole('button',{name:'概覽',exact:true}).click();
+  await tabs.getByRole('button',{name:'主體',exact:true}).click();
+  await tabs.getByRole('button',{name:'概覽',exact:true}).click();
+  assert.equal(await tabs.getByRole('button',{name:'概覽',exact:true}).getAttribute('aria-pressed'),'true');
+  assert.equal(await overlay.count(),0);
+  await page.waitForTimeout(350);
+  assert.equal(await page.locator('.annotation-ghost').count(),0);
+  assert.equal(await page.locator('.annotation-shade[data-dark="true"]').count(),0);
+  await tabs.getByRole('button',{name:'主體',exact:true}).click();
+  await overlay.waitFor();
+  await page.waitForFunction(()=>document.querySelector('[data-testid="image-annotation-layer"]')?.getAttribute('data-revealed')==='true');
+  assert.equal(await page.locator('.annotation-shade').getAttribute('data-dark'),'true');
+  await tabs.getByRole('button',{name:'概覽',exact:true}).click();
+  assert.equal(await overlay.count(),0,'leaving immediately removes interactive boxes');
+  await page.waitForTimeout(250);
+  assert.equal(await page.locator('.annotation-stage').count(),0);
+  await page.emulateMedia({reducedMotion:'reduce'});
   originalMode='mismatch';
   await page.getByRole('button',{name:'概覽',exact:true}).click();
   assert.equal(await inspector.locator('canvas').count(),0,'leaving the view releases canvases');
