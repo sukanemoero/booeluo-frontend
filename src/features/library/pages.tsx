@@ -1,6 +1,6 @@
 import { FavoritedByPanel } from './FavoritedByPanel.tsx';
 import type { FavoritedByAPI } from './favorited-by.ts';
-import { RecoveryPanel } from '../image-recovery/ui.ts';
+import { ProcessingIndicator,useProcessingSummary,RelatedImages } from '../image-recovery/ui.ts';
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { Link, useNavigate } from '../../shared/navigation.tsx';
@@ -136,9 +136,10 @@ export function PostDetailPage({ api, refId, analysis, ratingDisplay, onRatingDi
   const deleted=useDeletionRecords(deletion);
   const deletionBlocked=deletionVisibility(deleted,refId,result.data?.asset?.assetId)!=='visible'||result.data?.status==='deleted';
   const concealed = deletionBlocked || result.phase === 'success' && concealContentRating(result.data.nsfw, ratingDisplay);
+  const processing=useProcessingSummary(result.data?.asset?.assetId??null,result.data?.asset?Number(result.data.asset.contentRevision):null,result.phase==='success'&&!deletionBlocked);
   return <>
     <ViewerBackLink className="text-link back-link">{t.back}</ViewerBackLink>
-    <PageHeader eyebrow="POST DETAIL" title={`#${refId.postId}`} description={refId.instanceId} action={<button type="button" className="button" onClick={result.refresh}>重新讀取</button>} />
+    <PageHeader eyebrow="POST DETAIL" title={`#${refId.postId}`} description={refId.instanceId} action={<div className="button-row">{result.phase==='success'&&!deletionBlocked&&<ProcessingIndicator summary={processing} iconOnly/>}<button type="button" className="button" onClick={result.refresh}>重新讀取</button></div>} />
     <ContentRatingControl ratingDisplay={ratingDisplay} onRatingDisplayChange={onRatingDisplayChange} />
     {result.phase === 'loading' ? <Loading /> : result.phase === 'error' ? <div className="panel"><OfflineState error={result.error} retry={result.refresh} /></div> : <div className="image-workspace"><div className="image-detail-layout">
       <div className="panel image-media">
@@ -148,7 +149,8 @@ export function PostDetailPage({ api, refId, analysis, ratingDisplay, onRatingDi
       </div>
       <section className="panel image-inspector inspector-stack">
         <div className="inspector-heading"><Badge>{result.data.asset?'已關聯 Processing Asset':'尚無 Processing Asset'}</Badge><ContentRatingBadge summary={result.data.nsfw}/><span className="muted small">{result.data.width??'—'} × {result.data.height??'—'}</span></div>
-        {!deletionBlocked&&result.data.asset&&<RecoveryPanel key={`${result.data.asset.assetId}:${result.data.asset.contentRevision}`} assetId={result.data.asset.assetId} revision={Number(result.data.asset.contentRevision)}/>}
+        {!deletionBlocked&&<ProcessingIndicator summary={processing}/>}
+         {!deletionBlocked&&result.data.asset&&<RelatedImages key={result.data.asset.assetId+':'+result.data.asset.contentRevision} assetId={result.data.asset.assetId} revision={Number(result.data.asset.contentRevision)}/>}
         {result.data.asset && <div className="button-row"><Link className="button small-button" href={`/asset/${result.data.asset.assetId}?revision=${result.data.asset.contentRevision}`}>Asset 詳細頁</Link><Link className="button small-button" href={`/search?asset=${result.data.asset.assetId}&revision=${result.data.asset.contentRevision}`}>相似圖片</Link></div>}
         <nav className="inspector-tabs" aria-label="圖片資訊分頁"><button type="button" aria-pressed={tab==='tags'} onClick={()=>setTab('tags')}>標籤</button>{analysis&&<button type="button" aria-pressed={tab==='analysis'} onClick={()=>{setAnalysisStarted(true);setTab('analysis');}}>圖片理解</button>}<button type="button" aria-pressed={tab==='details'} onClick={()=>setTab('details')}>詳細資料</button></nav>
         <div hidden={tab!=='tags'}><div className="inspector-stack"><TagInspector tags={result.data.tags} types={result.data.tagTypes}/><ContentRatingDetails summary={result.data.nsfw}/></div></div>

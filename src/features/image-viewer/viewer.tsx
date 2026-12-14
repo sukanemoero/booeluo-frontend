@@ -1,4 +1,4 @@
-import { RecoveryPanel } from '../image-recovery/ui.ts';
+import { ProcessingIndicator,useProcessingSummary } from '../image-recovery/ui.ts';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { MouseEvent, PointerEvent, ReactNode } from 'react';
 import { Link, useNavigate } from '../../shared/navigation.tsx';
@@ -102,6 +102,13 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
   const image=readState?.image??null;
   const changing=settled!==selection;
   const concealed=!!image&&(viewerConcealed(image,ratingDisplay)||!displayedEntry||visibility?.(displayedEntry)==='blocked'||visibility?.(displayedEntry)==='deleted');
+  const showProcessing=!!image&&!changing&&!closing&&!!displayedEntry&&visibility?.(displayedEntry)!=='blocked'&&visibility?.(displayedEntry)!=='deleted';
+  const processing=useProcessingSummary(image?.asset?.assetId??null,image?.asset?Number(image.asset.contentRevision):null,showProcessing);
+  function openProcessing(href:string){
+    if(!showProcessing||closingRef.current)return;
+    const restore={...session,source:{...session.source,...page},key:current,panel,loadedPages:loadedPages.current};
+    close(()=>onDetail(href,restore));
+  }
   function select(key:string) {
     const next={key,attempt:requested.current.attempt+1};
     requested.current=next;setSelection(next);
@@ -214,7 +221,7 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
         <button type="button" className="button viewer-nav-button" aria-label="下一張" disabled={paging||!canMove(1)} onClick={()=>void move(1)}><span>下一張</span><Icon name="chevron"/></button>
       </div>
       <div className="viewer-toolbar-actions">
-        <span className="viewer-source muted small" title={session.source.label}>{session.source.label}</span>
+        <span className="viewer-source muted small" title={session.source.label}>{session.source.label}</span>{showProcessing&&<ProcessingIndicator summary={processing} iconOnly onOpen={openProcessing}/> }
         <button className="button viewer-tool-button" type="button" aria-expanded={panel} onClick={()=>{if(!panel)setPanelMounted(true);setPanel(v=>!v);}}>{panel?'收合資訊':'展開資訊'}</button>
         <button className="button viewer-tool-button" type="button" onClick={()=>close()}><Icon name="close"/>關閉</button>
       </div>
@@ -239,7 +246,7 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
           <section className="viewer-detail-section"><h3>正式標籤 <span className="viewer-tag-count">{image.tags.length}</span></h3>{image.tags.length?<ul className="viewer-tags">{image.tags.map((tag,i)=><li key={tag+':'+i}>{tag}</li>)}</ul>:<p className="viewer-muted">未取得</p>}</section>
           <section className="viewer-detail-section"><h3>AI 描述</h3><p className={image.caption?'viewer-caption':'viewer-muted'}>{image.caption??'未取得或尚未分析'}</p></section>
           {!changing&&actions&&<div className="viewer-detail-section viewer-management">{actions(image,remove)}</div>}
-          {!changing&&image.asset&&displayedEntry&&visibility?.(displayedEntry)!=='blocked'&&visibility?.(displayedEntry)!=='deleted'&&<div className="viewer-detail-section viewer-recovery"><RecoveryPanel key={`${image.asset.assetId}:${image.asset.contentRevision}`} assetId={image.asset.assetId} revision={Number(image.asset.contentRevision)}/></div>}
+          {showProcessing&&<div className="viewer-detail-section"><ProcessingIndicator summary={processing} onOpen={openProcessing}/></div>}
         </>}
         {!image&&<section className="viewer-detail-section"><h3>圖片管理</h3><div className="button-row"><button className="button" type="button" disabled>Soft Delete / 軟刪除</button><button className="button" type="button" disabled>Hard Delete / 永久刪除</button></div><p className="viewer-muted">尚未確認圖片或刪除能力。</p></section>}
       </aside>

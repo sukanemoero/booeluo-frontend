@@ -36,7 +36,6 @@ function StorageDetails({data}:{data:LiveEvidence}) {
   return <div className="inspector-stack"><PropertyList items={[[ 'Asset',a.id ],['Revision',`${data.revision} / current ${a.currentRevision}`],['Generation',a.generation],['Lifecycle',a.lifecycle],['Integrity（Asset）',a.integrity??'尚未取得'],['Snapshot',data.snapshot?.id??'尚未取得'],['Snapshot version / policy',data.snapshot?`${data.snapshot.version} / ${data.snapshot.policy}`:'未取得']]}/>
     <CollapsibleSection title="版本與儲存" summary={`${a.revisions.length} 個版本`}>{a.revisions.map(r=><p key={r.revision}><Link href={`/asset/${a.id}?revision=${r.revision}`}>Revision {r.revision}</Link> · {r.lifecycle} · {r.storageState??'未提供'} · {r.sizeBytes===null?'未提供':formatBytes(r.sizeBytes)}</p>)}</CollapsibleSection>
     <CollapsibleSection title="技術屬性">{a.measurements.filter(m=>m.revision===data.revision).map((m,i)=><div key={i}><PropertyList items={[[ 'Algorithm',m.algorithm??'—' ],['尺寸',`${m.width??'—'} × ${m.height??'—'}`],['比例 / 方向',`${m.aspect??'—'} / ${m.orientation??'—'}`]]}/><TagChips tags={m.technicalTags}/></div>)}</CollapsibleSection>
-    <CollapsibleSection title="處理歷史" summary={`${a.jobs.filter(j=>j.revision===data.revision).length} 筆`}>{a.jobs.filter(j=>j.revision===data.revision).map(j=><p key={j.id}><Link href={`/jobs/${j.id}`}>{j.plan}</Link> · {j.state} · {j.createdAt??'—'}</p>)}</CollapsibleSection>
   </div>;
 }
 function AssetTags({data}:{data:LiveEvidence}) {
@@ -62,7 +61,7 @@ export function AnalysisWorkspace({data,full=false,management,ratingDisplay='sho
     {view==='tags'&&<AssetTags data={data}/>}
     {view==='related'&&<div className="inspector-stack"><EntityMentions content={data.snapshot?.content??null}/>{concealed?<p>依內容分級偏好遮蔽局部預覽。</p>:data.regions.value?<Regions key={`${a.id}:${rev}:${a.generation}`} sets={data.regions.value} asset={a} revision={rev}/>:<p>Regions 未取得：{data.regions.error}</p>}{data.comparisons.value?<Comparisons items={data.comparisons.value.items} hidden={data.comparisons.value.hidden}/>:<p>Comparisons 未取得：{data.comparisons.error}</p>}<p className="muted small">Backend 尚未提供完整的每 Asset、每 Space 的有效向量狀態；不從成功 Job 推定所有向量有效。</p></div>}
     {view==='evidence'&&<><StorageDetails data={data}/><ObservationInspector items={data.observations} snapshot={data.snapshot}/></>}
-    <CollapsibleSection title="分析管理" summary={`Asset 外傳核准：${data.approval.value===true?'有效':data.approval.value===false?'未取得有效核准':'未確認'}`}>
+    <CollapsibleSection title="圖片與分析成果管理">
       <div className="inspector-stack">{management}</div>
     </CollapsibleSection>
     <p className="muted small">瀏覽只讀取已保存資料，不觸發模型請求；模型輸出以文字呈現。</p>

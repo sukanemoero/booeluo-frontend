@@ -1,7 +1,7 @@
 import { array, bool, integer, invalidResponse, record, string, uuid, type JsonClient } from '../../infrastructure/http/client.ts';
 import { safeError, AppError } from '../../core/errors.ts';
 import type { RequestContext } from '../../core/contracts.ts';
-import { mapJob } from '../jobs/index.ts';
+import { createLiveJobsAPI,mapJob } from '../jobs/index.ts';
 
 const optional = (v: unknown) => v == null ? null : string(v);
 function action(v: unknown) {
@@ -32,7 +32,9 @@ export function createRecoveryAPI(http: JsonClient) {
   // Retain uncertain requests across viewer mounts, in memory only.
   const uncertain=new Map<string,RecoveryIntent>();
   const active=new Set<string>();
+  const jobs=createLiveJobsAPI(http);
   return {
+    job:jobs.getJob,
     async processing(id:string,context?:RequestContext){const d=mapProcessing(await http.get('/v1/assets/'+uuid(id)+'/processing',undefined,context));if(d.assetId!==id)return invalidResponse();return d;},
     async relationships(id:string,after?:string,context?:RequestContext){const d=mapRelationships(await http.get('/v1/assets/'+uuid(id)+'/relationships',{limit:30,after},context));if(d.assetId!==id)return invalidResponse();return d;},
     async history(id:string,revision:number,cursor?:string,context?:RequestContext){const r=record(await http.get('/v1/jobs',{asset_id:uuid(id),revision,limit:20,cursor},context));const items=array(r.items).map(mapJob);if(items.some(j=>j.assetId!==id||j.revision!==revision))return invalidResponse();return {items,next:optional(r.next_cursor)};},

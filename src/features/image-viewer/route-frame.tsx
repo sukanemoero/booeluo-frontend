@@ -67,7 +67,7 @@ export function ViewerRouteFrame({ renderPage }: { renderPage: (location: string
   })}</>;
 }
 
-export function ViewerBackLink({ className, children }: { className?: string; children: ReactNode }) {
+export function ViewerBackLink({ className, children, fallbackHref='/posts' }: { className?: string; children: ReactNode; fallbackHref?:string }) {
   const { returnToViewer } = useViewerRoute();
-  return returnToViewer ? <button type="button" className={(className ?? 'text-link')+' viewer-back-link'} onClick={returnToViewer}>返回圖片瀏覽器</button> : <Link className={className ?? 'text-link'} href="/posts">{children}</Link>;
+  return returnToViewer ? <button type="button" className={(className ?? 'text-link')+' viewer-back-link'} onClick={returnToViewer}>返回圖片瀏覽器</button> : <Link className={className ?? 'text-link'} href={fallbackHref}>{children}</Link>;
 }

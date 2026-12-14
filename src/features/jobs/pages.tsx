@@ -1,3 +1,5 @@
+import { StepRepairPanel } from '../image-recovery/ui.ts';
+import { hasJobIssues,processingHref } from '../image-recovery/index.ts';
 import { MaintenancePanel } from './MaintenancePanel.tsx';
 import type { JobMaintenanceAPI } from './maintenance.ts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -21,7 +23,7 @@ import { groupJobs, jobDate, jobPreviewEligible, jobWallTime, matchingJobImage }
 import './jobs-workspace.css';
 type ImageProps={assetViewer?:ReadAssetViewer|null;ratingDisplay?:ViewerRatingMode;deletion?:DeletionController|null};
 const noJobs:readonly Job[]=[];
-const jobHref=(job:Job)=>'/jobs/'+encodeURIComponent(job.id);
+const jobHref=(job:Job)=>'/jobs/'+encodeURIComponent(job.id)+(hasJobIssues(job)?'?tab=failures':'');
 const assetHref=(job:Pick<Job,'assetId'|'revision'>)=>'/asset/'+encodeURIComponent(job.assetId)+'?revision='+job.revision;
 
 export function JobsPage({ api, limit, assetViewer=null, ratingDisplay='show', deletion=null }: {api: JobsAPI; limit: number} & ImageProps) {
@@ -56,7 +58,7 @@ export function JobsPage({ api, limit, assetViewer=null, ratingDisplay='show', d
     {!validAsset&&<p className="small" role="status">請輸入有效 Asset UUID，或留空顯示全部。</p>}
     <section className="panel panel-body">
       {result.phase==='loading'?<Loading/>:result.phase==='error'?<OfflineState error={result.error} retry={result.refresh}/>:rows.length===0?<EmptyState icon="jobs"/>:<>
-        <SummaryStrip label="本頁任務摘要" compact items={[{id:'images',label:'圖片／版本',value:groups.length},{id:'jobs',label:'任務',value:rows.length},{id:'active',label:'進行中',value:rows.filter(j=>['running','queued','pending','cancel_requested'].includes(j.state)).length},{id:'issues',label:'失敗／重試等待',value:rows.filter(j=>j.state==='failed'||j.state==='retry_wait').length}]}/>
+        <SummaryStrip label="本頁任務摘要" compact items={[{id:'images',label:'圖片／版本',value:groups.length},{id:'jobs',label:'任務',value:rows.length},{id:'active',label:'進行中',value:rows.filter(j=>['running','queued','pending','cancel_requested'].includes(j.state)).length},{id:'issues',label:'失敗／重試等待',value:rows.filter(hasJobIssues).length}]}/>
         {groups.map(group=>{
           const observation=observed?.get(group.key),image=observation?.image??null,blocked=deletionVisibility(deleted,image?.post,group.assetId)!=='visible';
           const post=observation?.jobs.values().next().value?.post;
@@ -69,8 +71,8 @@ export function JobsPage({ api, limit, assetViewer=null, ratingDisplay='show', d
               const job=observation?.jobs.get(summary.id)??summary;
               return <ResourceRow key={job.id} primary={<Link href={jobHref(job)}><strong>{job.plan}</strong></Link>}
                 secondary={<><span>建立：{jobDate(job.createdAt)} · 更新：{jobDate(job.updatedAt)}</span><span>安全：{job.securityState??'未取得'} · 儲存：{job.storageState??'未取得'} · AI：{job.aiState??'未取得'}</span>{job.progress&&<span>已終止步驟 {job.progress.completed}/{job.progress.known}{job.progress.expansionFinal?'':'（仍可能展開）'}</span>}</>}
-                status={<><Badge tone={jobTone(job.state)}>{jobLabel(job.state)}</Badge>{(job.partial||job.outcome==='partial')&&<Badge tone="warning">部分結果</Badge>}</>}
-                actions={<Link className="button small-button" href={jobHref(job)}>工作詳細</Link>}/>;
+                status={<><Badge tone={job.state==='succeeded'&&hasJobIssues(job)?'warning':jobTone(job.state)}>{job.state==='succeeded'&&hasJobIssues(job)?'部分完成':jobLabel(job.state)}</Badge></>}
+                actions={<Link className="button small-button" href={jobHref(job)}>{hasJobIssues(job)?'處理異常':'工作詳細'}</Link>}/>;
             })}</div>
           </section>;
         })}
@@ -84,23 +86,24 @@ export function JobsPage({ api, limit, assetViewer=null, ratingDisplay='show', d
 const detailTabs=[{id:'flow',label:'處理流程'},{id:'failures',label:'異常與重試'},{id:'events',label:'事件通知'},{id:'technical',label:'詳細資料'}] as const;
 type DetailTab=typeof detailTabs[number]['id'];
 const streamLabels={offline:'連線中斷',connecting:'連線中',connected:'已連線',resync_required:'需要重新同步',closed:'已關閉'} as const;
-export function JobDetailPage({api,events,id,maintenance=null,adminWrites=async()=>false,assetViewer=null,ratingDisplay='show',deletion=null}:{api:JobsAPI;events:JobEvents;id:string;maintenance?:JobMaintenanceAPI|null;adminWrites?:()=>Promise<boolean>} & ImageProps) {
+export function JobDetailPage({api,events,id,initialTab,maintenance=null,adminWrites=async()=>false,assetViewer=null,ratingDisplay='show',deletion=null}:{api:JobsAPI;events:JobEvents;id:string;initialTab?:DetailTab;maintenance?:JobMaintenanceAPI|null;adminWrites?:()=>Promise<boolean>} & ImageProps) {
   const [view,setView]=useState<MonitorSnapshot>(initialMonitor);
   const monitor=useRef<ReturnType<typeof observeJob>|null>(null);
   const pending=useRef<AbortController|null>(null);
   const [busy,setBusy]=useState(false),[notice,setNotice]=useState('');
-  const [tab,setTab]=useState<DetailTab>('flow');
-  const [failuresStarted,setFailuresStarted]=useState(false);
+  const [tab,setTab]=useState<DetailTab>(initialTab??'flow');
+  const [failuresStarted,setFailuresStarted]=useState(initialTab==='failures');
+  const [repairBusy,setRepairBusy]=useState(false);
   const [confirmation,setConfirmation]=useState<{name:'retry'|'cancel';cursor:string}|null>(null);
   const [uncertainCursor,setUncertainCursor]=useState<string|null>(null);
   const viewer=useImageViewer();
   const deleted=useDeletionRecords(deletion);
   const visibility=useCallback((entry:ViewerEntry)=>deletionVisibility(deleted,entry.post,entry.assetId),[deleted]);
   useEffect(()=>{
-    setView(initialMonitor);setTab('flow');setFailuresStarted(false);setConfirmation(null);setNotice('');setBusy(false);setUncertainCursor(null);
+    setView(initialMonitor);setTab(initialTab??'flow');setFailuresStarted(initialTab==='failures');setRepairBusy(false);setConfirmation(null);setNotice('');setBusy(false);setUncertainCursor(null);
     const subscription=observeJob(api,events,id,setView);monitor.current=subscription;
     return ()=>{subscription.dispose();if(monitor.current===subscription)monitor.current=null;pending.current?.abort();pending.current=null;};
-  },[api,events,id]);
+  },[api,events,id,initialTab]);
   const refresh=()=>monitor.current?.refresh();
   const job=view.job,blocked=busy||view.checking||view.error!==null||!!job&&job.cursor===uncertainCursor;
   const eligible=!!job&&jobPreviewEligible(job)&&!view.error;
@@ -114,7 +117,7 @@ export function JobDetailPage({api,events,id,maintenance=null,adminWrites=async(
   const image=job&&eligible&&imageRead.data&&matchingJobImage(job,job.assetId+':'+job.revision,imageRead.data)?imageRead.data:null;
   const imageBlocked=!!job&&deletionVisibility(deleted,image?.post??job.post,job.assetId)!=='visible';
   const source:ViewerCollection|null=job&&image&&assetViewer&&!imageBlocked?{label:'Job / 圖片',previous:null,next:null,items:[{key:image.key,assetId:job.assetId,post:image.post,title:image.title,href:assetHref(job),read:async signal=>{const fresh=await assetViewer(job.assetId,job.revision,image.key,signal);if(!matchingJobImage(job,image.key,fresh))throw new Error('圖片識別不符');return fresh;}}]}:null;
-  const confirmationCurrent=!!confirmation&&!!job&&confirmation.cursor===job.cursor&&!blocked&&(confirmation.name==='retry'?canRetry(job):canCancel(job));
+  const confirmationCurrent=!!confirmation&&!!job&&confirmation.cursor===job.cursor&&!blocked&&!repairBusy&&(confirmation.name==='retry'?canRetry(job):canCancel(job));
   async function action(){
     if(!confirmationCurrent||!confirmation||!job||pending.current)return;
     const ctrl=new AbortController();pending.current=ctrl;setBusy(true);setNotice('');setConfirmation(null);
@@ -133,7 +136,7 @@ export function JobDetailPage({api,events,id,maintenance=null,adminWrites=async(
           primary={job.plan} secondary={<>建立：{jobDate(job.createdAt)} · 更新：{jobDate(job.updatedAt)}{job.finishedAt?' · 終止：'+jobDate(job.finishedAt):''}{jobWallTime(job)?' · 牆鐘耗時 '+jobWallTime(job):''}</>}
           actions={image&&source?<Link href={assetHref(job)} className="button small-button">圖片詳細資料</Link>:undefined}/>
         {uncertainCursor===job.cursor&&<Notice>結果仍未確認；等待新的後端快照，不再送出相同操作。</Notice>}
-        <div className="operations-toolbar"><Badge tone={jobTone(job.state)}>{jobLabel(job.state)}</Badge>{job.outcome==='partial'&&<Badge tone="warning">部分結果</Badge>}<span className="muted small">事件串流：{streamLabels[view.stream]}{view.checking?' · 更新快照中':''}</span></div>
+        <div className="operations-toolbar"><Badge tone={job.state==='succeeded'&&hasJobIssues(job)?'warning':jobTone(job.state)}>{job.state==='succeeded'&&hasJobIssues(job)?'部分完成':jobLabel(job.state)}</Badge><span className="muted small">事件串流：{streamLabels[view.stream]}{view.checking?' · 更新快照中':''}</span></div>
         <SummaryStrip label="任務摘要" items={[
           {id:'security',label:'安全掃描',value:job.securityState??'未取得'},
           {id:'storage',label:'永久儲存',value:job.storageState??'未取得'},
@@ -148,13 +151,15 @@ export function JobDetailPage({api,events,id,maintenance=null,adminWrites=async(
         {job.state==='cancel_requested'&&<p className="small">取消已提出；等待後端確認，不重複送出。</p>}
         <div className="button-row">
           {job.post&&!imageBlocked&&!view.error&&<Link className="button" href={'/posts/'+encodeURIComponent(job.post.instanceId)+'/'+encodeURIComponent(job.post.postId)}>檢視已儲存圖片</Link>}
-          <button type="button" className="button" disabled={blocked||!canRetry(job)} onClick={()=>setConfirmation({name:'retry',cursor:job.cursor})}>{t.retry}</button>
-          <button type="button" className="button" disabled={blocked||!canCancel(job)} onClick={()=>setConfirmation({name:'cancel',cursor:job.cursor})}>{t.cancel}</button>
+          {job.state==='succeeded'&&hasJobIssues(job)?<button type="button" className="button primary" onClick={()=>{setTab('failures');setFailuresStarted(true);}}>重試失敗階段</button>:<button type="button" className="button" disabled={blocked||repairBusy||!canRetry(job)} onClick={()=>setConfirmation({name:'retry',cursor:job.cursor})}>重試整個工作</button>}
+          <button type="button" className="button" disabled={blocked||repairBusy||!canCancel(job)} onClick={()=>setConfirmation({name:'cancel',cursor:job.cursor})}>{t.cancel}</button>
         </div>
         {confirmation&&<section className="operations-confirm" aria-label="確認任務操作"><h3>{confirmation.name==='retry'?'確認重試':'確認取消'}</h3><p>{confirmation.name==='retry'?'由後端判斷可重試範圍；可能重新執行並產生費用。':'取消是工作請求，不會刪除已儲存圖片，也不能召回已送出的上游請求。'}</p>{!confirmationCurrent&&<p>目前無法確認原快照；請關閉並核對最新狀態。</p>}<div className="button-row"><button className="button primary" type="button" disabled={!confirmationCurrent} onClick={()=>void action()}>確認送出一次</button><button className="button" type="button" onClick={()=>setConfirmation(null)}>關閉</button></div></section>}
       </section>
-      {maintenance&&<MaintenancePanel api={maintenance} job={job} adminWrites={adminWrites} blocked={blocked} onChanged={refresh}/>}
+      {maintenance&&<MaintenancePanel api={maintenance} job={job} adminWrites={adminWrites} blocked={blocked||repairBusy} onChanged={refresh}/>}
       <WrappingTabs label="任務資訊分頁" items={detailTabs} selected={tab} onSelect={id=>{setTab(id);if(id==='failures')setFailuresStarted(true);}}/>
+      {!imageBlocked&&job.storageState==='stored'&&hasJobIssues(job)&&<div hidden={tab!=='flow'&&tab!=='failures'}><StepRepairPanel assetId={job.assetId} revision={job.revision} sourceJob={job} disabled={blocked||!!confirmation} onBusyChange={setRepairBusy} onChanged={refresh}/></div>}
+      {!imageBlocked&&job.storageState==='stored'&&<Link className="text-link" href={processingHref(job.assetId,job.revision)}>圖片的 Processing 工作區</Link>}
       <section className="panel panel-body" hidden={tab!=='flow'}><JobFlow job={job}/></section>
       <section className="panel panel-body" hidden={tab!=='failures'}><h2>異常與重試</h2><p className="small">當前失敗、等待原因及已記錄歷史分開呈現。容量延後不等於失敗重試。</p>{(job.steps??[]).filter(s=>s.state==='failed'||s.state==='retry_wait'||s.blockedReason||s.errorCode).map((s,i)=><div className="operations-issue" key={s.id??i}><strong>{s.name} · {jobLabel(s.state)}</strong><p>{s.blockedReason??s.errorCode??'原因未提供'}{s.errorClass?` · ${s.errorClass}`:''}</p></div>)}
         {job.failureHistoryAvailable?(failuresStarted&&<FailureHistory api={api} id={id}/>):<p>後端未提供失敗歷史查詢能力；不代表沒有歷史失敗。</p>}

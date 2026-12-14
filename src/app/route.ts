@@ -20,6 +20,11 @@ export type Route = {
 } | {
   page: 'job';
   jobId: string;
+  tab?: 'failures';
+} | {
+  page: 'processing';
+  assetId: string;
+  revision: number;
 };
 export function parseRoute(location: string): Route {
   try {
@@ -45,8 +50,13 @@ export function parseRoute(location: string): Route {
       if(r!==null&&(!/^[1-9][0-9]*$/.test(r)||!Number.isSafeInteger(n)))return {page:'not-found'};
       return {page:'asset',id:parts[1],revision:r===null?null:n};
     }
+    if (page === 'jobs' && parts.length === 3 && parts[1]==='asset' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(parts[2]??'')) {
+      const r=url.searchParams.get('revision'),n=Number(r);
+      if(r===null||! /^[1-9][0-9]*$/.test(r)||!Number.isSafeInteger(n)||n>2147483647)return {page:'not-found'};
+      return {page:'processing',assetId:parts[2]!.toLowerCase(),revision:n};
+    }
     if (page === 'jobs' && parts.length === 2 && parts[1])
-      return { page: 'job', jobId: parts[1] };
+      return { page: 'job', jobId: parts[1], ...(url.searchParams.get('tab')==='failures'?{tab:'failures' as const}:{}) };
     return { page: 'not-found' };
   }
   catch {

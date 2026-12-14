@@ -424,3 +424,10 @@ advanced option editing is not yet exposed. Vision max_output_tokens can be
 up to 65536, subject to actual backend adapter checks. Default import can publish the initial release through the existing normal
 backend CAS and runtime gate. Subsequent UI edits remain explicitly validated
 and activated. Normal container rebuilds retain the database Registry.
+
+
+### Processing navigation and repair UX
+
+Photo viewers and Post/Asset detail expose only a compact Processing status and link (no job progress bar, attempts, history, or retry controls). /jobs/asset/{asset_id}?revision={revision} is a frontend route, not a new API. Current-stage readback uses GET /v1/assets/{id}/processing; history uses the existing asset/revision-filtered jobs list. Unknown, inactive, and mismatched revisions do not enable mutation. Recorded execution success does not prove all derived evidence is available. Image content, tags and read-only relationships stay in the library.
+
+Job Detail surfaces partial completion and direct step repair using the exact current stage's source Job/Step and server-declared retry eligibility. Ordinary whole-job retry remains restricted to failed jobs. Repair uses POST /v1/jobs/{id}/steps/{step_id}/retry with a stable Idempotency-Key; reprocess uses POST /v1/assets/{id}/reprocess. A user-confirmed batch freezes eligible failed steps, deduplicates alias rows, runs one repair at a time, observes the accepted job's terminal success, and revalidates revision, generation and eligibility before the next. Unknown outcomes, busy/stale assets, failed repairs, timeouts, and unmount stop later submissions. This is not an atomic batch or a new backend API. Retain the original key for an uncertain submission. No background submission on page close.
