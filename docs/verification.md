@@ -427,3 +427,15 @@ switches and timings are reused. Inspector, content-rating and motion unit
 fixtures cover phase order, geometry, guard and reduced-motion behavior.
 Build, typecheck and browser execution remain pending owner acceptance.
 No dependency, installation or backend change is included.
+
+### Viewer quality and transition overlap follow-up
+
+Detail media prefers the advertised authorized original after decoding,
+retaining the sample/preview as a fallback. Fit, 1:1 and pane/tab changes
+no longer select a lower-quality source. Analysis geometry still requires
+verified dimensions. Floating previews retain sample/preview loading.
+The shared compound guard now overlaps the final 40ms of Fit with pane
+layout movement, accounting for the existing layout delay and preserving
+the running effect. Regression fixtures cover decode fallback, quality
+retention and both viewers' overlap. Build, typecheck, and browser tests
+remain pending owner execution; no dependency or installation changes.

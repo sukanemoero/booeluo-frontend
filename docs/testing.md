@@ -154,9 +154,10 @@ the opening thumbnail focus. In Related, arrows must not change detail tabs.
 
 In the floating viewer, use Space to collapse and expand the information
 pane, including after using the zoom controls. At a visible zoom greater
-than Fit, verify the image first returns to Fit in the unchanged pane,
-then the information column expands/collapses (both directions and both
-viewers). At Fit, the layout starts immediately. Check that previous/next
+than Fit, verify the reset begins in the unchanged pane, then the
+information column expands/collapses during the last roughly 40ms of the
+Fit animation (both directions and both viewers). The reset must not snap
+or pause at the handoff, and completion must not restart layout. At Fit, the layout starts immediately. Check that previous/next
 arrows, buttons and touch swipes do not start a selection in either phase.
 Repeat Space and try zoom/drag during the compound transition; no action
 should queue. A fresh Enter on the neutral floating viewer must still
@@ -172,16 +173,23 @@ preview retains its compact 100–400% controls. Click its percentage or
 double-click while zoomed: the image smoothly returns to Fit (20ms delay,
 220ms duration). Interrupt the standalone Fit animation with a wheel or
 drag; no old transform should replay. A pane toggle requested while Fit
-is already running waits for it instead of restarting it. Check that motion-off/reduced
+is already running joins its remaining tail instead of restarting it. Check that motion-off/reduced
 motion settles immediately and a new image never inherits the animation.
 Every pane, image/tab/route change or return targets Fit, with no restored
-pan or implicit original-file request. Focus the modal and toolbar via
+pan or zoom-driven original request. Detail automatically upgrades to its
+advertised authorized original independently of zoom. Focus the modal and toolbar via
 keyboard; no surrounding ring should appear, while actual controls retain
 visible focus. Verify explicit 1:1 and original-file actions still follow
 the existing access rules.
 
-Switch between the sample and the analysis
-original, then move quickly through the floating viewer under slow media
+In detail, throttle the advertised original: a decoded sample/preview
+should remain visible until the original decodes. Check that regular tab
+changes, full-image mode and Fit keep the original without another source
+request, and 1:1 only changes geometry. Simulate an unavailable original
+and confirm the authorized fallback and visible failure reason; concealed
+and historical routes must not request original media. Confirm analysis
+boxes remain dimension-verified and the floating viewer does not preload
+originals. Then move quickly through the floating viewer under slow media
 responses. The existing authorized image remains visible until a decoded
 replacement is ready. Verify the previous image fades over the opaque new
 image in both navigation directions, with no blank frame or queued fade after

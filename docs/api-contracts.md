@@ -537,12 +537,16 @@ scroll position are restored on exit. Zoom and pan are not restored: each
 pane toggle, image change, tab change or route change resets to Fit. Both
 viewers use left-aligned compact zoom controls, with a 100–1000% integer
 slider in detail and 100–400% in the floating preview. Wheel zoom uses the
-pointer position. Both viewers finish any required Fit animation (existing
-mediaViewport 20ms delay, 220ms duration) before starting the information
-pane layout transition. The existing local workspace guard spans both
-phases; a standalone floating Fit remains visual-only and interruptible
+pointer position. Both viewers start any required Fit animation (existing
+mediaViewport 20ms delay, 220ms duration) in the old pane geometry, then
+overlap its final 40ms with layout motion. The existing local workspace
+guard spans both phases; a standalone floating Fit remains visual-only and interruptible
 from the rendered transform. Image/route changes cancel obsolete work.
 Neutral dialog focus has no outer ring; child controls retain focus cues.
-Dragging remains available; original-pixel sizing and original-file access remain explicit
-and separate in the detail workspace. Native scrollbars reserve their gutter
+Dragging remains available. Detail prefers the advertised authorized original
+even in Fit, keeping its sample/preview fallback until decode succeeds or
+when original is unavailable. Original-pixel sizing and opening the original
+in a separate tab remain explicit actions. Analysis still verifies source
+dimensions, and historical/concealed/deleted media cannot gain access.
+The floating viewer does not automatically request original media. Native scrollbars reserve their gutter
 and change visibility without changing the API or layout authority.

@@ -233,8 +233,14 @@ current confirmed detail route. Pending reads and repeated Enter do not
 queue detail navigation. Explicitly focused modal controls retain native Enter activation. The source focus and existing history-return behavior are
 preserved; moving focus itself never starts a media read or mutation.
 
-The detail viewport keeps a verified base sample while its currently
-authorized alternate source decodes. The floating viewer keeps only one
+The detail viewport prefers the currently advertised, authorized original
+at every zoom. A decoded sample (or preview when sample is absent) provides
+a fallback until the original decodes or when that source is unavailable.
+Fit, 1:1, tabs and focus mode change view geometry, not quality. A distinct
+analysis-only source remains scoped to its active overlay and must still
+match verified dimensions; obsolete sources are discarded. The floating
+viewer and thumbnail collections retain their lighter media selection.
+The floating viewer keeps only one
 still-visible previous image and one hidden candidate while a new selection
 is checked and decoded. The previous selection is identified as such and
 cannot be acted on. Once decoding and bounded information preparation finish,
@@ -268,9 +274,9 @@ stack the panes; short viewports keep the normal page scroll.
 The icon-only image-focus control is anchored to the preview's upper left.
 Hovering the preview reveals it at half opacity, hovering or keyboard
 focusing the control reveals it fully. Touch and forced-colors users retain
-a visible entry point. Entering focus mode first restores any visibly
-zoomed image to Fit in the existing pane; only after that transition settles
-does the layout expand and remove the inspector from input. The mode
+a visible entry point. Entering focus mode starts restoring any visibly
+zoomed image to Fit in the existing pane; near the end of the reset, the
+layout expands and removes the inspector from input. The mode
 temporarily suppresses analysis overlays and zoom locks without changing
 the selected tab, annotation selection or visibility policy. The inspector
 remains mounted. Leaving uses the same sequence and restores its width,
@@ -283,10 +289,13 @@ controls, leaving unrelated forms and management controls alone. The
 floating pane keeps its content mounted and animates the grid track and
 opacity (20ms delay, 280ms layout, 180ms fade). Both viewers use the same
 guarded two-phase controller: animate a visibly non-Fit transform in the
-old geometry (20ms delay, 220ms duration), then start the layout. A normally
-completed Fit advances on its animation completion, not an unconditional
-delay. If already Fit, the layout begins immediately. A bounded fallback
-derived from existing timings handles a stalled/canceled animation.
+old geometry (20ms delay, 220ms duration), then overlap its final 40ms
+with layout movement. The controller follows the actual animation clock:
+it commits the layout approximately 60ms before Fit ends, accounting for
+the 20ms layout delay. Frame scheduling may vary the actual overlap. The
+Fit effect is retained through layout entry, and completion never restarts
+the guard. If already Fit, the layout begins immediately. Completion and
+a bounded fallback handle canceled or stalled motion.
 The whole sequence rejects repeated toggles, conflicting zoom/drag and
 detail tab/splitter changes; in the floating viewer it also rejects
 previous/next input including touch swipes. Confirmed-detail Enter and
@@ -311,7 +320,7 @@ the image transform (existing mediaViewport delay 20ms and transform
 duration 220ms). Its target state commits immediately, and a new zoom/drag
 interrupts from the rendered transform. This visual-only animation remains
 unguarded; when a pane toggle is requested during it, the compound
-controller waits for the existing animation rather than replaying it.
+controller joins the existing animation rather than replaying it, using its remaining tail.
 Both paths respect the applicable motion flags and reduced motion, and
 image/route changes, invalidation or close cancel obsolete animation.
 Changing image, detail tab or route resets zoom and pan rather than

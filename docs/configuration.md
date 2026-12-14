@@ -116,8 +116,10 @@ The workstation adds `workspace` (guarded image-focus and floating information-p
 height motion). The standalone floating Fit reset reuses the `mediaViewport`
 transform and delay; either the `viewer` or `mediaViewport` off switch skips
 this visual-only animation. For both pane toggles, any required Fit animation
-finishes before the existing guarded layout transition starts. The guard
-spans both phases; there is no new timing constant or motion switch.
+starts in the old geometry and overlaps the layout by the final
+`motionTiming.workspace.fitOverlap` (40ms by default). The controller
+accounts for the existing layout delay and follows the animation clock.
+The guard spans both phases; no new motion switch is needed.
 An already fitted image starts layout immediately. The `mediaViewport` off
 switch skips Fit preparation while leaving enabled layout motion intact.
 The workspace switch does not disable the focus feature;

@@ -24,7 +24,7 @@ try{
   const relatedAsset='00000000-0000-4000-8000-000000000008',staleAsset='00000000-0000-4000-8000-000000000009';
   const edge1='00000000-0000-4000-8000-000000000010',edge2='00000000-0000-4000-8000-000000000011';
   const farAsset='00000000-0000-4000-8000-000000000020',farEdge='00000000-0000-4000-8000-000000000021';
-  let originalMode='error';
+  let originalMode='error',holdOriginal=null;
   await page.route('**/*',route=>{
     const req=route.request(),url=new URL(req.url()),p=url.pathname;
     if(url.origin!==origin.origin){external.push(url.origin);return route.abort();}
@@ -35,7 +35,8 @@ try{
     if(p===originalPath){
       if(originalMode==='error')return json({error:{code:'unavailable'}},503);
       if(originalMode==='mismatch')return route.fulfill({contentType:'image/png',body:pixel});
-      return route.fulfill({contentType:'image/jpeg',body:orientedCropFixture});
+      const serve=()=>route.fulfill({contentType:'image/jpeg',body:orientedCropFixture});
+      return holdOriginal?holdOriginal.then(serve):serve();
     }
     if(p.includes('/media/'))return route.fulfill({contentType:'image/png',body:pixel});
     if(p==='/v1/booru/posts/1')return json(post);
@@ -182,7 +183,7 @@ try{
   assert.equal(await page.getByTestId('image-detail').getAttribute('data-full-image'),'false');
   assert.equal(Number(await mediaViewport.getAttribute('data-zoom')),1,'exit does not restore previous zoom');
   // Reduced motion above is intentionally immediate. With motion enabled,
-  // both directions must reach Fit before changing the inspector geometry.
+  // both directions keep geometry during the main Fit phase and overlap its tail.
   await page.emulateMedia({reducedMotion:'no-preference'});
   const sequenceRoot=page.getByTestId('image-detail');
   const sequenceToggle=page.locator('.image-focus-toggle');
@@ -205,8 +206,18 @@ try{
         preparing:root.dataset.workspacePreparing,moving:root.dataset.workspaceMoving,busy:root.dataset.workspaceBusy,
         zoom:Math.hypot(matrix.a,matrix.b),disabled:root.querySelector('.media-zoom-range').disabled};
       button.click(); // duplicate request must not start a second transition
-      animation.finish();
-      return {original,during,delay:timing.delay,duration:timing.duration};
+      const overlap=await new Promise(resolve=>{
+        const timeout=setTimeout(()=>{observer.disconnect();resolve(null);},600);
+        const observer=new MutationObserver(()=>{
+          if(root.dataset.workspaceMoving!=='true')return;
+          clearTimeout(timeout);observer.disconnect();
+          resolve({remaining:Number(animation.effect.getComputedTiming().endTime)-Number(animation.currentTime),
+            running:animation.playState==='running'});
+        });
+        observer.observe(root,{attributes:true,attributeFilter:['data-workspace-moving']});
+        animation.play();
+      });
+      return {original,during,overlap,delay:timing.delay,duration:timing.duration};
     });
     assert.ok(trace,'a visibly zoomed image has a Fit preparation animation');
     assert.equal(trace.delay,20);assert.equal(trace.duration,220);
@@ -215,6 +226,7 @@ try{
     assert.equal(trace.during.preparing,'true');assert.equal(trace.during.moving,'false');
     assert.equal(trace.during.busy,'true');assert.equal(trace.during.disabled,true);
     assert.ok(trace.during.zoom>1&&trace.during.zoom<10);
+    assert.ok(trace.overlap?.running&&trace.overlap.remaining>0&&trace.overlap.remaining<=61,'layout starts while Fit tail is still running');
     await page.waitForFunction(target=>{
       const root=document.querySelector('[data-testid="image-detail"]');
       return root?.dataset.fullImage===target&&root.dataset.workspaceBusy==='false';
@@ -439,15 +451,35 @@ try{
   assert.ok(!(await inspector.innerText()).includes('0.934216'));
   await evidence.click();await inspector.getByText(/0\.934216/).waitFor();
   for(const width of [320,390,768,1024,1440]){await page.setViewportSize({width,height:900});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),`Inspector overflow at ${width}px`);}
-  // Actual pixels require the authorized original, not a scaled sample.
+  // The detail loads the advertised original independently of pixel sizing.
+  // Hold its read: the sample is visible until real decode completes.
   originalMode='oriented';
-  await page.goto(new URL(`/asset/${asset}?revision=2`,origin).href);
+  let releaseOriginal;
+  holdOriginal=new Promise(resolve=>{releaseOriginal=resolve;});
+  await page.goto(new URL(`/asset/${asset}?revision=2`,origin).href,{waitUntil:'domcontentloaded'});
   const currentViewport=page.getByTestId('media-viewport');
-  await currentViewport.waitFor();
+  await currentViewport.locator('img[data-ready="true"]').waitFor();
+  assert.equal(await currentViewport.getAttribute('data-source-quality'),'fallback');
+  releaseOriginal();holdOriginal=null;
+  await page.waitForFunction(()=>document.querySelector('[data-testid="media-viewport"]')?.dataset.sourceQuality==='original');
+  assert.equal(Number(await currentViewport.getAttribute('data-zoom')),1);
+  const originalNode=await currentViewport.locator('img[data-ready="true"]').elementHandle();
+  assert.equal(await originalNode.evaluate(node=>node.naturalWidth),60);
+  const originalReads=reads.filter(p=>p===originalPath).length;
+  for(const label of ['結構','概覽'])await page.getByRole('button',{name:label,exact:true}).click();
+  await page.locator('.image-focus-toggle').click();
+  await page.locator('.image-focus-toggle').click();
+  assert.equal(await originalNode.evaluate(node=>node.isConnected&&node.dataset.ready==='true'),true);
+  assert.equal(reads.filter(p=>p===originalPath).length,originalReads,'layout and regular tabs keep the decoded original');
+  assert.equal(Number(await currentViewport.getAttribute('data-zoom')),1);
   await page.getByRole('button',{name:'原始大小 1:1',exact:true}).click();
   await page.waitForFunction(()=>document.querySelector('button[aria-pressed="true"]')?.textContent==='原始大小 1:1'||[...document.querySelectorAll('button[aria-pressed="true"]')].some(b=>b.textContent==='原始大小 1:1'));
   const actualPixels=await currentViewport.locator('img[data-ready="true"]').boundingBox();
   assert.ok(actualPixels&&Math.abs(actualPixels.width-60)<1&&Math.abs(actualPixels.height-80)<1,'1:1 displays decoded oriented original CSS pixels');
+  await page.getByRole('button',{name:'適應視窗',exact:true}).click();
+  assert.equal(Number(await currentViewport.getAttribute('data-zoom')),1);
+  assert.equal(await originalNode.evaluate(node=>node.isConnected&&node.dataset.ready==='true'),true,'Fit does not downgrade original quality');
+  assert.equal(reads.filter(p=>p===originalPath).length,originalReads);
   await page.getByRole('button',{name:'主體',exact:true}).click();
   assert.equal(await currentViewport.getAttribute('data-locked'),'true');
   assert.equal(Number(await currentViewport.getAttribute('data-zoom')),1);

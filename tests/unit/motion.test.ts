@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { disclosureGuardMs, motionCssTokens, motionEnabled, motionFlags, motionPolicy, motionTiming, uploadRowGuardMs, workspaceGuardMs, workspaceFitDeadlineMs, revealWaitMs, type MotionEffect } from '../../src/core/motion.ts';
+import { disclosureGuardMs, motionCssTokens, motionEnabled, motionFlags, motionPolicy, motionTiming, uploadRowGuardMs, workspaceGuardMs, workspaceFitDeadlineMs, workspaceFitLeadMs, revealWaitMs, type MotionEffect } from '../../src/core/motion.ts';
 
 const effects=Object.keys(motionFlags.effects) as MotionEffect[];
 
@@ -82,4 +82,12 @@ test('compound pane preparation has a bounded fallback derived from shared Fit t
   const t=motionTiming.mediaViewport;
   assert.ok(workspaceFitDeadlineMs()>=t.delay+t.transform);
   assert.equal(workspaceFitDeadlineMs(),Math.max(workspaceGuardMs(),t.delay+t.transform));
+});
+
+test('workspace overlap includes the layout delay and stays within the Fit transform',()=>{
+  const w=motionTiming.workspace,fit=motionTiming.mediaViewport;
+  assert.equal(w.fitOverlap,40);
+  assert.equal(workspaceFitLeadMs(),Math.min(fit.transform,w.delay+w.fitOverlap));
+  assert.ok(workspaceFitLeadMs()<=fit.transform);
+  assert.equal(motionCssTokens()['--motion-workspace-fit-overlap'],'40ms');
 });

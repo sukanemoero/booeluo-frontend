@@ -105,7 +105,7 @@ try {
   assert.equal(await page.getByRole('link',{name:'開啟原圖'}).count(),0);
   assert.equal(mediaReads.some(p=>/\/posts\/1\/media\/(sample|original)$/.test(p)),false);
   await setFromSettings('show');
-  await media.locator('img').waitFor();
+  await media.locator('img[data-ready="true"]').waitFor();
   assert.equal(await selector.count(),0);
   assert.equal(await page.getByRole('link',{name:'開啟原圖'}).count(),1);
   await page.getByRole('button',{name:'證據與詳細資料',exact:true}).click();
@@ -117,7 +117,7 @@ try {
   posts[0]=post(1,general);
   await page.locator('.page-header').getByRole('button',{name:'重新讀取',exact:true}).click();
   await page.locator('.image-inspector .inspector-heading').getByText('AI：General',{exact:true}).waitFor();
-  await media.locator('img').waitFor();
+  await media.locator('img[data-ready="true"]').waitFor();
   assert.equal(await selector.count(),0);
   posts[0]=post(1,{...rating('questionable','succeeded','succeeded'),categories:['sexual_suggestiveness']});
   await page.locator('.page-header').getByRole('button',{name:'重新讀取',exact:true}).click();
@@ -129,7 +129,7 @@ try {
   await page.locator('.page-header').getByRole('button',{name:'重新讀取',exact:true}).click();
   await media.getByTestId('concealed-media').waitFor();
   await page.reload();
-  await media.locator('img').waitFor();
+  await media.locator('img[data-ready="true"]').waitFor();
   assert.equal(await selector.count(),0);
   await page.locator('.sidebar a[href="/settings"]').click();
   await page.waitForURL('**/settings');
@@ -347,8 +347,18 @@ try {
       zoom:Math.hypot(matrix.a,matrix.b),nextDisabled:bar.querySelector('button[aria-label="下一張"]').disabled,
       zoomDisabled:el.querySelector('.viewer-stage-layer[data-pending="false"][data-outgoing="false"] button[aria-label="放大圖片"]').disabled};
     for(const key of ['ArrowRight','ArrowLeft',' '])bar.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
-    animation.finish();
-    return {before,during,delay:timing.delay,duration:timing.duration};
+    const overlap=await new Promise(resolve=>{
+      const timeout=setTimeout(()=>{observer.disconnect();resolve(null);},600);
+      const observer=new MutationObserver(()=>{
+        if(el.dataset.panelMoving!=='true')return;
+        clearTimeout(timeout);observer.disconnect();
+        resolve({remaining:Number(animation.effect.getComputedTiming().endTime)-Number(animation.currentTime),
+          running:animation.playState==='running',nextDisabled:bar.querySelector('button[aria-label="下一張"]').disabled});
+      });
+      observer.observe(el,{attributes:true,attributeFilter:['data-panel-moving']});
+      animation.play();
+    });
+    return {before,during,overlap,delay:timing.delay,duration:timing.duration};
   });
   assert.ok(paneTrace);
   assert.equal(paneTrace.delay,20);assert.equal(paneTrace.duration,220);
@@ -357,6 +367,8 @@ try {
   assert.equal(paneTrace.during.preparing,'true');assert.equal(paneTrace.during.moving,'false');
   assert.equal(paneTrace.during.busy,'true');assert.equal(paneTrace.during.nextDisabled,true);
   assert.equal(paneTrace.during.zoomDisabled,true);assert.ok(paneTrace.during.zoom>1);
+  assert.ok(paneTrace.overlap?.running&&paneTrace.overlap.remaining>0&&paneTrace.overlap.remaining<=61,'pane begins before Fit finishes');
+  assert.equal(paneTrace.overlap.nextDisabled,true);
   await page.waitForFunction(()=>document.querySelector('.viewer-info-clip')?.dataset.panelVisible==='false');
   await waitPanel();
   assert.match(await viewer.locator('.viewer-position').innerText(),/1\s*\/\s*9/);

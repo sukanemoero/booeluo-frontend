@@ -61,8 +61,8 @@ and verification distinct.
   The viewer's neutral Enter shortcut opens only its confirmed current
   detail, including during pane motion; never queue an activation from key
   repeat or pending reads. Space toggles the information pane/focus mode on
-  the presentation surface. Both pane toggles finish necessary Fit animation
-  in the old geometry before moving the pane; guard conflicting zoom/drag
+  the presentation surface. Both pane toggles start necessary Fit animation
+  in the old geometry and overlap only its configured short tail with layout; guard conflicting zoom/drag
   and repeated toggles throughout, plus previous/next in the floating viewer,
   not detail entry or close. At Fit skip preparation. Cancel obsolete work
   on route/image invalidation; preserve requested pane state when entering
@@ -157,3 +157,9 @@ English identifiers and filenames; keep existing Traditional Chinese (Taiwan)
 UI localization. A documentation update does not authorize a UI language change.
 
 The managed AI feature branch adds the control-plane contracts documented in docs/api-contracts.md. Never widen the route table to arbitrary upstream forwarding, store provider secrets, or equate a revision or readiness observation with verified inference. Preserve exact upload batch pins and historical execution provenance.
+
+Detail media quality is independent of Fit and 1:1 sizing: prefer the
+advertised authorized original, keep a decoded fallback while loading,
+and retain verified quality across layout changes. Do not broaden media
+permissions or automatically preload originals in thumbnail or floating
+preview collections.
