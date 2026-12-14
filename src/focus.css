@@ -9,7 +9,7 @@
   box-shadow: inset 0 -3px 0 var(--focus-marker);
   transition-delay: var(--motion-none);
 }
-:where(button:not(:disabled):not(.primary),.information-disclosure-button,summary,.nav-item:not(.active)):not([data-thumbnail-target]):focus-visible {
+:where(button:not(:disabled):not(.primary),.information-disclosure-button,summary,.nav-item:not(.active)):where(:not([data-thumbnail-target])):focus-visible {
   background-color: var(--focus-tint);
 }
 :where(.button.primary,.nav-item.active):focus-visible {

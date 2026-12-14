@@ -165,8 +165,51 @@ try {
       return image?.complete&&image.naturalWidth>0&&image.getAttribute('src')?.includes('/posts/'+id+'/')&&getComputedStyle(image).opacity==='1';
     },id);
   };
-  await cards.first().click();
+  // Directional focus is independent of opening a preview. Start from a
+  // neutral page, then check the actual rendered row geometry.
+  await page.evaluate(()=>document.activeElement?.blur());
+  const beforeFocusBox=await cards.first().locator('.post-placeholder').boundingBox();
+  const activeCard=()=>cards.evaluateAll(nodes=>nodes.indexOf(document.activeElement));
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await activeCard(),0);
+  const frameFocus=await cards.first().evaluate(node=>{
+    const frame=node.querySelector('.post-placeholder');
+    const ring=getComputedStyle(frame,'::after');
+    return {focus:node.matches(':focus-visible'),background:getComputedStyle(node).backgroundColor,
+      outline:getComputedStyle(node).outlineStyle,border:ring.borderTopColor,
+      marker:getComputedStyle(node).getPropertyValue('--focus-marker').trim(),
+      borderWidth:ring.borderTopWidth};
+  });
+  assert.equal(frameFocus.focus,true);
+  assert.equal(frameFocus.background,'rgba(0, 0, 0, 0)');
+  assert.equal(frameFocus.outline,'none');
+  assert.equal(frameFocus.borderWidth,'2px');
+  assert.notEqual(frameFocus.border,'rgba(0, 0, 0, 0)');
+  const afterFocusBox=await cards.first().locator('.post-placeholder').boundingBox();
+  assert.equal(afterFocusBox.width,beforeFocusBox.width);
+  assert.equal(afterFocusBox.height,beforeFocusBox.height);
+  await page.keyboard.press('ArrowRight');assert.equal(await activeCard(),1);
+  await page.keyboard.press('ArrowLeft');assert.equal(await activeCard(),0);
+  const downIndex=await cards.evaluateAll(nodes=>{
+    const boxes=nodes.map(node=>node.getBoundingClientRect());
+    const first=boxes[0];
+    const nextTop=Math.min(...boxes.filter(box=>box.top>first.top+2).map(box=>box.top));
+    const center=box=>box.left+box.width/2;
+    return boxes.map((box,i)=>({box,i})).filter(({box})=>Math.abs(box.top-nextTop)<=2)
+      .sort((a,b)=>Math.abs(center(a.box)-center(first))-Math.abs(center(b.box)-center(first)))[0]?.i??-1;
+  });
+  if(downIndex>=0){
+    await page.keyboard.press('ArrowDown');assert.equal(await activeCard(),downIndex);
+    await page.keyboard.press('ArrowUp');assert.equal(await activeCard(),0);
+  }
+  assert.equal(await viewer.count(),0,'focus movement never opens a preview');
+  await page.keyboard.down('Enter');
   await imageReady(1);
+  // Simulate key repeat after the viewer is fully ready; a fresh press is
+  // required to enter the detail route.
+  await page.keyboard.down('Enter');
+  assert.equal(new URL(page.url()).pathname,'/posts');
+  await page.keyboard.up('Enter');
   assert.equal(await viewer.locator('.viewer-source-group').evaluate(group=>{
     const icon=group.querySelector('.processing-indicator'),label=group.querySelector('.viewer-source');
     return !!icon&&!!label&&icon.getBoundingClientRect().right<=label.getBoundingClientRect().left;
@@ -220,7 +263,7 @@ try {
   await imageReady(4);
   await viewer.locator('.viewer-stage-layer[data-outgoing="true"]').waitFor({state:'detached'});
   assert.equal(await viewer.locator('.viewer-stage-layer[data-pending="false"][data-outgoing="false"] img[data-ready="true"]').evaluate(el=>el.getAnimations().every(a=>a.effect?.getKeyframes().every(f=>!('transform' in f)))),true);
-  await viewer.getByRole('link',{name:'完整圖片資訊'}).click();
+  await page.keyboard.press('Enter');
   await page.waitForURL('**/posts/demo/4');
   await page.getByRole('button',{name:'返回圖片瀏覽器'}).waitFor();
   await page.goBack();

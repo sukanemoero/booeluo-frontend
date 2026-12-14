@@ -503,6 +503,12 @@ Left/Right select the adjacent visible detail tab anywhere in the active
 image detail route, including before a tab receives focus. Home/End are
 limited to the focused tab strip. Open dialogs, other routes, text inputs,
 sliders and other arrow-key widgets retain their normal keyboard behavior.
+A focused related thumbnail owns its arrows rather than switching detail
+tabs. Thumbnail collections navigate native focus by rendered geometry and
+activate the existing link/button with Enter. The floating viewer accepts a
+fresh Enter from neutral viewer focus to open the confirmed current image's
+detail, not a pending or previous selection. A focused modal control keeps
+its native activation. No new endpoint or selection mutation is involved.
 The image viewport keeps its authorized base sample mounted while decoding
 an alternate source for the same image. The overlay is enabled only on the
 verified matching source; switching back to the base sample does not require

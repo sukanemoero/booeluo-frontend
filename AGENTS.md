@@ -55,7 +55,11 @@ and verification distinct.
   shared theme-aware focus markers; do not replace a visible keyboard focus
   indicator with an unmarked control. Preserve forced-colors accessibility.
   The active image detail route handles Left/Right while form controls and
-  modals retain their own keyboard interaction.
+  modals retain their own keyboard interaction. Thumbnail collections use
+  the shared thumbnail focus navigation and frame interaction styles; focus
+  is not selection. Keep Enter activation native for cards and controls.
+  The viewer's neutral Enter shortcut opens only its confirmed current
+  detail; never queue an activation from key repeat or pending reads.
 - Keep the active image workstation within the available desktop height;
   use a compact header, fixed tab strip and independently scrolling body.
   Preserve native scrolling and stable scrollbar gutters. Focus mode is

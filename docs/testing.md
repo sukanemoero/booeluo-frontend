@@ -141,7 +141,19 @@ anything, then repeat from the tab strip and while a text field or zoom
 slider has focus. Verify the correct tab changes without stealing the form
 control's keys. Check light/dark keyboard focus on tabs, links, controls and
 thumbnail links; the focus marker must remain visible with motion disabled
-and system high-contrast mode. Switch between the sample and the analysis
+and system high-contrast mode. In Gallery, Favorites, Pool, Search results and
+Related, confirm that hover/press/focus affects the thumbnail frame, not a
+filled metadata block, and does not change its dimensions. Use arrows to
+move focus across loaded items and rows, including after changing thumbnail
+size or list view. From a neutral main collection, the first arrow enters
+the first item; nested strips require thumbnail focus. Press Enter to open
+an available preview, then a separate Enter after the current image is
+confirmed to open detail. Hold Enter to check that key repeat does not skip
+the preview. Check that form controls, evidence buttons and the image-source
+picker retain their own activation, and that closing the viewer restores
+the opening thumbnail focus. In Related, arrows must not change detail tabs.
+
+Switch between the sample and the analysis
 original, then move quickly through the floating viewer under slow media
 responses. The existing authorized image remains visible until a decoded
 replacement is ready. Verify the previous image fades over the opaque new

@@ -266,7 +266,13 @@ try{
   await stale.getByText('縮圖未確認',{exact:true}).waitFor();
   assert.equal(await stale.locator('img').count(),0);
   assert.equal(reads.some(p=>p.startsWith('/v1/assets/'+staleAsset+'/media/')),false);
-  await related.click();
+  await related.focus();
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await stale.evaluate(el=>document.activeElement===el),true);
+  assert.equal(await page.locator('button[data-detail-tab="related"]').getAttribute('aria-pressed'),'true','thumbnail arrows do not change detail tab');
+  await page.keyboard.press('ArrowLeft');
+  assert.equal(await related.evaluate(el=>document.activeElement===el),true);
+  await page.keyboard.press('Enter');
   const relatedViewer=page.getByRole('dialog',{name:'圖片瀏覽器'});
   await relatedViewer.waitFor();await relatedViewer.locator('.floating-image-viewport img').waitFor();
   assert.equal(new URL(page.url()).pathname,'/posts/demo/1');

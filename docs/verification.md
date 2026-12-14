@@ -369,3 +369,17 @@ The unit motion contract and browser fixtures for inspector, isolated layout
 and viewer navigation have been updated. Full build, typecheck, unit tests and
 browser acceptance remain pending owner execution. No dependency, toolchain,
 installation, backend or runtime configuration schema change is included.
+
+### Thumbnail interaction and keyboard navigation follow-up
+
+The shared preview frame now carries hover, press and keyboard focus
+feedback instead of filling the metadata area. Gallery, Favorites, Pool,
+Search results, related images and the search-origin picker use explicit
+native focus targets and collection geometry. A fresh Enter opens an
+available floating preview, then opens the confirmed current detail from
+neutral viewer focus; pending reads and key repeat do not queue navigation.
+The existing picker and modal control actions remain native. Regression
+cases cover directional geometry, keyboard activation and focus restoration
+in the thumbnail-navigation unit fixture and content-rating, search and
+inspector browser fixtures. Execution remains pending; no build or
+browser acceptance result is claimed. No dependency or setup change.

@@ -213,6 +213,27 @@ theme-aware internal markers and selection styles in `src/focus.css`, rather
 than a second bright outer ring. Focus stays immediately discernible from
 selection; forced-colors mode retains the system focus outline.
 
+Thumbnail cards use a dedicated frame overlay in `src/thumbnail.css`.
+Hover brightens the frame, pressing slightly scales it without changing
+layout, and keyboard focus draws a theme-colored inner ring and highlights
+the identifier. Metadata does not gain a filled focus background. A real
+selected/pressed state, where supplied by a selection widget, has its own
+persistent marker; opening a viewer does not select a card.
+
+The shared thumbnail keyboard handler uses explicit collection/target
+markers, native focus and current layout geometry. On a neutral Gallery,
+Favorites, Pool or Search result page, an arrow enters the first item.
+Left/Right follow loaded collection order; Up/Down choose the nearest column
+in the adjacent rendered row. Nested related strips and the image-source
+picker accept arrows only while a thumbnail has focus. Other controls keep
+their native keyboard behavior. Enter activates the original link or button
+(the picker still selects a search origin). For viewer-enabled cards, Enter
+opens the floating preview; a fresh Enter from its neutral focus opens the
+current confirmed detail route. Pending reads and repeated Enter do not
+queue detail navigation. Explicitly focused modal controls retain native
+activation. The source focus and existing history-return behavior are
+preserved; moving focus itself never starts a media read or mutation.
+
 The detail viewport keeps a verified base sample while its currently
 authorized alternate source decodes. The floating viewer keeps only one
 still-visible previous image and one hidden candidate while a new selection
