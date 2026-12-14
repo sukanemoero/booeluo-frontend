@@ -21,7 +21,7 @@ export function bindViewerKeyboard(modal: HTMLDialogElement, toolbar: HTMLElemen
   const ownsKeyboard = () => modal.open && !Array.from(doc.querySelectorAll('dialog[open]')).some(other => other !== modal);
   function restoreFocus() {
     const focused = doc.activeElement;
-    if (ownsKeyboard() && (!modal.contains(focused) || focused?.matches(':disabled'))) toolbar.focus({ preventScroll: true });
+    if (ownsKeyboard() && (!modal.contains(focused) || focused===modal || focused?.matches(':disabled'))) toolbar.focus({ preventScroll: true });
   }
   function onKeyDown(event: KeyboardEvent) {
     if (!ownsKeyboard() || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;

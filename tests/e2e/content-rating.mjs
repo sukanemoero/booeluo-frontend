@@ -291,7 +291,15 @@ try {
     return image?.complete&&image.naturalWidth>0&&image.getAttribute('src')?.includes('/posts/'+id+'/');
   },id);
   const splitWidth=(await activeViewport.boundingBox()).width;
+  const zoomGroup=activeLayer.locator('.media-zoom-group');
+  const zoomLeft=(await zoomGroup.boundingBox()).x;
+  assert.equal(await activeLayer.locator('.floating-image-zoom').evaluate(el=>getComputedStyle(el).justifyContent),'flex-start');
+  await viewer.evaluate(el=>el.focus());
+  assert.equal(await viewer.evaluate(el=>getComputedStyle(el).outlineStyle),'none','neutral modal has no focus frame');
+  await viewer.locator('.floating-image-toolbar').focus();
+  assert.equal(await viewer.locator('.floating-image-toolbar').evaluate(el=>getComputedStyle(el).outlineStyle),'none');
   await zoomIn.click();
+  assert.ok(Math.abs((await zoomGroup.boundingBox()).x-zoomLeft)<1);
   assert.ok(Number(await activeViewport.getAttribute('data-zoom'))>1);
   await fit.click();
   assert.equal(Number(await activeViewport.getAttribute('data-zoom')),1);
@@ -301,6 +309,7 @@ try {
   await waitPanel();
   assert.equal(Number(await activeViewport.getAttribute('data-zoom')),1);
   assert.ok((await activeViewport.boundingBox()).width>splitWidth);
+  assert.ok(Math.abs((await zoomGroup.boundingBox()).x-zoomLeft)<1,'zoom remains left anchored after panel toggle');
   await zoomIn.click();
   await page.keyboard.press('ArrowRight');
   await mediaReady(2);

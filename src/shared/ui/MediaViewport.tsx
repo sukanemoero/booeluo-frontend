@@ -2,7 +2,7 @@ import { useLayoutEffect,useRef,useState,type PointerEvent,type ReactNode } from
 import { useImageFocus,useImageViewScope } from './workspace-motion.ts';
 import { ImageZoomControls } from './ImageZoomControls.tsx';
 import { useRevealPending } from './coordinated-reveal.tsx';
-import { boundView,containSize,fitView,pixelZoom,zoomAt,zoomRange,type MediaView,type Size } from '../../core/media-viewport.ts';
+import { boundView,containSize,fitView,pixelZoom,zoomAt,detailZoomRange,clampZoom,zoomPercent,type MediaView,type Size } from '../../core/media-viewport.ts';
 
 type Overlay=Readonly<{source:string;size:Size;render:(ready:boolean)=>ReactNode}>;
 type Loaded=Readonly<{path:string;size:Size}>;
@@ -64,9 +64,9 @@ export function MediaViewport({src,originalSrc,alt,locked,overlay,annotationCont
   const activeOverlay=overlay&&ready&&path===overlay.source?overlay:null;
   const size=displayed?.size??null;
   const fitted=size?containSize(viewport,size):null;
-  const range=fitted&&size?zoomRange(fitted,size):{min:1,max:8};
+  const range=detailZoomRange;
   const actualReady=!locked&&actual&&original&&ready&&path===originalSrc&&!!fitted&&!!size;
-  const targetZoom=actualReady?pixelZoom(fitted!,size!):Math.max(range.min,Math.min(range.max,view.zoom));
+  const targetZoom=actualReady?pixelZoom(fitted!,size!):clampZoom(view.zoom,range);
   const effective=locked?fitView:fitted?boundView({...view,zoom:targetZoom},viewport,fitted):fitView;
   const interactive=!locked&&!!displayed&&!!fitted;
 
@@ -99,9 +99,9 @@ export function MediaViewport({src,originalSrc,alt,locked,overlay,annotationCont
   }
   function changeZoom(value:number,immediate=false,anchor={x:0,y:0}){
     if(!interactive||!fitted)return;
-    const next=Math.max(range.min,Math.min(range.max,value));
+    const next=clampZoom(value,range);
     const from=visualView();
-    setActual(false);setDirect(immediate);setView(zoomAt(from,next,anchor,viewport,fitted));
+    stopDrag();setActual(false);setDirect(immediate);setView(zoomAt(from,next,anchor,viewport,fitted));
   }
   // React's delegated wheel listener can be passive. A native scoped listener
   // prevents page scrolling only when this viewport actually consumes zoom.
@@ -161,7 +161,11 @@ export function MediaViewport({src,originalSrc,alt,locked,overlay,annotationCont
       data-zoom={effective.zoom} data-pannable={interactive&&!!fitted&&(fitted.width*effective.zoom>viewport.width+.5||fitted.height*effective.zoom>viewport.height+.5)}
       data-direct={direct&&!locked} aria-label={locked?'圖片（僅可點選區域）':'圖片（滾輪縮放，放大後拖曳）'}
       onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerEnd} onPointerCancel={pointerEnd} onLostPointerCapture={pointerEnd}
-      onDoubleClick={()=>{if(!interactive)return;if(Math.abs(effective.zoom-1)>.001||actualReady)fit();else changeZoom(2);}}>
+      onDoubleClick={event=>{
+        if(!interactive)return;
+        if(Math.abs(effective.zoom-1)>.001||actualReady)fit();
+        else{const bounds=event.currentTarget.getBoundingClientRect();changeZoom(2,false,{x:event.clientX-bounds.left-bounds.width/2,y:event.clientY-bounds.top-bounds.height/2});}
+      }}>
       <div ref={stage} className={'media-viewport-stage'+(activeOverlay?' annotation-stage':'')}
         style={{width:fitted?.width??viewport.width,height:fitted?.height??viewport.height,transform:'translate(-50%, -50%) translate('+effective.x+'px, '+effective.y+'px) scale('+effective.zoom+')'}}>
         {src&&baseFailed!==src&&media(src,true)}
@@ -174,12 +178,13 @@ export function MediaViewport({src,originalSrc,alt,locked,overlay,annotationCont
     <div className="media-viewport-controls" aria-label="圖片縮放">
       <ImageZoomControls label={actualReady?'1:1':Math.round(effective.zoom*100)+'%'} enabled={interactive}
         canDecrease={effective.zoom>range.min+.001} canIncrease={effective.zoom<range.max-.001}
+        range={{min:range.min*100,max:range.max*100,value:zoomPercent(effective.zoom,range),onChange:value=>changeZoom(value/100,true)}}
         onDecrease={()=>changeZoom(effective.zoom/1.25)} onIncrease={()=>changeZoom(effective.zoom*1.25)} onFit={fit}/>
       <button type="button" className="button small-button" disabled={locked||!originalSrc} aria-pressed={actualReady} onClick={originalPixels}>原始大小 1:1</button>
       {originalSrc&&(locked?<button type="button" className="button small-button" disabled>開啟原圖</button>:<a className="button small-button" href={originalSrc} target="_blank" rel="noreferrer">開啟原圖</a>)}
     </div>
     <div className="media-viewport-status" aria-live="polite">
-      {locked?<>{annotationControls??<span className="small muted">分析模式：圖片固定適應視窗，僅可點選區域。</span>}</>:<span className="small muted">{failed===requested&&requested?'圖片讀取失敗；可重試原始大小或恢復適應視窗。':original&&actual&&!actualReady?'正在載入授權原圖…':'使用滾輪縮放，放大後拖曳；點擊比例恢復適應視窗。'}</span>}
+      {locked?<>{annotationControls??<span className="small muted">分析模式：圖片固定適應視窗，僅可點選區域。</span>}</>:<span className="small muted">{failed===requested&&requested?'圖片讀取失敗；可重試原始大小或恢復適應視窗。':original&&actual&&!actualReady?'正在載入授權原圖…':'拖曳滑桿或使用滾輪縮放，放大後拖曳；點擊比例恢復適應視窗。'}</span>}
       {locked&&overlay&&failed===overlay.source&&<span className="small muted" role="status">原圖尺寸或讀取未確認，已停用標記。</span>}
     </div>
   </div>;

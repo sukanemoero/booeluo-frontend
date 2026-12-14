@@ -1,4 +1,12 @@
 /* Compact, fixed-width zoom entry points in both image viewers. */
 .media-zoom-group{display:inline-flex;align-items:center;gap:4px;flex:none;max-width:100%}
 .media-zoom-group>.button.media-zoom-step{display:grid;place-items:center;width:30px;min-width:30px;min-height:30px;height:30px;padding:0;font-size:16px;line-height:1}
-.media-zoom-group>.button.media-zoom-value{min-width:68px;height:30px;min-height:30px;padding:0 6px;text-align:center;font-variant-numeric:tabular-nums;font-size:12px;white-space:nowrap}
+.media-zoom-group>.button.media-zoom-value{width:72px;min-width:72px;height:30px;min-height:30px;padding:0 6px;text-align:center;font-variant-numeric:tabular-nums;font-size:12px;white-space:nowrap}
+
+/* No center alignment or growing percentage label during zoom. Use the
+ * native slider's exact integer endpoints, with no text-field padding. */
+.media-zoom-group{justify-content:flex-start;min-width:0}
+.media-zoom-group.has-range{flex:0 1 auto}
+.media-zoom-group>.button{flex-shrink:0}
+.media-zoom-group>.media-zoom-range{flex:1 1 150px;min-width:48px;width:clamp(48px,18vw,180px);max-width:180px;height:24px;margin:0;padding:0;border:0;border-radius:0;background:transparent;accent-color:var(--focus-marker);cursor:pointer}
+.media-zoom-group>.media-zoom-range:disabled{cursor:default}

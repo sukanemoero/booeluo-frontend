@@ -6,6 +6,7 @@ import { Icon } from '../../shared/ui/Icon.tsx';
 import { useViewerRoute } from './route-frame.tsx';
 import { safeError } from '../../core/errors.ts';
 import { contentRatingLabel } from '../../core/content-rating.ts';
+import { boundView,clampZoom,containSize,fitView,viewerZoomRange,zoomAt,type MediaView,type Point } from '../../core/media-viewport.ts';
 import { adjacentViewerEntry, extendViewerPage, viewerConcealed } from './index.ts';
 import type { ViewerCollection, ViewerEntry, ViewerImage, ViewerPage, ViewerRatingMode } from './index.ts';
 import { bindViewerKeyboard, reducedViewerMotion, scheduleViewerSelection, viewerMotion } from './interaction.ts';
@@ -35,12 +36,13 @@ export function useImageViewer() {
 }
 
 function ImageStage({image,concealed,active,resetKey,move,onSettled}: {image:ViewerImage;concealed:boolean;active:boolean;resetKey:string;move:(direction:-1|1)=>void;onSettled:(decoded:boolean)=>void}) {
-  const [zoom,setZoom] = useState(1);
-  const [pan,setPan] = useState({x:0,y:0});
+  const [view,setView]=useState<MediaView>(fitView);
+  const {zoom,x,y}=view;
+  const imageNode=useRef<HTMLImageElement>(null);
   const [failed,setFailed] = useState(false);
   const [ready,setReady] = useState(false);
   const stage = useRef<HTMLDivElement>(null);
-  const drag = useRef<{id:number;x:number;y:number;panX:number;panY:number}|null>(null);
+  const drag = useRef<{id:number;x:number;y:number;view:MediaView}|null>(null);
   const path=image.sample??image.preview;
   const interactive=active&&!concealed&&!!path&&!failed&&ready;
   function stopDrag(){
@@ -48,13 +50,27 @@ function ImageStage({image,concealed,active,resetKey,move,onSettled}: {image:Vie
     if(id!==undefined&&stage.current?.hasPointerCapture(id))stage.current.releasePointerCapture(id);
   }
   useLayoutEffect(()=>{
-    stopDrag();setZoom(1);setPan({x:0,y:0});
+    stopDrag();setView(fitView);
   },[resetKey,concealed,path]);
   useLayoutEffect(()=>{if(!active)stopDrag();},[active]);
-  function changeZoom(value:number) {
+  function geometry(){
+    const node=stage.current,img=imageNode.current;
+    if(!node||!img||!img.naturalWidth||!img.naturalHeight)return null;
+    const css=getComputedStyle(node);
+    const viewport={width:node.clientWidth,height:node.clientHeight};
+    const content={
+      width:viewport.width-parseFloat(css.paddingLeft)-parseFloat(css.paddingRight),
+      height:viewport.height-parseFloat(css.paddingTop)-parseFloat(css.paddingBottom)
+    };
+    const fitted=containSize(content,{width:img.naturalWidth,height:img.naturalHeight});
+    return fitted?{viewport,fitted}:null;
+  }
+  function changeZoom(value:number,anchor:Point={x:0,y:0}){
     if(!interactive)return;
-    const next=Math.max(1,Math.min(4,value));
-    stopDrag();setZoom(next);setPan({x:0,y:0});
+    const g=geometry();if(!g)return;
+    const next=clampZoom(value,viewerZoomRange);
+    stopDrag();
+    setView(old=>next===1?fitView:zoomAt(old,next,anchor,g.viewport,g.fitted));
   }
   useLayoutEffect(()=>{
     const node=stage.current;if(!node||!interactive)return;
@@ -62,23 +78,31 @@ function ImageStage({image,concealed,active,resetKey,move,onSettled}: {image:Vie
       event.preventDefault();
       const delta=event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?node.clientHeight:1);
       if(!delta)return;
-      stopDrag();setZoom(old=>Math.max(1,Math.min(4,old*Math.exp(-Math.max(-200,Math.min(200,delta))*.003))));
-      setPan({x:0,y:0});
+      const g=geometry();if(!g)return;
+      const bounds=node.getBoundingClientRect();
+      const anchor={x:event.clientX-bounds.left-bounds.width/2,y:event.clientY-bounds.top-bounds.height/2};
+      const factor=Math.exp(-Math.max(-200,Math.min(200,delta))*.003);
+      stopDrag();
+      setView(old=>{const next=clampZoom(old.zoom*factor,viewerZoomRange);return next===1?fitView:zoomAt(old,next,anchor,g.viewport,g.fitted);});
     };
+    const observer=new ResizeObserver(()=>{
+      const g=geometry();if(!g)return;
+      setView(old=>{const next=boundView(old,g.viewport,g.fitted);return next.zoom===old.zoom&&next.x===old.x&&next.y===old.y?old:next;});
+    });
+    observer.observe(node);
     node.addEventListener('wheel',wheel,{passive:false});
-    return()=>node.removeEventListener('wheel',wheel);
+    return()=>{observer.disconnect();node.removeEventListener('wheel',wheel);};
   },[interactive]);
   function pointerDown(e:PointerEvent<HTMLDivElement>){
     if (!interactive || drag.current || e.button!==0) return;
-    drag.current={id:e.pointerId,x:e.clientX,y:e.clientY,panX:pan.x,panY:pan.y};
+    drag.current={id:e.pointerId,x:e.clientX,y:e.clientY,view};
     e.currentTarget.setPointerCapture(e.pointerId);
   }
   function pointerMove(e:PointerEvent<HTMLDivElement>){
     const start=drag.current;
     if (!interactive || !start || start.id!==e.pointerId || zoom===1) return;
-    const bounds=stage.current?.getBoundingClientRect(); if(!bounds)return;
-    const x=(bounds.width*(zoom-1))/2,y=(bounds.height*(zoom-1))/2;
-    setPan({x:Math.max(-x,Math.min(x,start.panX+e.clientX-start.x)),y:Math.max(-y,Math.min(y,start.panY+e.clientY-start.y))});
+    const g=geometry();if(!g)return;
+    setView(boundView({...start.view,x:start.view.x+e.clientX-start.x,y:start.view.y+e.clientY-start.y},g.viewport,g.fitted));
   }
   function pointerEnd(e:PointerEvent<HTMLDivElement>,canceled=false){
     const start=drag.current; if(!start||start.id!==e.pointerId)return;drag.current=null;
@@ -86,9 +110,12 @@ function ImageStage({image,concealed,active,resetKey,move,onSettled}: {image:Vie
     if(interactive && !canceled && e.pointerType==='touch' && zoom===1 && Math.abs(dx)>60 && Math.abs(dx)>Math.abs(dy)*1.5)move(dx<0?1:-1);
   }
   return <div className="floating-image-stage">
-    <div className={'floating-image-viewport'+(zoom>1?' is-zoomed':'')} ref={stage} data-zoom={zoom} aria-label="圖片（滾輪縮放，放大後拖曳）" onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerEnd} onPointerCancel={e=>pointerEnd(e,true)} onLostPointerCapture={()=>{drag.current=null;}} onDoubleClick={()=>changeZoom(zoom===1?2:1)}>
+    <div className={'floating-image-viewport'+(zoom>1?' is-zoomed':'')} ref={stage} data-zoom={zoom} aria-label="圖片（滾輪縮放，放大後拖曳）" onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerEnd} onPointerCancel={e=>pointerEnd(e,true)} onLostPointerCapture={()=>{drag.current=null;}} onDoubleClick={event=>{
+      const bounds=event.currentTarget.getBoundingClientRect();
+      changeZoom(zoom===1?2:1,{x:event.clientX-bounds.left-bounds.width/2,y:event.clientY-bounds.top-bounds.height/2});
+    }}>
       {concealed?<p role="status" data-testid="viewer-concealed">已依分級偏好或目前圖片狀態遮蔽。</p>:!path||failed?<p role="status">目前無可讀取的授權圖片。</p>:
-        <img src={path} alt={image.title} draggable={false} decoding="async" data-ready={ready} onError={()=>{setFailed(true);onSettled(false);}} style={{transform:'translate('+pan.x+'px,'+pan.y+'px) scale('+zoom+')'}} onLoad={event=>{
+        <img ref={imageNode} src={path} alt={image.title} draggable={false} decoding="async" data-ready={ready} onError={()=>{setFailed(true);onSettled(false);}} style={{transform:'translate('+x+'px,'+y+'px) scale('+zoom+')'}} onLoad={event=>{
           const node=event.currentTarget;
           const finish=()=>{
             if(!node.isConnected)return;
@@ -100,7 +127,7 @@ function ImageStage({image,concealed,active,resetKey,move,onSettled}: {image:Vie
         }}/>}
     </div>
     <div className="button-row floating-image-zoom" aria-label="圖片縮放">
-      <ImageZoomControls label={Math.round(zoom*100)+'%'} enabled={interactive} canDecrease={zoom>1.001} canIncrease={zoom<3.999}
+      <ImageZoomControls label={Math.round(zoom*100)+'%'} enabled={interactive} canDecrease={zoom>viewerZoomRange.min+.001} canIncrease={zoom<viewerZoomRange.max-.001}
         onDecrease={()=>changeZoom(zoom/1.25)} onIncrease={()=>changeZoom(zoom*1.25)} onFit={()=>changeZoom(1)}/>
     </div>
   </div>;

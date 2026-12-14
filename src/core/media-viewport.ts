@@ -12,9 +12,16 @@ export function containSize(viewport:Size,image:Size):Size|null{
 export function pixelZoom(fitted:Size,image:Size){
   return image.width/fitted.width;
 }
-export function zoomRange(fitted:Size,image:Size){
-  const actual=pixelZoom(fitted,image);
-  return {min:Math.min(1,actual),max:Math.max(8,actual)};
+/** Ordinary zoom is relative to Fit, independent of explicit 1:1 sizing.
+ * Fixed percentage bounds keep the native slider endpoints exact. */
+export const detailZoomRange={min:1,max:10} as const;
+export const viewerZoomRange={min:1,max:4} as const;
+type ZoomBounds=Readonly<{min:number;max:number}>;
+export function clampZoom(zoom:number,range:ZoomBounds):number{
+  return Number.isFinite(zoom)?Math.max(range.min,Math.min(range.max,zoom)):1;
+}
+export function zoomPercent(zoom:number,range:ZoomBounds):number{
+  return Math.round(clampZoom(zoom,range)*100);
 }
 export function boundView(view:MediaView,viewport:Size,fitted:Size):MediaView{
   if(!Number.isFinite(view.zoom)||view.zoom<=0)return fitView;
