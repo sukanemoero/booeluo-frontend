@@ -39,7 +39,18 @@ try {
     return route.continue();
   });
   await page.goto(new URL('/posts',origin).href);
-  const selector=page.locator('.viewer-route-frame:not([hidden])').getByLabel('圖庫 AI 分級顯示',{exact:true});
+  const selector=page.locator('.viewer-route-frame:not([hidden])').getByLabel('成人內容顯示',{exact:true});
+  // Use SPA navigation; a full reload intentionally resets this memory-only preference.
+  const settingsRadio=mode=>page.locator('.viewer-route-frame:not([hidden]) input[name="rating-display"][value="'+mode+'"]');
+  async function setFromSettings(mode){
+    const previous=page.url();
+    await page.locator('.sidebar a[href="/settings"]').click();
+    await page.waitForURL('**/settings');
+    await settingsRadio(mode).check();
+    assert.equal(await settingsRadio(mode).isChecked(),true);
+    await page.goBack();
+    await page.waitForURL(previous);
+  }
   const cards=page.locator('.post-card');
   await cards.nth(8).waitFor();
   assert.equal(await selector.inputValue(),'show');
@@ -56,7 +67,9 @@ try {
   assert.match(labels[6],/分析失敗/);
   assert.match(labels[7],/未提供/);
   assert.match(labels[8],/未提供/);
-  await selector.selectOption('conceal_high');
+  assert.equal(await page.locator('form.toolbar').getByLabel('成人內容顯示',{exact:true}).count(),1);
+  await setFromSettings('conceal_high');
+  assert.equal(await selector.inputValue(),'conceal_high');
   await cards.nth(0).getByTestId('concealed-media').waitFor();
   await cards.nth(5).getByTestId('concealed-media').waitFor();
   assert.equal(await cards.locator('img').count(),6);
@@ -86,17 +99,18 @@ try {
   await viewer.getByRole('link',{name:'完整圖片資訊'}).click();
   const media=page.locator('.image-media');
   await media.getByTestId('concealed-media').waitFor();
-  assert.equal(await selector.inputValue(),'conceal_unrated');
+  assert.equal(await selector.count(),0,'image detail has no preference selector');
   assert.equal(await media.locator('img').count(),0);
   assert.equal(await page.getByRole('link',{name:'開啟原圖'}).count(),0);
   assert.equal(mediaReads.some(p=>/\/posts\/1\/media\/(sample|original)$/.test(p)),false);
-  await selector.selectOption('show');
+  await setFromSettings('show');
   await media.locator('img').waitFor();
+  assert.equal(await selector.count(),0);
   assert.equal(await page.getByRole('link',{name:'開啟原圖'}).count(),1);
   await page.getByRole('button',{name:'概覽',exact:true}).click();
   await page.getByRole('button',{name:'詳細資料',exact:true}).click();
   await page.getByText('AI Content Rating',{exact:true}).waitFor();
-  await selector.selectOption('conceal_high');
+  await setFromSettings('conceal_high');
   await media.getByTestId('concealed-media').waitFor();
   // Simulate the backend publishing a newer snapshot for the same revision.
   // Explicit read-only reload observes the new grade without a mutation.
@@ -104,11 +118,13 @@ try {
   await page.locator('.page-header').getByRole('button',{name:'重新讀取',exact:true}).click();
   await page.locator('.image-inspector .inspector-heading').getByText('AI：General',{exact:true}).waitFor();
   await media.locator('img').waitFor();
-  assert.equal(await selector.inputValue(),'conceal_high');
+  assert.equal(await selector.count(),0);
   posts[0]=post(1,{...rating('questionable','succeeded','succeeded'),categories:['sexual_suggestiveness']});
   await page.locator('.page-header').getByRole('button',{name:'重新讀取',exact:true}).click();
   await media.getByTestId('concealed-media').waitFor();
-  await page.getByRole('button',{name:'標籤',exact:true}).click();
+  await page.getByRole('button',{name:'概覽',exact:true}).click();
+  const details=page.locator('.viewer-route-frame:not([hidden])').getByRole('button',{name:'詳細資料',exact:true});
+  if(await details.getAttribute('aria-expanded')!=='true')await details.click();
   await page.getByTestId('content-rating-details').getByText('sexual_suggestiveness',{exact:true}).waitFor();
   assert.equal(await page.getByTestId('content-rating-details').getByText('landscape',{exact:true}).count(),0);
   posts[0]=post(1,explicit);
@@ -116,7 +132,13 @@ try {
   await media.getByTestId('concealed-media').waitFor();
   await page.reload();
   await media.locator('img').waitFor();
-  assert.equal(await selector.inputValue(),'show');
+  assert.equal(await selector.count(),0);
+  await page.locator('.sidebar a[href="/settings"]').click();
+  await page.waitForURL('**/settings');
+  assert.equal(await settingsRadio('show').isChecked(),true,'reload resets preference');
+  await settingsRadio('conceal_unrated').check();
+  await page.getByRole('button',{name:'重設介面偏好',exact:true}).click();
+  assert.equal(await settingsRadio('show').isChecked(),true,'reset includes content display');
   await page.goto(new URL('/pools/1',origin).href);
   await cards.nth(8).waitFor();
   await selector.selectOption('conceal_high');
@@ -128,7 +150,9 @@ try {
   assert.equal(await media.locator('img').count(),0);
   assert.equal(await page.getByRole('link',{name:'開啟原圖'}).count(),0);
   assert.equal(mediaReads.some(p=>p.includes('/posts/9/media/')),false);
-  assert.deepEqual(analysisReads,[]);
+  // The unified detail reads lightweight asset/snapshot/processing status in
+  // overview; evidence, region and comparison reads must still be lazy.
+  assert.equal(analysisReads.some(p=>/\/(observations|regions|comparisons)$/.test(p)),false);
   assert.deepEqual(writes,[]);assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
 
   // Actual keyboard events, delayed samples, fade-only transitions and history restoration.

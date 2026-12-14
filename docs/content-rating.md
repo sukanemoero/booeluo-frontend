@@ -93,3 +93,23 @@ category section and reload. For real-backend acceptance enable the independent
 profile as documented in the backend; use a small authorized non-private test
 asset, confirm the `content_rating` step and compare the resulting metadata.
 Report actual outcomes separately; no test here calls a real model.
+
+## UI consolidation: browsing preference placement
+
+The full adult-content display preference now lives in Settings (介面設定).
+Gallery, Favorites and Pool collection toolbars provide a compact shortcut to
+the same in-memory state; individual Post/Asset detail and the floating viewer
+do not offer the preference selector. They continue to display their actual
+AI classification and apply the existing concealment rules. Settings' reset
+also restores the default show-all mode. A browser reload still resets the
+preference; no new persistence, API, native rating mutation or automatic
+analysis is introduced. The three modes and server authorization behavior are
+unchanged. This setting is not a site-wide security boundary.
+
+The current browser fixture verifies the Settings-to-library navigation,
+absence of the selector from image detail, shared gallery shortcut, reload
+and reset behavior, media omission and unchanged native grading. The compact
+image detail reads may include lightweight status and snapshot requests;
+Observation, region and comparison reads remain deferred. These placement
+changes supersede the earlier fixture assumptions about the standalone
+post inspector toolbar.

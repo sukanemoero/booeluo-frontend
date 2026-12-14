@@ -1,21 +1,20 @@
 import { Badge } from '../../shared/ui/common.tsx';
 import { Icon } from '../../shared/ui/Icon.tsx';
-import type { ContentRatingDisplayProps, ContentRatingSummary, Post } from './contract.ts';
+import { contentRatingDisplayOptions,type ContentRatingDisplayProps,type ContentRatingSummary,type Post } from './contract.ts';
 import { concealContentRating, contentRatingLabel } from './content-rating.ts';
 import './content-rating.css';
 
+/** Inline shortcut for collections; explanation and reset live in Settings. */
 export function ContentRatingControl({ ratingDisplay, onRatingDisplayChange }: ContentRatingDisplayProps) {
-  return <div className="toolbar content-rating-control">
-    <label>圖庫 AI 分級顯示 <select aria-label="圖庫 AI 分級顯示" value={ratingDisplay} onChange={event => {
-      const next = event.target.value;
-      if (next === 'show' || next === 'conceal_high' || next === 'conceal_unrated') onRatingDisplayChange(next);
+  return <label className="content-rating-control" title="僅影響本次瀏覽的圖片顯示，可在介面設定調整。">
+    <span className="sr-only">成人內容顯示</span>
+    <select aria-label="成人內容顯示" value={ratingDisplay} onChange={event => {
+      const next = contentRatingDisplayOptions.find(option=>option.value===event.target.value);
+      if(next)onRatingDisplayChange(next.value);
     }}>
-      <option value="show">全部顯示（預設）</option>
-      <option value="conceal_high">遮蔽 Questionable / Explicit</option>
-      <option value="conceal_unrated">遮蔽 Q/E 及未完成分級</option>
-    </select></label>
-    <span className="small muted">僅本次瀏覽偏好；搜尋未取得分級時先遮蔽，不是安全或存取限制。</span>
-  </div>;
+      {contentRatingDisplayOptions.map(option=><option key={option.value} value={option.value}>{option.shortLabel}</option>)}
+    </select>
+  </label>;
 }
 
 export function ContentRatingBadge({ summary }: { summary: ContentRatingSummary | null | undefined }) {

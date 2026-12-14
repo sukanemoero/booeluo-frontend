@@ -3,6 +3,12 @@ import type { ContentRatingSummary } from '../../core/content-rating.ts';
 export type { ContentRating, ContentRatingSummary } from '../../core/content-rating.ts';
 /** In-memory library preview preference, never an authorization decision. */
 export type ContentRatingDisplay = 'show' | 'conceal_high' | 'conceal_unrated';
+/** Shared labels and values for Settings and the compact gallery shortcut. */
+export const contentRatingDisplayOptions = [
+  { value: 'show', label: '顯示所有圖片（預設）', shortLabel: '全部顯示' },
+  { value: 'conceal_high', label: '遮蔽成人及疑似成人內容（Q/E）', shortLabel: '遮蔽 Q/E' },
+  { value: 'conceal_unrated', label: '同時遮蔽尚未完成分級的圖片', shortLabel: '遮蔽 Q/E 與未分級' },
+] as const satisfies readonly {value:ContentRatingDisplay;label:string;shortLabel:string}[];
 export type ContentRatingDisplayProps = Readonly<{
   ratingDisplay: ContentRatingDisplay;
   onRatingDisplayChange: (mode: ContentRatingDisplay) => void;

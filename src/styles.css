@@ -1087,6 +1087,31 @@
   .settings-panel {
     padding: 25px;
   }
+  .rating-preferences {
+    border: 0;
+    border-top: 1px solid var(--border);
+    margin: 20px 0;
+    padding: 12px 0 0;
+    min-width: 0;
+    display: grid;
+    gap: 10px;
+  }
+  .rating-preferences legend {
+    font-weight: 600;
+    padding-right: 8px;
+  }
+  .rating-preferences label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+  }
+  .rating-preferences input {
+    flex: none;
+  }
+  .rating-preferences p {
+    margin: 0;
+  }
   .theme-options {
     display: flex;
     gap: 18px;
