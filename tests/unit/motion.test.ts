@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { disclosureGuardMs, motionCssTokens, motionEnabled, motionFlags, motionPolicy, motionTiming, uploadRowGuardMs, workspaceGuardMs, workspaceFitDeadlineMs, workspaceFitLeadMs, revealWaitMs, type MotionEffect } from '../../src/core/motion.ts';
+import { disclosureGuardMs, motionCssTokens, motionEnabled, motionFlags, motionPolicy, motionTiming, uploadRowGuardMs, workspaceGuardMs, revealWaitMs, type MotionEffect } from '../../src/core/motion.ts';
 
 const effects=Object.keys(motionFlags.effects) as MotionEffect[];
 
@@ -78,16 +78,8 @@ test('coordinated reveal never extends the primary-ready deadline',()=>{
   assert.equal(revealWaitMs(t.maxWait+1,true),0);
 });
 
-test('compound pane preparation has a bounded fallback derived from shared Fit timing',()=>{
-  const t=motionTiming.mediaViewport;
-  assert.ok(workspaceFitDeadlineMs()>=t.delay+t.transform);
-  assert.equal(workspaceFitDeadlineMs(),Math.max(workspaceGuardMs(),t.delay+t.transform));
-});
-
-test('workspace overlap includes the layout delay and stays within the Fit transform',()=>{
-  const w=motionTiming.workspace,fit=motionTiming.mediaViewport;
-  assert.equal(w.fitOverlap,40);
-  assert.equal(workspaceFitLeadMs(),Math.min(fit.transform,w.delay+w.fitOverlap));
-  assert.ok(workspaceFitLeadMs()<=fit.transform);
-  assert.equal(motionCssTokens()['--motion-workspace-fit-overlap'],'40ms');
+test('workspace motion is a single layout guard, without Fit preparation timing',()=>{
+  assert.equal(Object.hasOwn(motionTiming.workspace,'fitOverlap'),false);
+  assert.equal(Object.hasOwn(motionCssTokens(),'--motion-workspace-fit-overlap'),false);
+  assert.equal(workspaceGuardMs(),320);
 });

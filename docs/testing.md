@@ -153,17 +153,16 @@ picker retain their own activation, and that closing the viewer restores
 the opening thumbnail focus. In Related, arrows must not change detail tabs.
 
 In the floating viewer, use Space to collapse and expand the information
-pane, including after using the zoom controls. At a visible zoom greater
-than Fit, verify the reset begins in the unchanged pane, then the
-information column expands/collapses during the last roughly 40ms of the
-Fit animation (both directions and both viewers). The reset must not snap
-or pause at the handoff, and completion must not restart layout. At Fit, the layout starts immediately. Check that previous/next
-arrows, buttons and touch swipes do not start a selection in either phase.
-Repeat Space and try zoom/drag during the compound transition; no action
-should queue. A fresh Enter on the neutral floating viewer must still
-open confirmed detail, including during Fit preparation, and returning
-must restore the requested pane state. Check close, route changes,
-reduced motion and the motion-off paths release the guard. Check the
+pane, including after zooming and panning off-center. Both viewers should
+start layout immediately with the same relative zoom and image-space center
+in each direction. Verify the center returns after temporary edge clamping;
+no Fit animation should be triggered by a regular pane toggle. Check that
+previous/next arrows, buttons and touch swipes do not start a selection
+during the single 320ms layout guard. Repeat Space and try zoom/drag during
+the transition; no action should queue. A fresh Enter on the neutral
+floating viewer must still open confirmed detail during layout, and returning
+must restore the requested pane state. Check close, route changes, reduced
+motion and motion-off paths release the guard. Check the
 left-aligned zoom controls, wheel zoom around an off-center pointer,
 double-click and drag in both viewers. In detail, drag the native slider
 from end to end (100–1000%) and use Home/End; at 1000% the thumb must be at
@@ -172,11 +171,16 @@ do not shift as the percentage grows or the pane changes. The floating
 preview retains its compact 100–400% controls. Click its percentage or
 double-click while zoomed: the image smoothly returns to Fit (20ms delay,
 220ms duration). Interrupt the standalone Fit animation with a wheel or
-drag; no old transform should replay. A pane toggle requested while Fit
-is already running joins its remaining tail instead of restarting it. Check that motion-off/reduced
-motion settles immediately and a new image never inherits the animation.
-Every pane, image/tab/route change or return targets Fit, with no restored
-pan or zoom-driven original request. Detail automatically upgrades to its
+drag; no old transform should replay. A pane toggle must not create or
+wait for a new Fit reset. Check that motion-off/reduced motion settles
+immediately. Navigate previous/next from a zoomed image while holding the
+candidate response: the old image must retain its transform through the
+decoded swap, the new image must begin at Fit, and revisiting an image must
+not restore its previous zoom. Ordinary detail tabs (Overview, Structure,
+Mood, Tags and Evidence) preserve zoom and center. Subjects/Related and
+restoring their annotation mode from full-image mode return to Fit; new
+image/revision/route and invalidation start fresh. Verify 1:1 keeps actual
+pixel size across ordinary pane/tab changes. Detail automatically upgrades to its
 advertised authorized original independently of zoom. Focus the modal and toolbar via
 keyboard; no surrounding ring should appear, while actual controls retain
 visible focus. Verify explicit 1:1 and original-file actions still follow

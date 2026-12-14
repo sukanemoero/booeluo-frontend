@@ -451,3 +451,18 @@ An isolated local Chromium CSS probe checked the visible dark-theme thumb,
 alpha fade, stable gutter, and reduced/forced-colors modes. This does not
 reproduce or verify the owner's intermittent platform-specific flash. The
 repository browser fixture is extended; full-suite execution remains pending.
+
+### Image-space zoom retention follow-up
+
+This supersedes the earlier Fit-before-layout and overlap behavior. Both
+viewers retain a normalized image-space center and relative Fit multiplier
+through ordinary pane changes; the single existing layout guard replaces
+the compound sequence. Detail's regular tabs retain the view, and its
+Subjects/Related annotation lock still requires Fit. Explicit 1:1 retains
+actual-pixel sizing. Floating navigation keeps the old authorized zoomed
+stage until the decoded swap, then starts the new stage at Fit, without
+per-image zoom history. Standalone Fit animation remains interruptible.
+Unit fixtures cover center projection and edge constraints; browser
+fixtures cover ordinary tabs, pane motion, analysis locks and navigation.
+No dependency, installation or backend change. Full build, typecheck and
+browser acceptance remain pending owner execution.

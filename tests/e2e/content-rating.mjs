@@ -217,6 +217,11 @@ try {
   const before=mediaReads.length;
   const displayed=viewer.locator('.viewer-stage-layer[data-pending="false"][data-outgoing="false"] img[data-ready="true"]');
   const previousImage=await displayed.elementHandle();
+  const previousViewport=viewer.locator('.viewer-stage-layer[data-pending="false"][data-outgoing="false"] .floating-image-viewport');
+  await viewer.getByRole('button',{name:'放大圖片',exact:true}).click();
+  const previousZoom=await previousViewport.getAttribute('data-zoom');
+  assert.ok(Number(previousZoom)>1);
+  await viewer.locator('.floating-image-toolbar').focus();
   let resumeSample;
   holdSample=new Promise(resolve=>{resumeSample=resolve;});
   await page.evaluate(()=>{
@@ -229,6 +234,7 @@ try {
   const details=viewer.locator('.floating-image-details');
   assert.equal(await details.evaluate(el=>getComputedStyle(el).scrollbarGutter),'stable');
   assert.ok(await previousImage.evaluate(el=>el.isConnected&&getComputedStyle(el).visibility==='visible'));
+  assert.equal(await previousImage.evaluate(el=>el.closest('.floating-image-viewport').dataset.zoom),previousZoom,'previous image never resets before the candidate decodes');
   assert.equal(await viewer.locator('.floating-image-layout').evaluate(el=>getComputedStyle(el).opacity),'1');
   await viewer.locator('.viewer-switch-status').waitFor();
   // Observe the bounded fade before releasing the delayed image response;
@@ -240,6 +246,7 @@ try {
       if(!old)return;
       el.dataset.swapAnimation=getComputedStyle(old).animationName;
       el.dataset.swapInert=String(old.inert);
+      el.dataset.swapZoom=old.querySelector('.floating-image-viewport').dataset.zoom;
       el.dataset.swapLayoutOpacity=getComputedStyle(el.closest('.floating-image-layout')).opacity;
       observer.disconnect();
     });
@@ -251,6 +258,8 @@ try {
   assert.equal(await viewer.locator('.viewer-info-stage[data-info-pending="true"]').count(),0);
   assert.equal(await slot.getAttribute('data-swap-animation'),'viewer-image-swap');
   assert.equal(await slot.getAttribute('data-swap-inert'),'true');
+  assert.equal(await slot.getAttribute('data-swap-zoom'),previousZoom,'outgoing layer keeps its own zoom');
+  assert.equal(await previousViewport.getAttribute('data-zoom'),'1','incoming image starts at Fit');
   assert.equal(await slot.getAttribute('data-swap-layout-opacity'),'1');
   await viewer.locator('.viewer-stage-layer[data-outgoing="true"]').waitFor({state:'detached'});
   assert.equal(await viewer.locator('.viewer-stage-layer').count(),1);
@@ -326,86 +335,72 @@ try {
   await fit.click();
   await activeViewport.locator('img').evaluate(async img=>{await Promise.allSettled(img.getAnimations().map(animation=>animation.finished));});
   assert.equal(Number(await activeViewport.getAttribute('data-zoom')),1);
-  await zoomIn.click();
-  const paneTrace=await layout.evaluate(async el=>{
-    const modal=el.closest('dialog'),bar=modal.querySelector('.floating-image-toolbar');
-    const viewport=el.querySelector('.viewer-stage-layer[data-pending="false"][data-outgoing="false"] .floating-image-viewport');
-    const img=viewport.querySelector('img');
-    const info=el.querySelector('.viewer-info-clip');
-    const before={visible:info.dataset.panelVisible,width:viewport.getBoundingClientRect().width};
-    bar.focus();
-    bar.dispatchEvent(new KeyboardEvent('keydown',{key:' ',bubbles:true,cancelable:true}));
-    await new Promise(resolve=>requestAnimationFrame(resolve));
-    const animation=img.getAnimations().find(a=>a.effect?.getKeyframes?.().some(k=>String(k.transform).includes('scale(1)')));
-    if(!animation)return null;
-    const timing=animation.effect.getTiming();
-    animation.pause();
-    animation.currentTime=Number(timing.delay)+Number(timing.duration)/2;
-    const matrix=new DOMMatrixReadOnly(getComputedStyle(img).transform);
-    const during={visible:info.dataset.panelVisible,width:viewport.getBoundingClientRect().width,
-      preparing:el.dataset.panelPreparing,moving:el.dataset.panelMoving,busy:el.dataset.panelBusy,
-      zoom:Math.hypot(matrix.a,matrix.b),nextDisabled:bar.querySelector('button[aria-label="下一張"]').disabled,
-      zoomDisabled:el.querySelector('.viewer-stage-layer[data-pending="false"][data-outgoing="false"] button[aria-label="放大圖片"]').disabled};
-    for(const key of ['ArrowRight','ArrowLeft',' '])bar.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
-    const overlap=await new Promise(resolve=>{
-      const timeout=setTimeout(()=>{observer.disconnect();resolve(null);},600);
-      const observer=new MutationObserver(()=>{
-        if(el.dataset.panelMoving!=='true')return;
-        clearTimeout(timeout);observer.disconnect();
-        resolve({remaining:Number(animation.effect.getComputedTiming().endTime)-Number(animation.currentTime),
-          running:animation.playState==='running',nextDisabled:bar.querySelector('button[aria-label="下一張"]').disabled});
-      });
-      observer.observe(el,{attributes:true,attributeFilter:['data-panel-moving']});
-      animation.play();
-    });
-    return {before,during,overlap,delay:timing.delay,duration:timing.duration};
+  // Zoom and pan in image coordinates rather than viewport pixels.
+  for(let i=0;i<7;i++)if(await zoomIn.isEnabled())await zoomIn.click();
+  assert.equal(Number(await activeViewport.getAttribute('data-zoom')),4);
+  const panBox=await activeViewport.boundingBox();
+  await page.mouse.move(panBox.x+panBox.width/2,panBox.y+panBox.height/2);
+  await page.mouse.down();await page.mouse.move(panBox.x+panBox.width/2+70,panBox.y+panBox.height/2+40,{steps:4});await page.mouse.up();
+  const viewerCenter=()=>activeViewport.evaluate(el=>{
+    const img=el.querySelector('img'),css=getComputedStyle(el);
+    const w=el.clientWidth-parseFloat(css.paddingLeft)-parseFloat(css.paddingRight);
+    const h=el.clientHeight-parseFloat(css.paddingTop)-parseFloat(css.paddingBottom);
+    const scale=Math.min(w/img.naturalWidth,h/img.naturalHeight);
+    const m=new DOMMatrixReadOnly(getComputedStyle(img).transform),zoom=Math.hypot(m.a,m.b);
+    return {zoom,x:.5-m.e/(img.naturalWidth*scale*zoom),y:.5-m.f/(img.naturalHeight*scale*zoom)};
   });
-  assert.ok(paneTrace);
-  assert.equal(paneTrace.delay,20);assert.equal(paneTrace.duration,220);
-  assert.equal(paneTrace.during.visible,paneTrace.before.visible);
-  assert.ok(Math.abs(paneTrace.during.width-paneTrace.before.width)<1);
-  assert.equal(paneTrace.during.preparing,'true');assert.equal(paneTrace.during.moving,'false');
-  assert.equal(paneTrace.during.busy,'true');assert.equal(paneTrace.during.nextDisabled,true);
-  assert.equal(paneTrace.during.zoomDisabled,true);assert.ok(paneTrace.during.zoom>1);
-  assert.ok(paneTrace.overlap?.running&&paneTrace.overlap.remaining>0&&paneTrace.overlap.remaining<=61,'pane begins before Fit finishes');
-  assert.equal(paneTrace.overlap.nextDisabled,true);
-  await page.waitForFunction(()=>document.querySelector('.viewer-info-clip')?.dataset.panelVisible==='false');
-  await waitPanel();
-  assert.match(await viewer.locator('.viewer-position').innerText(),/1\s*\/\s*9/);
-  assert.equal(Number(await activeViewport.getAttribute('data-zoom')),1);
+  const anchor=await viewerCenter();
+  assert.ok(Math.abs(anchor.x-.5)>.005);
+  const assertCenter=async()=>{
+    const current=await viewerCenter();
+    assert.equal(current.zoom,anchor.zoom);
+    assert.ok(Math.abs(current.x-anchor.x)<.005&&Math.abs(current.y-anchor.y)<.005,'pane preserves the image-space center');
+  };
+  for(const target of ['false','true','false']){
+    const trace=await layout.evaluate(async el=>{
+      const bar=el.closest('dialog').querySelector('.floating-image-toolbar');
+      const viewport=el.querySelector('.viewer-stage-layer[data-pending="false"][data-outgoing="false"] .floating-image-viewport');
+      bar.focus();
+      for(const key of [' ','ArrowRight','ArrowLeft',' '])bar.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
+      await new Promise(resolve=>requestAnimationFrame(resolve));
+      return {visible:el.querySelector('.viewer-info-clip').dataset.panelVisible,
+        moving:el.dataset.panelMoving,busy:el.dataset.panelBusy,zoom:Number(viewport.dataset.zoom),
+        nextDisabled:bar.querySelector('button[aria-label="下一張"]').disabled,
+        effects:viewport.querySelector('img').getAnimations().length};
+    });
+    assert.equal(trace.visible,target);assert.equal(trace.zoom,4);
+    assert.equal(trace.moving,'true');assert.equal(trace.busy,'true');assert.equal(trace.nextDisabled,true);
+    assert.equal(trace.effects,0,'pane layout does not start a Fit animation');
+    await waitPanel();await assertCenter();
+    assert.match(await viewer.locator('.viewer-position').innerText(),/1\s*\/\s*9/);
+  }
   assert.ok((await activeViewport.boundingBox()).width>splitWidth);
   assert.ok(Math.abs((await zoomGroup.boundingBox()).x-zoomLeft)<1,'zoom remains left anchored after panel toggle');
-  await zoomIn.click();
   await page.keyboard.press('ArrowRight');
   await mediaReady(2);
-  assert.equal(Number(await activeViewport.getAttribute('data-zoom')),1,'image navigation resets zoom');
+  assert.equal(Number(await activeViewport.getAttribute('data-zoom')),1,'new image starts at Fit');
   await zoomIn.click();
-  // Trigger competing events in the same turn: the synchronous local guard
-  // must reject all previous/next input before React commits disabled buttons.
-  await page.evaluate(()=>{
-    const bar=document.querySelector('.floating-image-toolbar');
-    bar.focus();
-    for(const key of [' ','ArrowLeft','ArrowRight',' ']){
-      bar.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
-    }
-  });
-  await page.waitForFunction(()=>document.querySelector('.viewer-info-clip')?.dataset.panelVisible==='true');
+  await page.keyboard.press('ArrowLeft');
+  await mediaReady(1);
+  assert.equal(Number(await activeViewport.getAttribute('data-zoom')),1,'previous image zoom is not remembered');
+  await page.keyboard.press('ArrowRight');
+  await mediaReady(2);
+  await zoomIn.click();
+  await page.keyboard.press('Space');
   await waitPanel();
-  assert.match(await viewer.locator('.viewer-position').innerText(),/2\s*\/\s*9/);
-  assert.equal(Number(await activeViewport.getAttribute('data-zoom')),1,'showing the pane resets zoom');
-  await zoomIn.click();
-  // Enter must work even during Fit preparation, before the pane moves.
-  // Observe the state rather than racing the short animation.
+  assert.equal(await clip.getAttribute('data-panel-visible'),'true');
+  assert.ok(Number(await activeViewport.getAttribute('data-zoom'))>1,'showing the pane retains zoom');
+  // Enter must remain available during the single layout guard.
   await layout.evaluate(el=>{
     const observer=new MutationObserver(()=>{
-      if(el.getAttribute('data-panel-preparing')!=='true')return;
+      if(el.getAttribute('data-panel-moving')!=='true')return;
       const bar=el.closest('dialog').querySelector('.floating-image-toolbar');
       const next=bar.querySelector('button[aria-label="下一張"]');
-      if(!next.disabled||el.querySelector('.viewer-info-clip').dataset.panelVisible!=='true')throw new Error('Fit guard must precede layout');
+      if(!next.disabled)throw new Error('pane guard must cover navigation');
       observer.disconnect();
       bar.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
     });
-    observer.observe(el,{attributes:true,attributeFilter:['data-panel-preparing']});
+    observer.observe(el,{attributes:true,attributeFilter:['data-panel-moving']});
   });
   await page.keyboard.press('Space');
   await page.waitForURL('**/posts/demo/2');
@@ -423,7 +418,10 @@ try {
   await fit.click();
   assert.equal(Number(await activeViewport.getAttribute('data-zoom')),1);
   assert.equal(await activeViewport.locator('img').evaluate(img=>img.getAnimations().length),0,'reduced motion skips Fit animation');
+  await zoomIn.click();
+  const reducedZoom=await activeViewport.getAttribute('data-zoom');
   await page.keyboard.press('Space');
+  assert.equal(await activeViewport.getAttribute('data-zoom'),reducedZoom,'reduced motion retains zoom too');
   assert.equal(await layout.getAttribute('data-panel-moving'),'false','reduced motion skips the panel guard');
   assert.equal(await clip.getAttribute('data-panel-visible'),'false');
   await page.keyboard.press('ArrowRight');

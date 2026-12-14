@@ -35,7 +35,7 @@ follow processing jobs, and explore AI-assisted search through the Go API.
 - **Interface.** Shared, interruptible transitions for navigation, tabs, previews
   and progress; local input guards for expandable rows and image focus.
   The detail workstation has a resizable split, independent inspector scroll,
-  icon-only full-image fit and bounded coordinated data reveal. Motion is enabled by
+  icon-only full-image mode with retained zoom and bounded coordinated data reveal. Motion is enabled by
   default and respects the operating system's reduced-motion preference.
 
 AI is optional. Storage and native library reads do not require a model account.

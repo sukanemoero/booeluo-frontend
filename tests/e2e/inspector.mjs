@@ -170,72 +170,55 @@ try{
   assert.ok(Number(await mediaViewport.getAttribute('data-zoom'))>1);
   await fitDetail.click();
   assert.equal(Number(await mediaViewport.getAttribute('data-zoom')),1);
-  await zoomInDetail.click();
-  await page.getByRole('button',{name:'結構',exact:true}).click();
-  assert.equal(Number(await mediaViewport.getAttribute('data-zoom')),1,'unlocked tab change resets zoom too');
-  await page.getByRole('button',{name:'概覽',exact:true}).click();
-  await zoomInDetail.click();
+  // Ordinary tabs and pane changes keep the same image-space center.
+  await zoomSlider.focus();await page.keyboard.press('End');
+  const detailCenter=()=>mediaViewport.evaluate(frame=>{
+    const box=frame.getBoundingClientRect(),image=frame.querySelector('.media-viewport-stage').getBoundingClientRect();
+    return {zoom:Number(frame.dataset.zoom),x:(box.left+box.width/2-image.left)/image.width,y:(box.top+box.height/2-image.top)/image.height};
+  });
+  const panBox=await mediaViewport.boundingBox();
+  await page.mouse.move(panBox.x+panBox.width/2,panBox.y+panBox.height/2);
+  await page.mouse.down();await page.mouse.move(panBox.x+panBox.width/2+100,panBox.y+panBox.height/2+60,{steps:4});await page.mouse.up();
+  const anchor=await detailCenter();
+  assert.equal(anchor.zoom,10);assert.ok(Math.abs(anchor.x-.5)>.005);
+  const assertCenter=async()=>{
+    const current=await detailCenter();
+    assert.equal(current.zoom,anchor.zoom);
+    assert.ok(Math.abs(current.x-anchor.x)<.005&&Math.abs(current.y-anchor.y)<.005,'same image-space center');
+  };
+  for(const label of ['結構','意境','標籤','證據與詳細資料','概覽']){
+    await page.getByRole('button',{name:label,exact:true}).click();
+    await assertCenter();
+  }
+  await page.locator('.image-focus-toggle').focus();
   await page.keyboard.press('Space');
   assert.equal(await page.getByTestId('image-detail').getAttribute('data-full-image'),'true');
-  assert.equal(Number(await mediaViewport.getAttribute('data-zoom')),1);
-  await zoomInDetail.click();
+  await assertCenter();
   await page.keyboard.press('Space');
   assert.equal(await page.getByTestId('image-detail').getAttribute('data-full-image'),'false');
-  assert.equal(Number(await mediaViewport.getAttribute('data-zoom')),1,'exit does not restore previous zoom');
-  // Reduced motion above is intentionally immediate. With motion enabled,
-  // both directions keep geometry during the main Fit phase and overlap its tail.
+  await assertCenter();
+  // Motion-enabled pane toggles start layout immediately, without a Fit
+  // effect or a second phase; duplicate input remains locally guarded.
   await page.emulateMedia({reducedMotion:'no-preference'});
-  const sequenceRoot=page.getByTestId('image-detail');
   const sequenceToggle=page.locator('.image-focus-toggle');
   for(const target of ['true','false']){
-    await zoomSlider.focus();await page.keyboard.press('End');
     const trace=await sequenceToggle.evaluate(async button=>{
-      const root=button.closest('.image-workspace');
-      const frame=root.querySelector('.media-viewport-frame');
-      const stage=frame.querySelector('.media-viewport-stage');
-      const original={full:root.dataset.fullImage,width:frame.getBoundingClientRect().width};
-      button.click();
+      const root=button.closest('.image-workspace'),frame=root.querySelector('.media-viewport-frame');
+      const before=Number(frame.dataset.zoom);
+      button.click();button.click();
       await new Promise(resolve=>requestAnimationFrame(resolve));
-      const animation=stage.getAnimations().find(a=>a.effect?.getKeyframes?.().some(k=>String(k.transform).includes('scale(1)')));
-      if(!animation)return null;
-      const timing=animation.effect.getTiming();
-      animation.pause();
-      animation.currentTime=Number(timing.delay)+Number(timing.duration)/2;
-      const matrix=new DOMMatrixReadOnly(getComputedStyle(stage).transform);
-      const during={full:root.dataset.fullImage,width:frame.getBoundingClientRect().width,
-        preparing:root.dataset.workspacePreparing,moving:root.dataset.workspaceMoving,busy:root.dataset.workspaceBusy,
-        zoom:Math.hypot(matrix.a,matrix.b),disabled:root.querySelector('.media-zoom-range').disabled};
-      button.click(); // duplicate request must not start a second transition
-      const overlap=await new Promise(resolve=>{
-        const timeout=setTimeout(()=>{observer.disconnect();resolve(null);},600);
-        const observer=new MutationObserver(()=>{
-          if(root.dataset.workspaceMoving!=='true')return;
-          clearTimeout(timeout);observer.disconnect();
-          resolve({remaining:Number(animation.effect.getComputedTiming().endTime)-Number(animation.currentTime),
-            running:animation.playState==='running'});
-        });
-        observer.observe(root,{attributes:true,attributeFilter:['data-workspace-moving']});
-        animation.play();
-      });
-      return {original,during,overlap,delay:timing.delay,duration:timing.duration};
+      return {before,after:Number(frame.dataset.zoom),full:root.dataset.fullImage,
+        moving:root.dataset.workspaceMoving,busy:root.dataset.workspaceBusy,
+        disabled:root.querySelector('.media-zoom-range').disabled};
     });
-    assert.ok(trace,'a visibly zoomed image has a Fit preparation animation');
-    assert.equal(trace.delay,20);assert.equal(trace.duration,220);
-    assert.equal(trace.during.full,trace.original.full);
-    assert.ok(Math.abs(trace.during.width-trace.original.width)<1,'pane geometry is frozen during Fit');
-    assert.equal(trace.during.preparing,'true');assert.equal(trace.during.moving,'false');
-    assert.equal(trace.during.busy,'true');assert.equal(trace.during.disabled,true);
-    assert.ok(trace.during.zoom>1&&trace.during.zoom<10);
-    assert.ok(trace.overlap?.running&&trace.overlap.remaining>0&&trace.overlap.remaining<=61,'layout starts while Fit tail is still running');
-    await page.waitForFunction(target=>{
-      const root=document.querySelector('[data-testid="image-detail"]');
-      return root?.dataset.fullImage===target&&root.dataset.workspaceBusy==='false';
-    },target);
-    assert.equal(await sequenceRoot.getAttribute('data-workspace-preparing'),'false');
-    assert.equal(Number(await mediaViewport.getAttribute('data-zoom')),1);
+    assert.equal(trace.full,target);
+    assert.equal(trace.before,10);assert.equal(trace.after,10);
+    assert.equal(trace.moving,'true');assert.equal(trace.busy,'true');assert.equal(trace.disabled,true);
+    await page.waitForFunction(()=>document.querySelector('[data-testid="image-detail"]')?.dataset.workspaceBusy==='false');
+    await assertCenter();
   }
   await page.emulateMedia({reducedMotion:'reduce'});
-  await zoomInDetail.click();
+  await fitDetail.click();await zoomInDetail.click();
   const frameBefore=await mediaViewport.boundingBox();
   await mediaViewport.locator('img[data-ready="true"]').waitFor();
   const baseImage=await mediaViewport.locator('img[data-ready="true"]').elementHandle();
@@ -276,8 +259,11 @@ try{
   assert.equal(await page.getByTestId('image-annotation-layer').count(),0);
   assert.equal(await page.getByRole('button',{name:'放大圖片',exact:true}).isDisabled(),false);
   assert.ok(Number(await mediaViewport.getAttribute('data-zoom'))===1);
+  await zoomInDetail.click();
+  assert.ok(Number(await mediaViewport.getAttribute('data-zoom'))>1);
   await focus.click();
   await page.waitForFunction(()=>document.querySelector('[data-testid="image-detail"]')?.getAttribute('data-workspace-moving')==='false');
+  assert.equal(Number(await mediaViewport.getAttribute('data-zoom')),1,'restoring analysis overlays requires Fit');
   assert.equal(await page.locator('button[data-detail-tab="subjects"]').getAttribute('aria-pressed'),'true');
   assert.equal(await mediaViewport.getAttribute('data-locked'),'true');
   await overlay.waitFor();

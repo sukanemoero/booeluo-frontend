@@ -511,8 +511,8 @@ detail, not a pending or previous selection. A focused modal control keeps
 its native Enter activation. Space toggles the floating information pane or
 the detail workspace focus mode from neutral focus and their presentation
 controls; unrelated form/management controls retain native keys. During the
-floating pane transition, including its preceding Fit animation if needed,
-previous/next buttons, arrow navigation and swipe are guarded locally.
+floating pane layout transition, previous/next buttons, arrow navigation
+and swipe are guarded locally.
 Enter may still open the confirmed current detail, with the requested
 pane state retained for return. Escape/close cancels the unfinished work.
 No new endpoint or selection mutation is involved.
@@ -533,15 +533,18 @@ tabs, original-pixel sizing and original-file access. It changes only the
 presentation layout and analysis overlay lock; the current authorized media is
 fitted to the available workspace. A local guarded transition ignores repeated
 toggle events until settled. The selected tab, annotations and inspector
-scroll position are restored on exit. Zoom and pan are not restored: each
-pane toggle, image change, tab change or route change resets to Fit. Both
-viewers use left-aligned compact zoom controls, with a 100–1000% integer
-slider in detail and 100–400% in the floating preview. Wheel zoom uses the
-pointer position. Both viewers start any required Fit animation (existing
-mediaViewport 20ms delay, 220ms duration) in the old pane geometry, then
-overlap its final 40ms with layout motion. The existing local workspace
-guard spans both phases; a standalone floating Fit remains visual-only and interruptible
-from the rendered transform. Image/route changes cancel obsolete work.
+scroll position are restored on exit. Ordinary pane changes and detail
+tabs retain relative zoom and the normalized image-space center, clamped
+only to the actual fitted pixels. Explicit 1:1 retains actual-pixel scale.
+Entering Subjects or Related annotation mode (including restoring its
+inspector from full-image mode) requires Fit. Both viewers use left-aligned
+compact zoom controls, with a 100–1000% integer slider in detail and 100–400%
+in the floating preview. Wheel zoom uses the pointer position. Pane layout
+starts directly under the single workspace guard. A standalone floating
+Fit remains visual-only and interruptible from the rendered transform.
+Previous/next selection preserves the authorized old image's current
+transform until the normal decoded swap; the new stage starts at Fit
+without remembering old zoom. Image/route changes cancel obsolete work.
 Neutral dialog focus has no outer ring; child controls retain focus cues.
 Dragging remains available. Detail prefers the advertised authorized original
 even in Fit, keeping its sample/preview fallback until decode succeeds or

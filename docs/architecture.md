@@ -274,38 +274,28 @@ stack the panes; short viewports keep the normal page scroll.
 The icon-only image-focus control is anchored to the preview's upper left.
 Hovering the preview reveals it at half opacity, hovering or keyboard
 focusing the control reveals it fully. Touch and forced-colors users retain
-a visible entry point. Entering focus mode starts restoring any visibly
-zoomed image to Fit in the existing pane; near the end of the reset, the
-layout expands and removes the inspector from input. The mode
-temporarily suppresses analysis overlays and zoom locks without changing
+a visible entry point. Entering focus mode changes the pane layout immediately
+and temporarily suppresses analysis overlays and zoom locks without changing
 the selected tab, annotation selection or visibility policy. The inspector
-remains mounted. Leaving uses the same sequence and restores its width,
-scroll position and analysis mode. The local guard covers the Fit preparation
-when needed and the existing 320ms grid/opacity transition.
+remains mounted. Leaving restores its width, scroll position and analysis
+mode. Ordinary pane toggles retain the zoom and the intended image-space
+center; returning to an active analysis overlay requires Fit.
 
 Space toggles image focus in the detail workspace and the information pane
 in the floating viewer. It is scoped to neutral view focus and presentation
-controls, leaving unrelated forms and management controls alone. The
-floating pane keeps its content mounted and animates the grid track and
-opacity (20ms delay, 280ms layout, 180ms fade). Both viewers use the same
-guarded two-phase controller: animate a visibly non-Fit transform in the
-old geometry (20ms delay, 220ms duration), then overlap its final 40ms
-with layout movement. The controller follows the actual animation clock:
-it commits the layout approximately 60ms before Fit ends, accounting for
-the 20ms layout delay. Frame scheduling may vary the actual overlap. The
-Fit effect is retained through layout entry, and completion never restarts
-the guard. If already Fit, the layout begins immediately. Completion and
-a bounded fallback handle canceled or stalled motion.
-The whole sequence rejects repeated toggles, conflicting zoom/drag and
-detail tab/splitter changes; in the floating viewer it also rejects
-previous/next input including touch swipes. Confirmed-detail Enter and
-explicit close are not gated. Detail entry saves the requested pane state
-and cancels unfinished animation. A pending selection read is not delayed
-by the guard; if it settles during pane motion, the decoded image replaces
-the old one without an overlapping crossfade. A page load already in flight
-is not interrupted by a competing pane toggle. Turning off workspace or
-viewer motion, or enabling reduced motion, settles the pane without a visual
-guard. Turning off mediaViewport skips only the Fit preparation animation.
+controls, leaving unrelated forms and management controls alone. Both
+viewers use one guarded grid-track/opacity transition (20ms delay, 280ms
+layout, 180ms fade and 320ms local guard). No preliminary Fit animation
+or compound delay is scheduled. The guard rejects repeated toggles,
+conflicting zoom/drag and detail tab/splitter changes; in the floating
+viewer it also rejects previous/next input including touch swipes.
+Confirmed-detail Enter and explicit close are not gated. Detail entry
+saves the current pane state and cancels unfinished layout motion.
+A pending selection read is not delayed by the guard; if it settles during
+pane motion, the decoded image replaces the old one without an overlapping
+crossfade. A page load already in flight is not interrupted by a competing
+pane toggle. Turning off workspace or viewer motion, or enabling reduced
+motion, settles the pane without a visual guard.
 
 Both viewers share left-anchored, compact zoom controls. The floating
 viewer uses minus/percentage-Fit/plus (100–400%); the detail workspace adds
@@ -319,13 +309,25 @@ In the floating viewer, an explicit standalone return to Fit animates only
 the image transform (existing mediaViewport delay 20ms and transform
 duration 220ms). Its target state commits immediately, and a new zoom/drag
 interrupts from the rendered transform. This visual-only animation remains
-unguarded; when a pane toggle is requested during it, the compound
-controller joins the existing animation rather than replaying it, using its remaining tail.
-Both paths respect the applicable motion flags and reduced motion, and
-image/route changes, invalidation or close cancel obsolete animation.
-Changing image, detail tab or route resets zoom and pan rather than
-restoring an old transform. Explicit 1:1 and original-file access remain separate from
-ordinary zoom, and analysis may still use its authorized overlay source.
+unguarded; a pane toggle does not create a new Fit request or wait for one.
+It respects the applicable motion flags and reduced motion. Image changes,
+invalidation and close cancel obsolete animation.
+
+The shared media geometry keeps a normalized image-space center and
+relative Fit multiplier, projecting them into the current fitted rectangle.
+Layout changes, splitter moves and ordinary detail tabs retain that view.
+At an image edge, rendering clamps to actual pixels without overwriting
+the intended center. Explicit 1:1 sizing retains its actual-pixel scale
+across ordinary layout and tab changes; the Fit-relative ratio may differ.
+Entering Subjects or Related with the inspector visible restores Fit for
+verified annotation alignment; leaving full-image mode on either tab also
+restores that lock. A different image, revision, authorization scope or
+route starts a fresh Fit view. The floating viewer never resets the previous
+image to Fit before selection: its still-authorized outgoing stage keeps its
+own transform through the decoded swap; the new stage starts at Fit, even
+when revisiting an image. Zoom and pan are not persisted or stored in
+viewer history. Original-file access remains separate, and analysis may
+still use its authorized overlay source.
 
 The floating dialog and neutral keyboard toolbar keep their normal border
 and shadow but do not acquire an outer focus outline. Interactive child
