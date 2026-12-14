@@ -145,7 +145,7 @@ try{
   await page.goto(new URL('/posts',origin).href);
   await page.locator('.post-card[data-viewer-key]').first().click();
   const viewer=page.getByRole('dialog',{name:'圖片瀏覽器'});await viewer.waitFor();
-  await viewer.getByRole('link',{name:/詳細資料/}).click();
+  await viewer.getByRole('link',{name:'完整圖片資訊',exact:true}).click();
   await page.getByRole('navigation',{name:'圖片資訊分頁'}).waitFor();
   assert.equal(await page.locator('dialog[open]').count(),0,'viewer releases modal lock before detail');
   assert.equal(await page.locator('.viewer-route-frame:not([hidden])[inert]').count(),0);
