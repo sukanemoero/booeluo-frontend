@@ -21,7 +21,6 @@
 .status-grid { grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); align-items: start; }
 .service-detail > summary { list-style: none; cursor: pointer; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
 .service-detail > summary::-webkit-details-marker { display: none; }
-.service-detail > summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 6px; }
 .service-detail .service-title { width: 100%; display: flex; gap: 8px; align-items: center; }
 .service-name { font-size: 14px; font-weight: 650; flex: 1; }
 .service-detail[open] .service-title > .icon:last-child { transform: rotate(90deg); }

@@ -50,10 +50,6 @@
   background: var(--selection);
   border-color: var(--focus);
 }
-.upload-submit-consent:focus-within {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-}
 .upload-submit-consent.is-unavailable { cursor: default; }
 .upload-submit-consent input[type="checkbox"] {
   appearance: auto;
@@ -169,11 +165,6 @@
 .upload-row-select:checked + .upload-selection-indicator {
   width: 6px;
   background: var(--good);
-}
-.upload-row-selection:has(.upload-row-select:focus-visible) {
-  outline: 2px solid var(--focus);
-  outline-offset: -3px;
-  border-radius: 5px;
 }
 .upload-row-selection:has(.upload-row-select:disabled) {
   pointer-events: none;
@@ -319,7 +310,6 @@
 @media (prefers-reduced-motion: reduce) {
   .upload-details-toggle .icon, .upload-selection-indicator { transition: none; }
 }
-.upload-row-main :is(button, a, input):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .upload-row-details {
   margin: 6px 0 0;
   padding: 6px 0 0;

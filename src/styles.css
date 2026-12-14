@@ -34,8 +34,8 @@
     color: inherit;
   }
   :focus-visible {
-    outline: 2px solid var(--focus);
-    outline-offset: 3px;
+    outline: 2px solid var(--focus-marker);
+    outline-offset: 0;
   }
   ::selection {
     background: var(--selection);
@@ -62,6 +62,8 @@
     --status-active: #245d9d;
     --status-error: #a12f38;
     --focus: #446c54;
+    --focus-marker: #316c4a;
+    --focus-tint: #dcebe0;
     --selection: #d8e7d8;
   }
   :root[data-theme="dark"] {
@@ -82,6 +84,8 @@
     --status-active: #9ac5ff;
     --status-error: #ffb3b9;
     --focus: #acc8ae;
+    --focus-marker: #80bd93;
+    --focus-tint: #314b39;
     --selection: #3b5541;
   }
   body {

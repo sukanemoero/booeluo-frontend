@@ -1,0 +1,54 @@
+/* Shared interaction focus: no browser-white outer rings on ordinary controls.
+ * Keyboard focus is independent of selected/pressed state, immediate even
+ * with motion disabled. Do not suppress the high-contrast OS fallback. */
+:where(button,a[href],input,select,textarea,summary,[tabindex]:not([tabindex="-1"]),[contenteditable="true"]):focus:not(:focus-visible) {
+  outline: none;
+}
+:where(button,a[href],input,select,textarea,summary,[tabindex]:not([tabindex="-1"]),[contenteditable="true"]):focus-visible {
+  outline: none;
+  box-shadow: inset 0 -3px 0 var(--focus-marker);
+  transition-delay: var(--motion-none);
+}
+:where(button:not(:disabled),.information-disclosure-button,summary,.nav-item,.post-card,.related-thumb-card):focus-visible {
+  background-color: var(--focus-tint);
+}
+:where(.button.primary,.nav-item.active):focus-visible {
+  box-shadow: inset 0 -3px 0 var(--on-strong);
+}
+/* Preserve the selected tab's bottom line / sliding indicator. A separate
+ * internal top marker shows keyboard position without another outer frame. */
+:is(.inspector-tabs,.information-tabs,.operations-tabs,.tabs,.search-mode-picker) > button:focus-visible {
+  outline: none;
+  box-shadow: inset 0 3px 0 var(--focus-marker);
+  background-color: color-mix(in srgb,var(--focus-marker) 12%,transparent);
+  transition-delay: var(--motion-none);
+}
+:where(a[href]):not(.button,.icon-button,.nav-item,.post-card,.related-thumb-card,.upload-preview-link):focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+:where(input[type="checkbox"],input[type="radio"],input[type="range"]):focus-visible {
+  outline: 2px solid var(--focus-marker);
+  outline-offset: -2px;
+  box-shadow: none;
+}
+.annotation-box:focus-visible {
+  box-shadow: inset 0 3px 0 currentColor, inset 0 5px 0 #171b18;
+}
+.upload-submit-consent:has(input:focus-visible),
+.upload-row-selection:has(.upload-row-select:focus-visible),
+.managed-ai .managed-ai-detail-heading:focus {
+  background: var(--focus-tint);
+  box-shadow: inset 3px 0 0 var(--focus-marker);
+  outline: none;
+}
+@media (forced-colors: active) {
+  :where(button,a[href],input,select,textarea,summary,[tabindex]:not([tabindex="-1"]),[contenteditable="true"]):focus-visible,
+  .upload-submit-consent:has(input:focus-visible),
+  .upload-row-selection:has(.upload-row-select:focus-visible),
+  .managed-ai .managed-ai-detail-heading:focus {
+    outline: 2px solid Highlight !important;
+    outline-offset: 2px;
+    box-shadow: none !important;
+  }
+}

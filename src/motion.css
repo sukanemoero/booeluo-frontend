@@ -52,7 +52,7 @@ dialog[open]:not(.floating-image-viewer)::backdrop {
 img[data-motion-ready="true"], .region-crop-preview canvas[data-ready="true"] {
   animation: motion-image-enter var(--motion-gallery-duration) var(--motion-easing-ease-out) var(--motion-gallery-delay) backwards;
 }
-@keyframes motion-image-enter { from { opacity: .75; } to { opacity: 1; } }
+@keyframes motion-image-enter { from { opacity: .96; } to { opacity: 1; } }
 
 .upload-unified-queue .upload-items { position: relative; }
 

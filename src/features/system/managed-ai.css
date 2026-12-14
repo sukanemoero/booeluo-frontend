@@ -44,7 +44,6 @@
 .managed-ai .managed-ai-money {font-variant-numeric:tabular-nums;overflow-wrap:anywhere;user-select:text}
 .managed-ai .managed-ai-subsection {border-top:1px solid var(--border);padding-block:12px;min-width:0}
 .managed-ai .managed-ai-subsection h3 {margin-block:0 8px}
-.managed-ai .managed-ai-detail-heading:focus {outline:2px solid var(--focus);outline-offset:4px}
 @media (min-width:1200px) {
  .managed-ai .managed-ai-split.has-detail {grid-template-columns:minmax(0,1fr) minmax(0,1.1fr)}
 }

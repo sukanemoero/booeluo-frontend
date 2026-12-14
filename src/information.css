@@ -60,7 +60,6 @@
   background: transparent; border: 0; color: var(--text); border-radius: 4px;
 }
 .information-disclosure-button:hover { background: var(--soft); }
-.information-disclosure-button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .information-disclosure-button > .icon { flex: none; width: 16px; height: 16px; margin-top: 4px; color: var(--muted); }
 .information-disclosure-button[aria-expanded="true"] > .icon { transform: rotate(90deg); }
 .information-disclosure-label { flex: 1; min-width: 0; display: grid; gap: 3px; }
@@ -112,9 +111,6 @@
 }
 .information-tabs > button[aria-pressed="true"], .operations-tabs > button[aria-pressed="true"] {
   color: var(--text); background: var(--soft); border-color: var(--border); font-weight: 600;
-}
-.information-tabs > button:focus-visible, .operations-tabs > button:focus-visible {
-  outline: 2px solid var(--focus); outline-offset: 2px;
 }
 .information-tabs > button:disabled, .operations-tabs > button:disabled { color: var(--muted); border-style: dashed; }
 .information-tabs > button:not(:disabled):hover, .operations-tabs > button:not(:disabled):hover { background: var(--soft); }

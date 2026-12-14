@@ -18,8 +18,9 @@ export function MediaViewport({src,originalSrc,alt,locked,overlay,annotationCont
   const [view,setView]=useState<MediaView>(fitView);
   const [direct,setDirect]=useState(false);
   const [original,setOriginal]=useState(false),[actual,setActual]=useState(false);
-  const [loaded,setLoaded]=useState<Loaded|null>(null);
-  const [failed,setFailed]=useState<string|null>(null),[attempt,setAttempt]=useState(0);
+  const [baseLoaded,setBaseLoaded]=useState<Loaded|null>(null),[alternateLoaded,setAlternateLoaded]=useState<Loaded|null>(null);
+  const [baseFailed,setBaseFailed]=useState<string|null>(null),[alternateFailed,setAlternateFailed]=useState<string|null>(null);
+  const [attempt,setAttempt]=useState(0);
   const drag=useRef<{id:number;x:number;y:number;view:MediaView}|null>(null);
 
   useLayoutEffect(()=>{
@@ -35,19 +36,34 @@ export function MediaViewport({src,originalSrc,alt,locked,overlay,annotationCont
   },[]);
 
   const requested=overlay?.source??(original?originalSrc:src)??src;
-  const path=failed===requested&&requested!==src?src:requested;
-  const ready=!!path&&loaded?.path===path&&failed!==path;
-  const mismatch=!!overlay&&ready&&path===overlay.source&&!sameSize(loaded!.size,overlay.size);
-  // A verified overlay is never projected onto a different or unverified image.
-  useLayoutEffect(()=>{if(mismatch&&path)setFailed(path);},[mismatch,path]);
-  const activeOverlay=overlay&&path===overlay.source&&failed!==path&&!mismatch?overlay:null;
-  const size=ready?loaded!.size:activeOverlay?.size??loaded?.size??null;
+  const alternate=requested&&requested!==src?requested:null;
+  const baseReady=!!src&&baseLoaded?.path===src&&baseFailed!==src;
+  const alternateReady=!!alternate&&alternateLoaded?.path===alternate&&alternateFailed!==alternate;
+  const requestedLoaded=alternate?alternateReady?alternateLoaded:null:baseReady?baseLoaded:null;
+  const mismatch=!!overlay&&!!requestedLoaded&&requested===overlay.source&&!sameSize(requestedLoaded.size,overlay.size);
+  const failed=alternate?alternateFailed:baseFailed;
+  const ready=!!requestedLoaded&&!mismatch;
+  // Keep the authorized base sample mounted while the same revision's alternate
+  // source is decoded. Drop an alternate immediately when it is no longer
+  // requested/authorized. Never project overlay geometry onto the fallback.
+  useLayoutEffect(()=>{
+    setAlternateLoaded(old=>old?.path===alternate?old:null);
+    setAlternateFailed(old=>old===alternate?old:null);
+  },[alternate]);
+  useLayoutEffect(()=>{
+    if(!mismatch||!requested)return;
+    if(alternate)setAlternateFailed(requested);else setBaseFailed(requested);
+  },[mismatch,requested,alternate]);
+  const displayed=ready?requestedLoaded:baseReady&&!(mismatch&&requested===src)?baseLoaded:null;
+  const path=displayed?.path??null;
+  const activeOverlay=overlay&&ready&&path===overlay.source?overlay:null;
+  const size=displayed?.size??null;
   const fitted=size?containSize(viewport,size):null;
   const range=fitted&&size?zoomRange(fitted,size):{min:1,max:8};
   const actualReady=!locked&&actual&&original&&ready&&path===originalSrc&&!!fitted&&!!size;
   const targetZoom=actualReady?pixelZoom(fitted!,size!):Math.max(range.min,Math.min(range.max,view.zoom));
   const effective=locked?fitView:fitted?boundView({...view,zoom:targetZoom},viewport,fitted):fitView;
-  const interactive=!locked&&ready&&!!fitted;
+  const interactive=!locked&&!!displayed&&!!fitted;
 
   function stopDrag(){
     const id=drag.current?.id;drag.current=null;
@@ -74,7 +90,7 @@ export function MediaViewport({src,originalSrc,alt,locked,overlay,annotationCont
   function originalPixels(){
     if(locked||!originalSrc)return;
     stopDrag();setView(fitView);setOriginal(true);setActual(true);
-    if(failed===originalSrc){setFailed(null);setLoaded(null);setAttempt(n=>n+1);}
+    if(failed===originalSrc){if(originalSrc===src){setBaseFailed(null);setBaseLoaded(null);}else{setAlternateFailed(null);setAlternateLoaded(null);}setAttempt(n=>n+1);}
   }
   function changeZoom(value:number,immediate=false,anchor={x:0,y:0}){
     if(!interactive||!fitted)return;
@@ -115,25 +131,40 @@ export function MediaViewport({src,originalSrc,alt,locked,overlay,annotationCont
     if(drag.current?.id===event.pointerId)stopDrag();
   }
 
+  function media(path:string,base:boolean){
+    const isDisplayed=displayed?.path===path;
+    const setLoaded=base?setBaseLoaded:setAlternateLoaded;
+    const setFailed=base?setBaseFailed:setAlternateFailed;
+    return <img key={(base?'base:':'alternate:')+path+(base&&baseFailed!==path?'':':'+attempt)} src={path} alt={isDisplayed?alt:''} draggable={false} decoding="async" referrerPolicy="no-referrer"
+      className={'media-viewport-image'+(isDisplayed&&activeOverlay?' annotation-original':'')} data-ready={isDisplayed} aria-hidden={!isDisplayed}
+      onLoad={event=>{
+        const node=event.currentTarget;
+        const commit=()=>{
+          if(!node.isConnected)return;
+          const image={width:node.naturalWidth,height:node.naturalHeight};
+          if(!image.width||!image.height||overlay&&path===overlay.source&&!sameSize(image,overlay.size)){setFailed(path);return;}
+          setLoaded({path,size:image});
+        };
+        // The actual mounted image is decoded before swapping visible layers;
+        // there is no second request or artificial blank/fade interval.
+        if(typeof node.decode==='function')void node.decode().then(commit,commit);else commit();
+      }}
+      onError={()=>setFailed(path)}/>;
+  }
   return <div className="media-viewport" data-locked={locked}>
     <div ref={frame} className="media-viewport-frame" data-testid="media-viewport" data-locked={locked}
       data-zoom={effective.zoom} data-pannable={interactive&&!!fitted&&(fitted.width*effective.zoom>viewport.width+.5||fitted.height*effective.zoom>viewport.height+.5)}
       data-direct={direct&&!locked} aria-label={locked?'圖片（僅可點選區域）':'圖片（滾輪縮放，放大後拖曳）'}
       onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerEnd} onPointerCancel={pointerEnd} onLostPointerCapture={pointerEnd}
       onDoubleClick={()=>{if(!interactive)return;if(Math.abs(effective.zoom-1)>.001||actualReady)fit();else if(originalSrc)originalPixels();else changeZoom(2);}}>
-      {path&&failed!==path?<div ref={stage} className={'media-viewport-stage'+(activeOverlay?' annotation-stage':'')}
+      <div ref={stage} className={'media-viewport-stage'+(activeOverlay?' annotation-stage':'')}
         style={{width:fitted?.width??viewport.width,height:fitted?.height??viewport.height,transform:'translate(-50%, -50%) translate('+effective.x+'px, '+effective.y+'px) scale('+effective.zoom+')'}}>
-        <img key={path+':'+attempt} src={path} alt={alt} draggable={false} decoding="async" referrerPolicy="no-referrer"
-          className={'media-viewport-image'+(activeOverlay?' annotation-original':'')} data-ready={ready&&!mismatch}
-          onLoad={event=>{
-            const image={width:event.currentTarget.naturalWidth,height:event.currentTarget.naturalHeight};
-            if(!image.width||!image.height||overlay&&path===overlay.source&&!sameSize(image,overlay.size)){setFailed(path);return;}
-            setLoaded({path,size:image});
-          }}
-          onError={()=>setFailed(path)}/>
-        {activeOverlay?.render(ready&&!mismatch)}
-      </div>:<div className="media-viewport-fallback">{fallback}</div>}
-      {path&&failed!==path&&!ready&&<span className="media-viewport-loading small muted" role="status">圖片載入中…</span>}
+        {src&&baseFailed!==src&&media(src,true)}
+        {alternate&&alternateFailed!==alternate&&media(alternate,false)}
+        {activeOverlay?.render(true)}
+      </div>
+      {!displayed&&(!requested||failed===requested||mismatch)&&<div className="media-viewport-fallback">{fallback}</div>}
+      {requested&&failed!==requested&&!ready&&!mismatch&&<span className={'media-viewport-loading small muted'+(displayed?' is-over-media':'')} role="status">{displayed?'正在載入另一個授權圖片來源…':'圖片載入中…'}</span>}
     </div>
     <div className="media-viewport-controls" aria-label="圖片縮放">
       <button type="button" className="button small-button" disabled={!interactive} onClick={fit}>適應視窗</button>

@@ -69,6 +69,18 @@ try{
   await page.getByText('Snapshot adopted caption',{exact:true}).waitFor();
   assert.equal(await page.getByRole('navigation',{name:'圖片資訊分頁'}).getByRole('button').count(),7);
   assert.equal(reads.some(p=>p.endsWith('/observations')||p.endsWith('/regions')||p.endsWith('/comparisons')),false,'heavy evidence is lazy');
+  // No initial tab focus is needed, including on a direct detail URL.
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await page.locator('button[data-detail-tab="structure"]').getAttribute('aria-pressed'),'true');
+  await page.keyboard.press('ArrowLeft');
+  assert.equal(await page.locator('button[data-detail-tab="overview"]').getAttribute('aria-pressed'),'true');
+  await page.locator('#header-search').focus();
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await page.locator('button[data-detail-tab="overview"]').getAttribute('aria-pressed'),'true','text input owns its arrow keys');
+  await page.locator('#main-content').focus();
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await page.locator('button[data-detail-tab="structure"]').getAttribute('aria-pressed'),'true');
+  await page.keyboard.press('ArrowLeft');
   await page.getByRole('button',{name:'標籤',exact:true}).click();
   const tags=page.locator('.tag-inspector');await tags.waitFor();
   await tags.getByRole('button',{name:'多選搜尋',exact:true}).click();
@@ -139,9 +151,12 @@ try{
   await page.getByRole('button',{name:'放大圖片',exact:true}).click();
   assert.ok(Number(await mediaViewport.getAttribute('data-zoom'))>1);
   const frameBefore=await mediaViewport.boundingBox();
+  await mediaViewport.locator('img[data-ready="true"]').waitFor();
+  const baseImage=await mediaViewport.locator('img[data-ready="true"]').elementHandle();
   originalMode='success';
   await page.getByRole('button',{name:'主體',exact:true}).click();
   assert.equal(await mediaViewport.getAttribute('data-locked'),'true');
+  assert.ok(await baseImage.evaluate(node=>node.isConnected),'base sample stays mounted while alternate is checked');
   assert.equal(Number(await mediaViewport.getAttribute('data-zoom')),1);
   assert.equal(await page.getByRole('button',{name:'放大圖片',exact:true}).isDisabled(),true);
   assert.equal(await page.getByRole('button',{name:'原始大小 1:1',exact:true}).isDisabled(),true);
@@ -166,7 +181,7 @@ try{
   assert.equal(await overlay.getByRole('button',{name:'定位 s1',exact:true}).getAttribute('aria-pressed'),'true');
   for(const width of [320,768,1440]){
     await page.setViewportSize({width,height:900});
-    const image=await page.locator('.annotation-stage img').boundingBox(),layer=await overlay.boundingBox();
+    const image=await page.locator('.annotation-stage img[data-ready="true"]').boundingBox(),layer=await overlay.boundingBox();
     assert.ok(image&&layer&&Math.abs(image.x-layer.x)<1&&Math.abs(image.y-layer.y)<1&&Math.abs(image.width-layer.width)<1&&Math.abs(image.height-layer.height)<1,'overlay must match displayed original');
     assert.ok(image.width>0&&Math.abs(image.width/image.height-60/80)<.02,'oriented aspect preserved');
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'subject tab fits viewport');
@@ -260,6 +275,8 @@ try{
   await page.keyboard.press('ArrowRight');
   assert.equal(await tabs.getByRole('button',{name:'結構',exact:true}).getAttribute('aria-pressed'),'true','arrow key selects immediately');
   assert.equal(await page.evaluate(()=>document.activeElement?.textContent),'結構');
+  assert.equal(await tabs.getByRole('button',{name:'結構',exact:true}).evaluate(el=>getComputedStyle(el).outlineStyle),'none');
+  assert.notEqual(await tabs.getByRole('button',{name:'結構',exact:true}).evaluate(el=>getComputedStyle(el).boxShadow),'none');
   const nextMotion=await panel.evaluate(el=>el.getAnimations().map(a=>({delay:a.effect?.getTiming().delay,transform:a.effect?.getKeyframes()[0]?.transform})));
   assert.deepEqual(nextMotion,[{delay:150,transform:'translateX(8px)'}]);
   await page.keyboard.press('ArrowLeft');
@@ -309,7 +326,7 @@ try{
   await currentViewport.waitFor();
   await page.getByRole('button',{name:'原始大小 1:1',exact:true}).click();
   await page.waitForFunction(()=>document.querySelector('button[aria-pressed="true"]')?.textContent==='原始大小 1:1'||[...document.querySelectorAll('button[aria-pressed="true"]')].some(b=>b.textContent==='原始大小 1:1'));
-  const actualPixels=await currentViewport.locator('img').boundingBox();
+  const actualPixels=await currentViewport.locator('img[data-ready="true"]').boundingBox();
   assert.ok(actualPixels&&Math.abs(actualPixels.width-60)<1&&Math.abs(actualPixels.height-80)<1,'1:1 displays decoded oriented original CSS pixels');
   await page.getByRole('button',{name:'主體',exact:true}).click();
   assert.equal(await currentViewport.getAttribute('data-locked'),'true');
