@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { annotationMotion } from '../../core/annotation-motion.ts';
+import { useInspectorCropMotion } from '../../shared/ui/inspector-motion.ts';
 import { AnnotationCropSelect,type AnnotationItem } from '../../shared/ui/ImageAnnotation.tsx';
 import type { Region, RegionSet } from './evidence-model.ts';
 import { planRegionCrop, validRegionGeometry, REGION_CROP_THUMB_EDGE, REGION_CROP_EXPANDED_EDGE, type RegionCropPlan } from './region-crop.ts';
@@ -96,12 +97,13 @@ export function CropPreview({size,box,source,label,expanded=false}:{size:Pick<Re
 }
 export function RegionCropCard({set,region,source,children,selection,annotation}:{set:RegionSet;region:Region;source:SourceResult;children:ReactNode;selection?:ReactNode;annotation?:AnnotationItem}){
   const [expanded,setExpanded]=useState(false);
+  const {cardRef,capture}=useInspectorCropMotion(expanded);
   const image=source.state.kind==='ready'?source.state.image:null;
   const valid=validRegionGeometry(set,region.box);
   const plan=image?planRegionCrop(set,region.box,image.naturalWidth,image.naturalHeight,REGION_CROP_THUMB_EDGE):null;
-  return <article className="region-crop-card annotation-result-row" data-expanded={expanded}>
+  return <article ref={cardRef} className="region-crop-card annotation-result-row" data-expanded={expanded}>
     <div className="annotation-crop-column">{annotation?<AnnotationCropSelect item={annotation}><CropPreview size={set} box={region.box} source={source} label={region.label} expanded={expanded}/></AnnotationCropSelect>:<CropPreview size={set} box={region.box} source={source} label={region.label} expanded={expanded}/>} 
-      {plan&&<button type="button" className="button small-button" aria-pressed={expanded} onClick={()=>setExpanded(v=>!v)}>{expanded?'縮小預覽':'放大預覽'}</button>}
+      {plan&&<button type="button" className="button small-button" aria-pressed={expanded} onClick={()=>{capture();setExpanded(v=>!v);}}>{expanded?'縮小預覽':'放大預覽'}</button>}
       {valid&&source.state.kind==='error'&&<button type="button" className="button small-button" onClick={source.retry}>重試原圖</button>}
     </div>
     <div className="inspector-stack annotation-row-details">{selection}{children}{region.crop&&<a className="text-link small" href={region.crop} target="_blank" rel="noreferrer">查看後端 Crop Artifact</a>}</div>

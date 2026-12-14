@@ -489,3 +489,16 @@ Unknown metrics or unavailable catalog data do not acquire an invented
 cutoff; L2 and inner product have no automatic threshold without a verified
 normalization contract. Pages can be shorter or empty after filtering; the
 original next cursor remains usable. No backend policy or API changes.
+
+### Detail view slide and crop zoom
+Tab selection and its active indicator update immediately. Only the active
+content makes a short 8px directional slide (150ms delay, 180ms duration),
+with the content visible and usable throughout. Changing tabs cancels the
+previous pending/running animation, without keeping old views mounted.
+Left/Right and Home/End work when a detail tab has keyboard focus; they do
+not capture arrow keys from viewers, inputs or other controls.
+Region expand/collapse changes its real layout immediately and animates the
+existing crop preview between its previous and new visual bounds for 200ms
+with uniform scaling. Rapid toggles retarget from the current visual rect;
+no animated layout dimensions, duplicated canvas, or extra media request.
+Both animations respect reduced motion and cancel when their views unmount.
