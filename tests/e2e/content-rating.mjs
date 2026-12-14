@@ -107,8 +107,7 @@ try {
   await media.locator('img').waitFor();
   assert.equal(await selector.count(),0);
   assert.equal(await page.getByRole('link',{name:'開啟原圖'}).count(),1);
-  await page.getByRole('button',{name:'概覽',exact:true}).click();
-  await page.getByRole('button',{name:'詳細資料',exact:true}).click();
+  await page.getByRole('button',{name:'證據與詳細資料',exact:true}).click();
   await page.getByText('AI Content Rating',{exact:true}).waitFor();
   await setFromSettings('conceal_high');
   await media.getByTestId('concealed-media').waitFor();
@@ -122,9 +121,7 @@ try {
   posts[0]=post(1,{...rating('questionable','succeeded','succeeded'),categories:['sexual_suggestiveness']});
   await page.locator('.page-header').getByRole('button',{name:'重新讀取',exact:true}).click();
   await media.getByTestId('concealed-media').waitFor();
-  await page.getByRole('button',{name:'概覽',exact:true}).click();
-  const details=page.locator('.viewer-route-frame:not([hidden])').getByRole('button',{name:'詳細資料',exact:true});
-  if(await details.getAttribute('aria-expanded')!=='true')await details.click();
+  await page.getByRole('button',{name:'標籤',exact:true}).click();
   await page.getByTestId('content-rating-details').getByText('sexual_suggestiveness',{exact:true}).waitFor();
   assert.equal(await page.getByTestId('content-rating-details').getByText('landscape',{exact:true}).count(),0);
   posts[0]=post(1,explicit);

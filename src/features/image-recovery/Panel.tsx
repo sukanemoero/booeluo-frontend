@@ -254,9 +254,10 @@ function JobHistory({api,assetId,revision,first,loading,error,onOpenJob}:{api:Re
     </>}
   </div>;
 }
+/** Mounted only on the dedicated image relationship tab. */
 export function RelatedImages({assetId,revision}:{assetId:string;revision:number}){
-  const {api}=useRecovery(),[open,setOpen]=useState(false);
-  return <details onToggle={e=>setOpen(e.currentTarget.open)}><summary>關聯圖片</summary>{open&&api&&<RelatedList api={api} assetId={assetId} revision={revision}/>}</details>;
+  const {api}=useRecovery();
+  return <section className="inspector-stack"><h3>關聯圖片</h3>{api?<RelatedList key={assetId+':'+revision} api={api} assetId={assetId} revision={revision}/>:<p className="muted small">尚未取得圖片關聯服務。</p>}</section>;
 }
 function RelatedList({api,assetId,revision}:{api:RecoveryAPI;assetId:string;revision:number}){
   const [cursor,setCursor]=useState<string|undefined>(undefined);

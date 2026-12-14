@@ -113,3 +113,9 @@ image detail reads may include lightweight status and snapshot requests;
 Observation, region and comparison reads remain deferred. These placement
 changes supersede the earlier fixture assumptions about the standalone
 post inspector toolbar.
+
+The restored flat image-detail tabs show the actual AI rating and its read-only
+category tags in the Tags section without an additional metadata disclosure.
+The Evidence and Details section keeps native rating and asset metadata visible;
+raw observation detail stays separately expandable. The Settings placement,
+concealment modes and authorization boundary are unchanged.

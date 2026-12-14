@@ -56,13 +56,13 @@ function CorrectionControls({data,corrections,reload}:{data:LiveEvidence;correct
 export function LiveAnalysisPanel({api,asset,tab,ratingDisplay='show',corrections=null}:{api:LiveAnalysisRead;asset:AssetRef|null;tab:ImageDetailTab;ratingDisplay?:ViewerRatingMode;corrections?:KnowledgeCorrectionAPI|null}){
   const id=asset?.assetId??null,revision=asset?Number(asset.contentRevision):null;
   const result=useRequest(useCallback((signal:AbortSignal)=>id&&revision!==null?api.readAsset(id,revision,{signal},'image'):Promise.resolve(null),[api,id,revision]));
-  if(!id||revision===null)return tab==='understanding'?<p className="muted">尚未取得圖片分析。</p>:null;
+  if(!id||revision===null)return tab==='evidence'?<p className="muted">尚未取得圖片分析資產。</p>:null;
   if(result.phase==='loading')return <Loading/>;
   if(result.phase==='error')return <OfflineState error={result.error} retry={result.refresh}/>;
   const data=result.data;
   if(!data||data.assetId!==id||data.revision!==revision)return <p>圖片版本尚未確認。</p>;
   if(data.asset?.lifecycle!=='active'||!data.asset.revisions.some(r=>r.revision===revision&&r.lifecycle==='active'))return <p>此資產版本目前不可用。</p>;
-  return <><AnalysisWorkspace api={api} data={data} tab={tab} nativePost ratingDisplay={ratingDisplay}/><div hidden={tab!=='understanding'} inert={tab!=='understanding'}><CorrectionControls data={data} corrections={corrections} reload={result.refresh}/></div></>;
+  return <><AnalysisWorkspace api={api} data={data} tab={tab} nativePost ratingDisplay={ratingDisplay}/><div hidden={tab!=='evidence'} inert={tab!=='evidence'}><CorrectionControls data={data} corrections={corrections} reload={result.refresh}/></div></>;
 }
 export function AssetDetailPage({api,id,revision,deletion=null,ratingDisplay='show',corrections=null,library}:{api:LiveAnalysisRead;id:string;revision:number|null;deletion?:DeletionController|null;ratingDisplay?:ViewerRatingMode;corrections?:KnowledgeCorrectionAPI|null;library?:LibraryAPI}){
   const [tab,setTab]=useState<ImageDetailTab>('overview');
@@ -83,13 +83,12 @@ export function AssetDetailPage({api,id,revision,deletion=null,ratingDisplay='sh
       media={<>{!current?<p>歷史版本不顯示目前媒體。</p>:concealed?<p>依內容分級偏好遮蔽圖片。</p>:a.media.sample||a.media.preview||a.media.original?<img className={'live-original'+(original?' image-media-original':'')} src={(original?a.media.original:null)??a.media.sample??a.media.preview??a.media.original??undefined} alt="目前授權資產"/>:<p>尚未取得可讀取的授權圖片。</p>}
       {!concealed&&current&&a.media.original&&<div className="button-row"><button type="button" className="button small-button" onClick={()=>setOriginal(v=>!v)}>{original?'適應視窗 / Sample':'顯示原始解析度'}</button><a className="button small-button" href={a.media.original} target="_blank" rel="noreferrer">開啟原圖</a></div>}</>}
       summary={<><div className="inspector-heading"><Badge>{current?'目前版本':'歷史版本'}</Badge><span className="small muted">Revision {rev}</span></div><ProcessingIndicator summary={processing} {...indicatorProps}/></>}>
-      {tab==='overview'&&<ContentRatingDetails summary={data.snapshot?.content?.nsfw}/>}
+      {tab==='tags'&&<ContentRatingDetails summary={data.snapshot?.content?.nsfw}/>}
       {tab==='related'&&<><Link className="button small-button" href={'/search?asset='+a.id+'&revision='+rev}>搜尋相似圖片</Link><RelatedImages key={a.id+':'+rev} assetId={a.id} revision={rev}/></>}
       {tagsVisited&&current&&a.post&&library&&<div className="inspector-stack" hidden={tab!=='tags'} inert={tab!=='tags'}><LinkedPostTags key={a.id+':'+rev} api={library} refId={a.post} assetId={a.id} revision={rev} deletion={deletion}/></div>}
-      {(!concealed||tab==='overview'||tab==='tags'||tab==='related')&&<AnalysisWorkspace api={api} data={data} tab={tab} nativePost={tab==='tags'&&current&&!!a.post&&!!library} ratingDisplay={ratingDisplay}/>}
-      {concealed&&tab==='understanding'&&<p>依內容分級偏好遮蔽分析內容。</p>}
-      <div hidden={tab!=='understanding'||concealed} inert={tab!=='understanding'||concealed}>{!concealed&&<CorrectionControls data={data} corrections={corrections} reload={result.refresh}/>}</div>
-      <div hidden={tab!=='overview'} inert={tab!=='overview'}><CollapsibleSection title="圖片管理"><DeletionControls controller={deletion} target={target}/></CollapsibleSection></div>
+      <AnalysisWorkspace api={api} data={data} tab={tab} nativePost={tab==='tags'&&current&&!!a.post&&!!library} ratingDisplay={ratingDisplay}/>
+      <div hidden={tab!=='evidence'||concealed} inert={tab!=='evidence'||concealed}>{!concealed&&<CorrectionControls data={data} corrections={corrections} reload={result.refresh}/>}</div>
+      <div hidden={tab!=='evidence'} inert={tab!=='evidence'}><CollapsibleSection title="圖片管理"><DeletionControls controller={deletion} target={target}/></CollapsibleSection></div>
     </ImageDetail>)}
   </>;
 }

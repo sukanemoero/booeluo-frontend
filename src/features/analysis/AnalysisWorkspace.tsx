@@ -1,14 +1,13 @@
 import { viewerConcealed, type ViewerRatingMode } from '../image-viewer/index.ts';
 import { useCallback } from 'react';
 import type { ImageDetailTab } from '../../shared/ui/ImageDetail.tsx';
-import { ImageDisclosure } from '../../shared/ui/ImageDetail.tsx';
 import { useRequest } from '../../shared/use-request.ts';
 import { Loading,OfflineState } from '../../shared/ui/common.tsx';
 import { Badge, EmptyState, formatBytes } from '../../shared/ui/common.tsx';
 import { CollapsibleSection, PropertyList, TechnicalDetails } from '../../shared/ui/Information.tsx';
 import { TagChips } from '../../shared/ui/TagChips.tsx';
 import { Link } from '../../shared/navigation.tsx';
-import { EntityMentions, ProvenanceDetails,SnapshotTags, SnapshotUnderstanding } from './ImageUnderstanding.tsx';
+import { EntityMentions, SnapshotTags, SnapshotUnderstanding } from './ImageUnderstanding.tsx';
 import { ObservationInspector } from './ObservationInspector.tsx';
 import type { LiveEvidence,LiveAnalysisRead } from './live.ts';
 import type { AssetSummary, RegionSet, Comparison } from './evidence-model.ts';
@@ -20,13 +19,13 @@ const verdicts: Readonly<Record<string,string>> = { likely_same:'可能相同',l
 const verdictLabel = (v:string) => Object.hasOwn(verdicts,v) ? verdicts[v] ?? v : v;
 function Regions({sets,asset,revision}:{sets:readonly RegionSet[];asset:AssetSummary;revision:number|null}) {
   const source = useRegionCropSource(regionCropSource(asset, revision, sets));
-  return <section className="inspector-stack"><h3>局部區域</h3>{!sets.length && <p>此 Revision 沒有回報區域紀錄。</p>}{sets.map(s => <CollapsibleSection key={s.id} title={`${s.detector ?? 'Detector'} · ${s.outcome}`} summary={`${s.synthetic ? '合成測試框' : s.detected ? '偵測提議' : '未偵測'} · ${s.regions.length} 個區域`} defaultOpen={sets.length === 1}>
+  return <section className="inspector-stack"><h3>局部區域</h3>{!sets.length && <p>此 Revision 沒有回報區域紀錄。</p>}{sets.map(s => <section key={s.id} className="image-result-group inspector-stack"><div className="inspector-heading"><h4>{s.detector ?? 'Detector'} · {s.outcome}</h4><span className="muted small">{s.synthetic?'合成測試框':s.detected?'偵測提議':'未偵測'} · {s.regions.length} 個區域</span></div>
     {s.reason && <p>{s.reason}</p>}
     {s.width && s.height && s.width > 0 && s.height > 0 && <svg className="inspector-subject-map" viewBox={`0 0 ${s.width} ${s.height}`} role="img" aria-label="區域座標示意，非原圖疊合"><rect width={s.width} height={s.height} fill="none" stroke="currentColor" vectorEffect="non-scaling-stroke"/>{s.regions.filter(r=>r.box.x+r.box.w<=s.width!&&r.box.y+r.box.h<=s.height!).map(r=><g key={r.id}><rect x={r.box.x} y={r.box.y} width={r.box.w} height={r.box.h} fill="none" stroke="currentColor" vectorEffect="non-scaling-stroke" strokeWidth="2"/><title>{r.label}</title></g>)}</svg>}
     <p className="muted small">瀏覽器依 oriented source pixel 座標即時裁切授權原圖；預覽不等同於後端 AI Crop Artifact，不會儲存或上傳。</p>
     <div className="post-results grid">{s.regions.map(r=><RegionCropCard key={r.id} set={s} region={r} source={source}><strong>{r.label}{r.synthetic?' · synthetic':''}</strong><span className="small muted">Crop embedding：{r.embeddingStatus??'尚未提交'}</span><TechnicalDetails title="區域證據"><PropertyList items={[[ 'Region ID', r.id ],['座標',`${r.box.x}, ${r.box.y}, ${r.box.w} × ${r.box.h}`],['原始分數',`${r.scoreKind}: ${r.score??'未提供'}`]]}/></TechnicalDetails></RegionCropCard>)}</div>
     <TechnicalDetails title="區域集與主體幾何關聯"><PropertyList items={[[ 'Region set ID',s.id ],['Oriented source',`${s.width??'—'} × ${s.height??'—'}`],['Input artifact',s.inputArtifactId??'—']]}/>{s.bindings.map((b,i)=><p className="small" key={i}>{b.subjectRef} → {b.regionId} · IoU {b.iou??'—'} · snapshot {b.snapshotId} ({b.method})</p>)}</TechnicalDetails><p className="muted small">Subject Binding 為幾何關聯，不是角色辨識；crop embedding 狀態不代表獨立 Region Representation 已建立。</p>
-  </CollapsibleSection>)}</section>;
+  </section>)}</section>;
 }
 function Comparisons({items,hidden}:{items:readonly Comparison[];hidden:number}) {
   return <section className="inspector-stack"><h3>圖片比較</h3><p className="muted small">{hidden} 筆 pair 未顯示。模型判斷與政策裁決不代表已確認身分或作品合併。</p>{!items.length && <p>沒有已取得的比較紀錄。</p>}{items.map(c=><article className="inspector-classification inspector-stack" key={c.id}><div className="inspector-heading"><Link className="text-link" href={`/asset/${c.other.assetId}?revision=${c.other.revision}`}>查看另一張圖片</Link><Badge>{c.state}</Badge></div>{c.reason&&<p>{c.reason}</p>}{c.realPersonExcluded?<p>真人比較排除，沒有身分判定。</p>:<><PropertyList items={c.judgments.map(j=>[j.dimension,verdictLabel(j.verdict)] as const)}/><TechnicalDetails title="比較依據與原始分數"><PropertyList items={[[ 'Comparison ID',c.id ],['另一 Asset / Revision',`${c.other.assetId} / ${c.other.revision}`]]}/>{c.judgments.map((j,i)=><PropertyList key={i} items={[[ '判斷維度',j.dimension ],['最終裁決',j.verdict],['模型原判斷',j.modelVerdict??'—'],['政策調整',j.adjustment??'—'],['原始分數',`${j.scoreKind??'—'} / ${j.confidence??'—'}`]]}/>)}{c.evidence.map((e,i)=><p className="small" key={i}>{e.dimension} · {e.image} · {e.relation} · {e.cue}: {e.note}</p>)}</TechnicalDetails></>}</article>)}</section>;
@@ -34,9 +33,15 @@ function Comparisons({items,hidden}:{items:readonly Comparison[];hidden:number})
 function StorageDetails({data}:{data:LiveEvidence}) {
   const a=data.asset;
   if(!a)return null;
-  return <div className="inspector-stack"><PropertyList items={[[ 'Asset',a.id ],['Revision',`${data.revision} / current ${a.currentRevision}`],['Generation',a.generation],['Lifecycle',a.lifecycle],['Integrity（Asset）',a.integrity??'尚未取得'],['Snapshot',data.snapshot?.id??'尚未取得'],['Snapshot version / policy',data.snapshot?`${data.snapshot.version} / ${data.snapshot.policy}`:'未取得']]}/>
-    <CollapsibleSection title="版本與儲存" summary={`${a.revisions.length} 個版本`}>{a.revisions.map(r=><p key={r.revision}><Link href={`/asset/${a.id}?revision=${r.revision}`}>Revision {r.revision}</Link> · {r.lifecycle} · {r.storageState??'未提供'} · {r.sizeBytes===null?'未提供':formatBytes(r.sizeBytes)}</p>)}</CollapsibleSection>
-    <CollapsibleSection title="技術屬性">{a.measurements.filter(m=>m.revision===data.revision).map((m,i)=><div key={i}><PropertyList items={[[ 'Algorithm',m.algorithm??'—' ],['尺寸',`${m.width??'—'} × ${m.height??'—'}`],['比例 / 方向',`${m.aspect??'—'} / ${m.orientation??'—'}`]]}/><TagChips tags={m.technicalTags}/></div>)}</CollapsibleSection>
+  return <div className="inspector-stack">
+    <section className="image-result-group inspector-stack"><h3>版本與儲存</h3><PropertyList items={[[ 'Revision',`${data.revision} / current ${a.currentRevision}`],['Lifecycle',a.lifecycle],['Integrity（Asset）',a.integrity??'尚未取得']]}/>
+      {a.revisions.length===0?<p className="small muted">未回報版本紀錄。</p>:<ul className="inspector-rows">{a.revisions.map(r=><li key={r.revision}><Link href={`/asset/${a.id}?revision=${r.revision}`}>Revision {r.revision}</Link> · {r.lifecycle} · {r.storageState??'未提供'} · {r.sizeBytes===null?'未提供':formatBytes(r.sizeBytes)}</li>)}</ul>}
+      {a.post&&<Link className="text-link" href={'/posts/'+encodeURIComponent(a.post.instanceId)+'/'+encodeURIComponent(a.post.postId)}>{data.revision===a.currentRevision?'原生圖片資料':'目前關聯的 Booru Post（非此歷史版本）'}</Link>}
+    </section>
+    <section className="image-result-group inspector-stack"><h3>技術屬性</h3>{a.measurements.filter(m=>m.revision===data.revision).map((m,i)=><div key={i} className="inspector-stack"><PropertyList items={[[ '尺寸',`${m.width??'—'} × ${m.height??'—'}`],['比例 / 方向',`${m.aspect??'—'} / ${m.orientation??'—'}`]]}/><TagChips tags={m.technicalTags}/><TechnicalDetails title="測量來源"><p>{m.algorithm??'未提供 Algorithm'}</p></TechnicalDetails></div>)}
+      {!a.measurements.some(m=>m.revision===data.revision)&&<p className="small muted">此版本未回報技術屬性。</p>}
+    </section>
+    <TechnicalDetails title="Asset／Snapshot 識別與版本"><PropertyList items={[[ 'Asset',a.id ],['Generation',a.generation],['Snapshot',data.snapshot?.id??'尚未取得'],['Snapshot version / policy',data.snapshot?`${data.snapshot.version} / ${data.snapshot.policy}`:'未取得']]}/></TechnicalDetails>
   </div>;
 }
 function AssetTags({data,nativePost}:{data:LiveEvidence;nativePost:boolean}) {
@@ -58,26 +63,23 @@ function RelatedSection({api,data,ratingDisplay}:{api:LiveAnalysisRead;data:Live
       {concealed?<p>依內容分級偏好遮蔽局部預覽。</p>:read.data.regions.value?<Regions key={a.id+':'+rev+':'+a.generation} sets={read.data.regions.value} asset={a} revision={rev}/>:<p>Regions 未取得：{read.data.regions.error}</p>}
       {read.data.comparisons.value?<Comparisons items={read.data.comparisons.value.items} hidden={read.data.comparisons.value.hidden}/>:<p>Comparisons 未取得：{read.data.comparisons.error}</p>}
     </>}
+    <p className="muted small">Backend 尚未提供完整的每 Asset、每 Space 的有效向量狀態；不從成功 Job 推定所有向量有效。</p>
   </div>;
 }
 /** Content sections for the shared ImageDetail; never creates a nested tab strip. */
 export function AnalysisWorkspace({api,data,tab,nativePost=false,ratingDisplay='show'}:{api:LiveAnalysisRead;data:LiveEvidence;tab:ImageDetailTab;nativePost?:boolean;ratingDisplay?:ViewerRatingMode}){
   if(!data.assetId||!data.asset||data.revision===null)return <EmptyState title="尚無分析資產" description="仍可瀏覽圖片，尚未取得分析連結。"/>;
-  const a=data.asset,rev=data.revision,current=rev===a.currentRevision,content=data.snapshot?.content??null;
+  const a=data.asset,rev=data.revision,content=data.snapshot?.content??null;
+  const concealed=viewerConcealed({rating:content?.nsfw??null,requireRating:!nativePost},ratingDisplay);
   return <div className="inspector-stack" data-testid="analysis-inspector">
     {data.errors.map((e,i)=><p role="status" key={i}>{e}</p>)}
     {tab==='overview'&&<>
-      <div className="inspector-stack"><h3>圖片描述</h3>{viewerConcealed({rating:content?.nsfw??null,requireRating:!nativePost},ratingDisplay)?<p className="muted">依分級偏好遮蔽描述。</p>:<><p className="inspector-caption">{content?.caption?.text??'尚未取得採用的圖片描述。'}</p>{content?.caption&&<ProvenanceDetails source={content.caption}/>}</>}</div>
-      {!nativePost&&<><PropertyList items={[[ '尺寸',(()=>{const m=a.measurements.find(m=>m.revision===rev);return m?`${m.width??'—'} × ${m.height??'—'}`:'—';})()],['Revision',rev],['大小',(()=>{const s=a.revisions.find(r=>r.revision===rev)?.sizeBytes;return s==null?'未提供':formatBytes(s);})()]]}/></>}
-      <ImageDisclosure title="資產版本與技術資料"><StorageDetails data={data}/>{a.post&&<Link className="text-link" href={'/posts/'+encodeURIComponent(a.post.instanceId)+'/'+encodeURIComponent(a.post.postId)}>{current?'原生圖片資料':'目前關聯的 Booru Post（非此歷史版本）'}</Link>}</ImageDisclosure>
+      {!nativePost&&<PropertyList items={[[ '尺寸',(()=>{const m=a.measurements.find(m=>m.revision===rev);return m?`${m.width??'—'} × ${m.height??'—'}`:'—';})()],['Revision',rev],['大小',(()=>{const size=a.revisions.find(r=>r.revision===rev)?.sizeBytes;return size==null?'未提供':formatBytes(size);})()]]}/>}
+      {concealed?<p className="muted">依內容分級偏好遮蔽圖片描述及分類摘要。</p>:<SnapshotUnderstanding content={content} view="overview"/>}
     </>}
     {tab==='tags'&&<AssetTags data={data} nativePost={nativePost}/>}
-    {tab==='understanding'&&<>
-      <ImageDisclosure title="場景與語意" defaultOpen><SnapshotUnderstanding content={content} view="overview" showCaption={false}/></ImageDisclosure>
-      <ImageDisclosure title="結構與主體"><SnapshotUnderstanding content={content} view="structure"/></ImageDisclosure>
-      <ImageDisclosure title="意境"><SnapshotUnderstanding content={content} view="mood"/></ImageDisclosure>
-      <ImageDisclosure title="分析證據"><EvidenceSection api={api} data={data}/></ImageDisclosure>
-    </>}
+    {(tab==='structure'||tab==='mood')&&(concealed?<p className="muted">依內容分級偏好遮蔽分析內容。</p>:<SnapshotUnderstanding content={content} view={tab}/>)}
+    {tab==='evidence'&&<><StorageDetails data={data}/>{concealed?<p className="muted">依內容分級偏好遮蔽原始分析證據。</p>:<EvidenceSection api={api} data={data}/>}</>}
     {tab==='related'&&<RelatedSection api={api} data={data} ratingDisplay={ratingDisplay}/>}
   </div>;
 }

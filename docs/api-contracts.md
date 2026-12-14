@@ -432,11 +432,17 @@ Photo viewers and Post/Asset detail expose only a compact Processing status and 
 
 Job Detail surfaces partial completion and direct step repair using the exact current stage's source Job/Step and server-declared retry eligibility. Ordinary whole-job retry remains restricted to failed jobs. Repair uses POST /v1/jobs/{id}/steps/{step_id}/retry with a stable Idempotency-Key; reprocess uses POST /v1/assets/{id}/reprocess. A user-confirmed batch freezes eligible failed steps, deduplicates alias rows, runs one repair at a time, observes the accepted job's terminal success, and revalidates revision, generation and eligibility before the next. Unknown outcomes, busy/stale assets, failed repairs, timeouts, and unmount stop later submissions. This is not an atomic batch or a new backend API. Retain the original key for an uncertain submission. No background submission on page close.
 
-The consolidated image UI uses four flat tabs (overview, tags, understanding,
-related); Post and Asset URLs retain their separate authoritative identities.
-The current linked Post's metadata editor is shared, while historical Asset
-revisions remain read-only. Expensive observations and region/comparison
-reads are deferred until the corresponding disclosure or tab. The photo
+The consolidated image UI restores the six original content sections as one
+flat tab strip (overview, structure/subjects, mood, tags, related, evidence
+and details); unlinked/native-only Posts omit unavailable analysis sections.
+Post and Asset URLs retain their separate authoritative identities. Overview
+shows the adopted description and classification summary; facets, subjects,
+impressions, supporting cues, tags, metadata and region results are directly
+visible on their respective tabs. Only provenance, raw observation detail and
+low-frequency mutation/diagnostic controls use disclosures. The current
+linked Post's metadata editor is shared, while historical Asset revisions
+remain read-only. Expensive observations and region/comparison reads are
+deferred until their respective tabs. The photo
 viewer has no task-management tabs. Processing exposes only current status
 and job history tabs; transfer approval and refresh are explicit advanced
 controls. Job detail uses one shared view for the drawer and deep URL;

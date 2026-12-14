@@ -24,13 +24,13 @@ export function FacetRows({ facets, expected }: { facets: readonly Facet[]; expe
 export function Impressions({ understanding }: { understanding: Understanding }) {
   return <section className="inspector-stack"><p className="muted small">模型對圖片氛圍、情緒及敘事的主觀解讀；不代表人物心理狀態或機率。</p>
     {!understanding.impressions.length && <p className="muted">未提供主觀印象。</p>}
-    {understanding.impressions.map((item,i) => <article className="inspector-impression" key={`${item.kind}:${i}`}><h3>{label(impressionNames,item.kind)}</h3><TagChips tags={item.tags} /><p>{item.description ?? '未提供敘述'}</p><CollapsibleSection title="支持線索" summary={`${item.evidenceTags.length} 個`}><TagChips tags={item.evidenceTags} /></CollapsibleSection></article>)}
+    {understanding.impressions.map((item,i) => <article className="inspector-impression" key={`${item.kind}:${i}`}><h3>{label(impressionNames,item.kind)}</h3><TagChips tags={item.tags} /><p>{item.description ?? '未提供敘述'}</p>{item.evidenceTags.length>0&&<div className="inspector-stack image-supporting-cues"><span className="muted small">支持線索</span><TagChips tags={item.evidenceTags}/></div>}</article>)}
   </section>;
 }
 export function Subjects({ understanding: u }: { understanding: Understanding }) {
   return <section className="inspector-stack"><p>主體涵蓋狀態：{u.coverage ?? '未提供'} · {u.subjects.length} 筆提議</p>
     {u.subjects.some(s => s.box) && <svg className="inspector-subject-map" role="img" aria-label="主體位置提議，正規化座標，非原圖疊合" viewBox="0 0 1000 1000"><rect width="1000" height="1000" fill="none" stroke="currentColor" strokeWidth="6"/>{u.subjects.map(s => s.box ? <g key={s.id}><rect x={s.box[0]} y={s.box[1]} width={s.box[2]!-s.box[0]!} height={s.box[3]!-s.box[1]!} fill="none" stroke="currentColor" strokeWidth="8"/><text x={s.box[0]} y={Math.min(995,s.box[1]!+40)} fill="currentColor" fontSize="32">{s.id}</text></g> : null)}</svg>}
-    {u.subjects.map(s => <CollapsibleSection key={s.id} title={`${s.id} · ${s.kind}`} summary={s.box ? '有位置提議' : '未定位'} defaultOpen={u.subjects.length === 1}><FacetRows facets={s.facets} expected={subjectDimensions}/><TechnicalDetails title="位置座標"><p>{s.box?.join(', ') ?? '未定位'}</p></TechnicalDetails></CollapsibleSection>)}
+    {u.subjects.map(s => <section key={s.id} className="image-result-group inspector-stack"><div className="inspector-heading"><h4>{s.id} · {s.kind}</h4><span className="small muted">{s.box?'有位置提議':'未定位'}</span></div><FacetRows facets={s.facets} expected={subjectDimensions}/><TechnicalDetails title="位置座標"><p>{s.box?.join(', ') ?? '未定位'}</p></TechnicalDetails></section>)}
     {!!u.relations.length && <section><h3>可見關係</h3><ul className="inspector-rows">{u.relations.map((r,i) => <li key={i}>{r.from} → {r.kind} → {r.to}</li>)}</ul></section>}
     <p className="muted small">主體 ID 僅在該分類 Observation 有效。位置圖為正規化座標提議，非 detector 結果、原圖疊合或已確認身分。</p>
     <TechnicalDetails title="主體分析版本"><PropertyList items={[[ 'Taxonomy', u.subjectTaxonomy ?? '未提供' ],['Input artifact',u.subjectInputArtifactId ?? '未提供']]} /></TechnicalDetails>
@@ -48,11 +48,11 @@ function ClassificationSummary({ item }: { item: Classification }) {
 }
 export type UnderstandingView = 'overview' | 'structure' | 'mood';
 export function SnapshotUnderstanding({ content, view,showCaption=true }: { content: SnapshotContent | null; view: UnderstandingView;showCaption?:boolean }) {
-  if (!content) return <p>尚未取得 Snapshot 內容；可展開分析證據查看已取得的 Observation，不會將其自動視為採用結果。</p>;
+  if (!content) return <p>尚未取得 Snapshot 內容；可在證據與詳細資料分頁查看已取得的 Observation，不會將其自動視為採用結果。</p>;
   return <div className="inspector-stack" data-testid="snapshot-understanding">
     {view === 'overview' && showCaption && <section className="inspector-stack"><h3>採用的圖片描述</h3>{content.caption ? <><p className="inspector-caption">{content.caption.text}</p><ProvenanceDetails source={content.caption}/></> : <p className="muted">未回報採用的描述。</p>}</section>}
     {content.classifications === null ? <p className="muted">未回報分類列表。</p> : !content.classifications.length ? <p className="muted">Snapshot 沒有分類紀錄。</p> : content.classifications.map((c,i) => <section className="inspector-classification inspector-stack" key={`${c.observationId}:${i}`}><div className="inspector-heading"><h3>{view === 'overview' ? '圖片摘要' : view === 'structure' ? '結構與主體' : '意境'}{content.classifications!.length > 1 ? ` · 來源 ${i+1}` : ''}</h3><span className="muted small">{c.sourceKind}</span></div>
-      {view === 'overview' ? <ClassificationSummary item={c}/> : c.understanding ? view === 'mood' ? <Impressions understanding={c.understanding}/> : <><h4>全圖特徵</h4><FacetRows facets={c.understanding.facets} expected={imageDimensions}/><CollapsibleSection title="個別主體與關係" summary={`${c.understanding.subjects.length} 筆`} defaultOpen><Subjects understanding={c.understanding}/></CollapsibleSection><TechnicalDetails title="分類版本"><p>{c.understanding.taxonomy ?? '未提供'}</p></TechnicalDetails></> : <p className="muted">此分類來源沒有多維度理解資料。</p>}
+      {view === 'overview' ? <ClassificationSummary item={c}/> : c.understanding ? view === 'mood' ? <Impressions understanding={c.understanding}/> : <><h4>全圖特徵</h4><FacetRows facets={c.understanding.facets} expected={imageDimensions}/><section className="image-result-group inspector-stack"><h4>個別主體與關係</h4><Subjects understanding={c.understanding}/></section><TechnicalDetails title="分類版本"><p>{c.understanding.taxonomy ?? '未提供'}</p></TechnicalDetails></> : <p className="muted">此分類來源沒有多維度理解資料。</p>}
       {view !== 'overview' && <ProvenanceDetails source={c}/>}
     </section>)}
   </div>;

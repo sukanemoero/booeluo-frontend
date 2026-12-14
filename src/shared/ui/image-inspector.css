@@ -48,12 +48,19 @@
 .image-inspector .image-inspector { padding: 0; }
 .image-inspector > div > .panel { border: 0; background: transparent; }
 
-/* Unified inspector: no nested tabs or outer cards around content fragments. */
-.image-detail-content{gap:12px}
-.image-detail-content h3{font-size:14px;margin:0}
-.image-detail-content .inspector-stack{gap:9px}
-.image-detail-disclosure{border-top:1px solid var(--border);padding:8px 0;min-width:0}
-.image-detail-disclosure>summary{cursor:pointer;font-weight:600;font-size:.875rem;min-height:32px;line-height:32px}
-.image-disclosure-body{padding:6px 0}
-.image-detail-tabs button{font-size:.875rem;padding-inline:9px}
+/* Primary image information is visible; only provenance and low-frequency
+   diagnostics use disclosures. Retain the existing responsive/density tokens. */
+.image-detail-content{gap:var(--information-gap,12px)}
+.image-detail-content h2{font-size:1rem;margin:0}
+.image-detail-content h3{font-size:.925rem;margin:0;line-height:1.5}
+.image-detail-content h4{font-size:.85rem;margin:0;line-height:1.5}
+.image-detail-content .inspector-stack{gap:var(--information-gap,10px)}
+.image-detail-content p{margin:0}
+.image-detail-content .image-result-group{border-top:1px solid var(--border);padding-top:10px;min-width:0}
+.image-detail-content .image-supporting-cues{gap:4px}
+.image-detail-content .inspector-classification,.image-detail-content .inspector-impression{padding-top:12px}
+.image-detail-tabs{gap:2px 4px}
+.image-detail-tabs button{font-size:.875rem;padding-inline:9px;white-space:normal}
 .image-detail-content>.inspector-stack{padding:0}
+@media(max-width:520px){.image-detail-tabs button{padding-inline:7px}.image-detail-content .image-result-group{padding-top:8px}}
+
