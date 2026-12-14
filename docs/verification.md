@@ -412,3 +412,18 @@ actual controls retain visible focus. The existing dependency set and
 installation procedure are unchanged. Unit and browser regression cases
 cover geometry, range endpoints, stable alignment, focus and interruption;
 execution remains pending owner acceptance.
+
+### Fit-before-layout pane sequence follow-up
+
+The detail and floating viewers now share a two-phase guarded pane toggle.
+A visibly zoomed image returns to Fit in the old geometry before the
+information pane changes size. Completion drives the layout phase, with
+a bounded fallback for stalled motion; an already fitted image skips the
+first phase. Standalone floating Fit remains interruptible. The compound
+guard covers conflicting input without blocking confirmed-detail Enter
+or close; an interrupted detail entry retains the requested pane state.
+Pending and invalidated media do not gain extra visibility. Existing motion
+switches and timings are reused. Inspector, content-rating and motion unit
+fixtures cover phase order, geometry, guard and reduced-motion behavior.
+Build, typecheck and browser execution remain pending owner acceptance.
+No dependency, installation or backend change is included.

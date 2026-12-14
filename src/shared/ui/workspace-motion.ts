@@ -1,4 +1,4 @@
-import { createContext,useContext,useLayoutEffect,useRef,useState,type RefObject } from 'react';
+import { createContext,useCallback,useContext,useLayoutEffect,useRef,useState,type RefObject } from 'react';
 import { workspaceGuardMs,workspaceFitDeadlineMs } from '../../core/motion.ts';
 import { useMotionAllowed } from './motion.ts';
 
@@ -42,6 +42,7 @@ export function useWorkspaceToggle(initialFull=false,enabled=true,scope=''){
   const operation=useRef<Operation|null>(null);
   const prepareFit=useRef<PrepareFit|null>(null);
   const allowed=useMotionAllowed('workspace')&&enabled;
+  const isMoving=useCallback(()=>operation.current!==null,[]);
   function dispose(op:Operation){
     if(operation.current===op)operation.current=null;
     if(op.timer!==null)clearTimeout(op.timer);
@@ -97,5 +98,5 @@ export function useWorkspaceToggle(initialFull=false,enabled=true,scope=''){
     return true;
   }
   return {full,preparing:phase==='fit',moving:phase==='layout',busy:phase!=='idle',
-    prepareFit,isMoving:()=>operation.current!==null,intendedFull:()=>operation.current?.target??fullRef.current,toggle,cancel};
+    prepareFit,isMoving,intendedFull:()=>operation.current?.target??fullRef.current,toggle,cancel};
 }

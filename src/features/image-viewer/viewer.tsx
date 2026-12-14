@@ -43,6 +43,7 @@ function ImageStage({image,concealed,active,resetKey,panelOpen,move,onSettled}: 
   const fitAnimation=useRef<Animation|null>(null);
   const previousPanel=useRef(panelOpen);
   const workspace=useWorkspaceFit();
+  const workspaceMoving=workspace?.isMoving;
   const viewerMotionAllowed=useMotionAllowed('viewer');
   const viewportMotionAllowed=useMotionAllowed('mediaViewport');
   const animateFitAllowed=viewerMotionAllowed&&viewportMotionAllowed;
@@ -164,7 +165,7 @@ function ImageStage({image,concealed,active,resetKey,panelOpen,move,onSettled}: 
     observer.observe(node);
     node.addEventListener('wheel',wheel,{passive:false});
     return()=>{observer.disconnect();node.removeEventListener('wheel',wheel);};
-  },[available,workspace]);
+  },[available,workspaceMoving]);
   function pointerDown(e:PointerEvent<HTMLDivElement>){
     if (!interactive || workspace?.isMoving() || drag.current || e.button!==0) return;
     const interrupted=interruptFit(),current=interrupted??view;
@@ -295,7 +296,7 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
     if(closingRef.current||requested.current.key!==value.key||requested.current.attempt!==value.attempt)return;
     // Fade the previous, still-authorized stage over the fully decoded new
     // stage. Never fade both images to the background or retain failed media.
-    const crossfade=decoded&&animateViewer&&!!readState&&!!image&&!!(image.sample??image.preview)&&
+    const crossfade=decoded&&animateViewer&&!panelMotion.isMoving()&&!!readState&&!!image&&!!(image.sample??image.preview)&&
       !concealed&&value.key!==readState.key&&!!value.image&&!isConcealed(value.image,entry);
     setOutgoing(crossfade?readState:null);
     setLoaded(value);setDecodedAttempt(null);
@@ -332,8 +333,8 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
   }
   function togglePanel(){
     if(closingRef.current||request.current||!panelMotion.toggle())return;
-    // Only panel navigation is guarded. Keep the neutral Enter shortcut
-    // available even while the information pane is folding away.
+    // The compound guard starts before Fit, not when the pane moves.
+    // Keep the neutral Enter shortcut available throughout both phases.
     setOutgoing(null);toolbar.current?.focus({preventScroll:true});
   }
   function openInfo(href:string){

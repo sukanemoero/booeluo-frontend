@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { disclosureGuardMs, motionCssTokens, motionEnabled, motionFlags, motionPolicy, motionTiming, uploadRowGuardMs, workspaceGuardMs, revealWaitMs, type MotionEffect } from '../../src/core/motion.ts';
+import { disclosureGuardMs, motionCssTokens, motionEnabled, motionFlags, motionPolicy, motionTiming, uploadRowGuardMs, workspaceGuardMs, workspaceFitDeadlineMs, revealWaitMs, type MotionEffect } from '../../src/core/motion.ts';
 
 const effects=Object.keys(motionFlags.effects) as MotionEffect[];
 
@@ -76,4 +76,10 @@ test('coordinated reveal never extends the primary-ready deadline',()=>{
   assert.equal(revealWaitMs(t.maxWait-10,true),10);
   assert.equal(revealWaitMs(t.maxWait-10,false),10);
   assert.equal(revealWaitMs(t.maxWait+1,true),0);
+});
+
+test('compound pane preparation has a bounded fallback derived from shared Fit timing',()=>{
+  const t=motionTiming.mediaViewport;
+  assert.ok(workspaceFitDeadlineMs()>=t.delay+t.transform);
+  assert.equal(workspaceFitDeadlineMs(),Math.max(workspaceGuardMs(),t.delay+t.transform));
 });

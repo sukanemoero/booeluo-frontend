@@ -113,9 +113,13 @@ a rebuild. Do not put these keys in `.env` or runtime configuration. Follow
 The workstation adds `workspace` (guarded image-focus and floating information-pane layout), `overlayControl`
 (preview button visibility), `scrollbar` (native thumb color transition),
 `reveal` (bounded presentation batching and fade) and `resize` (section
-height motion). The floating Fit reset reuses the `mediaViewport` transform
-and delay; either the `viewer` or `mediaViewport` off switch skips this
-visual-only animation. No separate timing or work delay is introduced.
+height motion). The standalone floating Fit reset reuses the `mediaViewport`
+transform and delay; either the `viewer` or `mediaViewport` off switch skips
+this visual-only animation. For both pane toggles, any required Fit animation
+finishes before the existing guarded layout transition starts. The guard
+spans both phases; there is no new timing constant or motion switch.
+An already fitted image starts layout immediately. The `mediaViewport` off
+switch skips Fit preparation while leaving enabled layout motion intact.
 The workspace switch does not disable the focus feature;
 it only removes its transition and local visual guard. The floating pane also
 respects the `viewer` switch. Both pane transitions reuse the workspace delay,

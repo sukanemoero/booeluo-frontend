@@ -511,8 +511,10 @@ detail, not a pending or previous selection. A focused modal control keeps
 its native Enter activation. Space toggles the floating information pane or
 the detail workspace focus mode from neutral focus and their presentation
 controls; unrelated form/management controls retain native keys. During the
-floating pane transition, previous/next buttons, arrow navigation and swipe
-are guarded locally. Enter may still open the confirmed current detail.
+floating pane transition, including its preceding Fit animation if needed,
+previous/next buttons, arrow navigation and swipe are guarded locally.
+Enter may still open the confirmed current detail, with the requested
+pane state retained for return. Escape/close cancels the unfinished work.
 No new endpoint or selection mutation is involved.
 The image viewport keeps its authorized base sample mounted while decoding
 an alternate source for the same image. The overlay is enabled only on the
@@ -535,10 +537,11 @@ scroll position are restored on exit. Zoom and pan are not restored: each
 pane toggle, image change, tab change or route change resets to Fit. Both
 viewers use left-aligned compact zoom controls, with a 100–1000% integer
 slider in detail and 100–400% in the floating preview. Wheel zoom uses the
-pointer position. The floating preview animates an explicit return to Fit
-and same-image pane resets using the existing mediaViewport timing (20ms
-delay, 220ms duration), without a new work guard. Direct input interrupts
-from the rendered transform; image/route changes cancel the old transition.
+pointer position. Both viewers finish any required Fit animation (existing
+mediaViewport 20ms delay, 220ms duration) before starting the information
+pane layout transition. The existing local workspace guard spans both
+phases; a standalone floating Fit remains visual-only and interruptible
+from the rendered transform. Image/route changes cancel obsolete work.
 Neutral dialog focus has no outer ring; child controls retain focus cues.
 Dragging remains available; original-pixel sizing and original-file access remain explicit
 and separate in the detail workspace. Native scrollbars reserve their gutter

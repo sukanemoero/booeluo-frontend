@@ -153,22 +153,26 @@ picker retain their own activation, and that closing the viewer restores
 the opening thumbnail focus. In Related, arrows must not change detail tabs.
 
 In the floating viewer, use Space to collapse and expand the information
-pane, including after using the zoom controls. Check that the image fits the
-new pane smoothly and previous/next arrows, buttons and touch swipes do not
-start a selection during the 320ms transition. Repeat Space during the
-transition; it must not queue another toggle. A fresh Enter on the neutral
-viewer must still open confirmed detail during the pane transition. Check
-that closing, reduced motion and the global off paths release the guard.
-In detail, Space toggles image focus with the same layout timing. Check the
+pane, including after using the zoom controls. At a visible zoom greater
+than Fit, verify the image first returns to Fit in the unchanged pane,
+then the information column expands/collapses (both directions and both
+viewers). At Fit, the layout starts immediately. Check that previous/next
+arrows, buttons and touch swipes do not start a selection in either phase.
+Repeat Space and try zoom/drag during the compound transition; no action
+should queue. A fresh Enter on the neutral floating viewer must still
+open confirmed detail, including during Fit preparation, and returning
+must restore the requested pane state. Check close, route changes,
+reduced motion and the motion-off paths release the guard. Check the
 left-aligned zoom controls, wheel zoom around an off-center pointer,
 double-click and drag in both viewers. In detail, drag the native slider
 from end to end (100–1000%) and use Home/End; at 1000% the thumb must be at
 the right endpoint and plus disabled. Check the readout and zoom controls
 do not shift as the percentage grows or the pane changes. The floating
-preview retains its compact 100–400% controls. Click its percentage, double-
-click while zoomed or toggle the same-image pane: the image smoothly returns
-to Fit (20ms delay, 220ms duration). Interrupt that animation with a wheel
-or drag; no old transform should replay. Check that motion-off/reduced
+preview retains its compact 100–400% controls. Click its percentage or
+double-click while zoomed: the image smoothly returns to Fit (20ms delay,
+220ms duration). Interrupt the standalone Fit animation with a wheel or
+drag; no old transform should replay. A pane toggle requested while Fit
+is already running waits for it instead of restarting it. Check that motion-off/reduced
 motion settles immediately and a new image never inherits the animation.
 Every pane, image/tab/route change or return targets Fit, with no restored
 pan or implicit original-file request. Focus the modal and toolbar via

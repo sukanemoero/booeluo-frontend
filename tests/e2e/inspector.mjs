@@ -181,6 +181,48 @@ try{
   await page.keyboard.press('Space');
   assert.equal(await page.getByTestId('image-detail').getAttribute('data-full-image'),'false');
   assert.equal(Number(await mediaViewport.getAttribute('data-zoom')),1,'exit does not restore previous zoom');
+  // Reduced motion above is intentionally immediate. With motion enabled,
+  // both directions must reach Fit before changing the inspector geometry.
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  const sequenceRoot=page.getByTestId('image-detail');
+  const sequenceToggle=page.locator('.image-focus-toggle');
+  for(const target of ['true','false']){
+    await zoomSlider.focus();await page.keyboard.press('End');
+    const trace=await sequenceToggle.evaluate(async button=>{
+      const root=button.closest('.image-workspace');
+      const frame=root.querySelector('.media-viewport-frame');
+      const stage=frame.querySelector('.media-viewport-stage');
+      const original={full:root.dataset.fullImage,width:frame.getBoundingClientRect().width};
+      button.click();
+      await new Promise(resolve=>requestAnimationFrame(resolve));
+      const animation=stage.getAnimations().find(a=>a.effect?.getKeyframes?.().some(k=>String(k.transform).includes('scale(1)')));
+      if(!animation)return null;
+      const timing=animation.effect.getTiming();
+      animation.pause();
+      animation.currentTime=Number(timing.delay)+Number(timing.duration)/2;
+      const matrix=new DOMMatrixReadOnly(getComputedStyle(stage).transform);
+      const during={full:root.dataset.fullImage,width:frame.getBoundingClientRect().width,
+        preparing:root.dataset.workspacePreparing,moving:root.dataset.workspaceMoving,busy:root.dataset.workspaceBusy,
+        zoom:Math.hypot(matrix.a,matrix.b),disabled:root.querySelector('.media-zoom-range').disabled};
+      button.click(); // duplicate request must not start a second transition
+      animation.finish();
+      return {original,during,delay:timing.delay,duration:timing.duration};
+    });
+    assert.ok(trace,'a visibly zoomed image has a Fit preparation animation');
+    assert.equal(trace.delay,20);assert.equal(trace.duration,220);
+    assert.equal(trace.during.full,trace.original.full);
+    assert.ok(Math.abs(trace.during.width-trace.original.width)<1,'pane geometry is frozen during Fit');
+    assert.equal(trace.during.preparing,'true');assert.equal(trace.during.moving,'false');
+    assert.equal(trace.during.busy,'true');assert.equal(trace.during.disabled,true);
+    assert.ok(trace.during.zoom>1&&trace.during.zoom<10);
+    await page.waitForFunction(target=>{
+      const root=document.querySelector('[data-testid="image-detail"]');
+      return root?.dataset.fullImage===target&&root.dataset.workspaceBusy==='false';
+    },target);
+    assert.equal(await sequenceRoot.getAttribute('data-workspace-preparing'),'false');
+    assert.equal(Number(await mediaViewport.getAttribute('data-zoom')),1);
+  }
+  await page.emulateMedia({reducedMotion:'reduce'});
   await zoomInDetail.click();
   const frameBefore=await mediaViewport.boundingBox();
   await mediaViewport.locator('img[data-ready="true"]').waitFor();

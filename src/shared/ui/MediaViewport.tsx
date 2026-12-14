@@ -88,7 +88,7 @@ export function MediaViewport({src,originalSrc,alt,locked,overlay,annotationCont
   useLayoutEffect(()=>{
     cancelFit();stopDrag();setView(fitView);setOriginal(false);setActual(false);
   },[scope,full,locked,src,originalSrc]);
-  useLayoutEffect(()=>{if(!animateViewport||!available)cancelFit();},[animateViewport,available]);
+  useLayoutEffect(()=>{if(!animateViewport||!available){cancelFit();setDirect(false);}},[animateViewport,available]);
   useLayoutEffect(()=>()=>cancelFit(),[]);
 
   function visualView():MediaView{

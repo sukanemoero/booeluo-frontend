@@ -61,12 +61,15 @@ and verification distinct.
   The viewer's neutral Enter shortcut opens only its confirmed current
   detail, including during pane motion; never queue an activation from key
   repeat or pending reads. Space toggles the information pane/focus mode on
-  the presentation surface; guard previous/next during the floating pane
-  transition, not detail entry or close. Keep zoom controls left-anchored
-  and shared; detail has an exact 100–1000% slider. Reset zoom/pan to Fit
-  on pane, image, tab or route changes. Floating same-image Fit animations
-  reuse the visual-only mediaViewport transform timing, are interruptible
-  from current rendered geometry, and never delay input or authorization.
+  the presentation surface. Both pane toggles finish necessary Fit animation
+  in the old geometry before moving the pane; guard conflicting zoom/drag
+  and repeated toggles throughout, plus previous/next in the floating viewer,
+  not detail entry or close. At Fit skip preparation. Cancel obsolete work
+  on route/image invalidation; preserve requested pane state when entering
+  detail. Keep zoom controls left-anchored and shared; detail has an exact
+  100–1000% slider. Standalone floating Fit remains visual-only and
+  interruptible from current rendered geometry. Reuse existing mediaViewport
+  and workspace timing; never delay authorization.
   Neutral dialog/toolbar focus must not draw an outer window outline;
   keyboard-operable controls retain their own focus indicators.
 - Keep the active image workstation within the available desktop height;

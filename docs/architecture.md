@@ -268,22 +268,35 @@ stack the panes; short viewports keep the normal page scroll.
 The icon-only image-focus control is anchored to the preview's upper left.
 Hovering the preview reveals it at half opacity, hovering or keyboard
 focusing the control reveals it fully. Touch and forced-colors users retain
-a visible entry point. Entering focus mode immediately removes the inspector
-from input, fits the current authorized image to the larger pane, and
+a visible entry point. Entering focus mode first restores any visibly
+zoomed image to Fit in the existing pane; only after that transition settles
+does the layout expand and remove the inspector from input. The mode
 temporarily suppresses analysis overlays and zoom locks without changing
 the selected tab, annotation selection or visibility policy. The inspector
-remains mounted. Leaving restores its width, scroll position and analysis
-mode. Grid and opacity transitions share a bounded local 320ms guard.
+remains mounted. Leaving uses the same sequence and restores its width,
+scroll position and analysis mode. The local guard covers the Fit preparation
+when needed and the existing 320ms grid/opacity transition.
 
 Space toggles image focus in the detail workspace and the information pane
 in the floating viewer. It is scoped to neutral view focus and presentation
 controls, leaving unrelated forms and management controls alone. The
 floating pane keeps its content mounted and animates the grid track and
-opacity (20ms delay, 280ms layout, 180ms fade). The same 320ms guard rejects
-repeated toggles and previous/next input, including touch swipes, but does
-not gate confirmed-detail Enter navigation or explicit close. Turning off
-workspace or viewer motion, or enabling reduced motion, settles the pane
-without a visual guard.
+opacity (20ms delay, 280ms layout, 180ms fade). Both viewers use the same
+guarded two-phase controller: animate a visibly non-Fit transform in the
+old geometry (20ms delay, 220ms duration), then start the layout. A normally
+completed Fit advances on its animation completion, not an unconditional
+delay. If already Fit, the layout begins immediately. A bounded fallback
+derived from existing timings handles a stalled/canceled animation.
+The whole sequence rejects repeated toggles, conflicting zoom/drag and
+detail tab/splitter changes; in the floating viewer it also rejects
+previous/next input including touch swipes. Confirmed-detail Enter and
+explicit close are not gated. Detail entry saves the requested pane state
+and cancels unfinished animation. A pending selection read is not delayed
+by the guard; if it settles during pane motion, the decoded image replaces
+the old one without an overlapping crossfade. A page load already in flight
+is not interrupted by a competing pane toggle. Turning off workspace or
+viewer motion, or enabling reduced motion, settles the pane without a visual
+guard. Turning off mediaViewport skips only the Fit preparation animation.
 
 Both viewers share left-anchored, compact zoom controls. The floating
 viewer uses minus/percentage-Fit/plus (100–400%); the detail workspace adds
@@ -293,15 +306,16 @@ double-click expansion use the pointer position; pan is bounded by the
 fitted image rather than its letterbox. Wheel input and dragging are direct
 manipulation, not guarded animations.
 
-In the floating viewer, an explicit return to Fit or a same-image pane
-toggle animates only the image transform (existing mediaViewport delay 20ms
-and transform duration 220ms). Its target state commits immediately, and a
-new zoom/drag interrupts from the rendered transform. The visual-only
-animation respects both viewer and mediaViewport flags and reduced motion;
-it is canceled on image/route changes, invalidation or close. No additional
-guard is introduced beyond the existing pane transition guard. Changing
-image, detail tab or route resets zoom and pan rather than restoring an old
-transform. Explicit 1:1 and original-file access remain separate from
+In the floating viewer, an explicit standalone return to Fit animates only
+the image transform (existing mediaViewport delay 20ms and transform
+duration 220ms). Its target state commits immediately, and a new zoom/drag
+interrupts from the rendered transform. This visual-only animation remains
+unguarded; when a pane toggle is requested during it, the compound
+controller waits for the existing animation rather than replaying it.
+Both paths respect the applicable motion flags and reduced motion, and
+image/route changes, invalidation or close cancel obsolete animation.
+Changing image, detail tab or route resets zoom and pan rather than
+restoring an old transform. Explicit 1:1 and original-file access remain separate from
 ordinary zoom, and analysis may still use its authorized overlay source.
 
 The floating dialog and neutral keyboard toolbar keep their normal border
