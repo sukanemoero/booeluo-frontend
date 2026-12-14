@@ -217,9 +217,15 @@ The detail viewport keeps a verified base sample while its currently
 authorized alternate source decodes. The floating viewer keeps only one
 still-visible previous image and one hidden candidate while a new selection
 is checked and decoded. The previous selection is identified as such and
-cannot be acted on; completion swaps the actual mounted image instead of
-fading the entire workspace to empty. Failed reads, concealment, deletion and
-identity/authorization changes invalidate the appropriate pixels promptly.
+cannot be acted on. Once the replacement is decoded, the still-authorized
+previous image fades out over the fully opaque replacement using the existing
+viewer timing (20ms delay, 180ms duration). Only one outgoing image is retained
+for the bounded fade; another selection, closing, disabled/reduced motion or
+visibility invalidation cancels it immediately. The toolbar and image area
+never fade to empty between selections. Failed reads, concealment, deletion
+and identity/authorization changes invalidate the appropriate pixels promptly.
+The Processing status icon precedes the collection label in the toolbar; its
+reserved space prevents the source text from shifting during reads.
 
 Job lists and Processing status use same-loader refresh snapshots via
 `useRefreshingRequest`. A normal refresh shows the last successful result

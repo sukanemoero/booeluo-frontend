@@ -30,7 +30,7 @@ export function useImageViewer() {
   return {session:route.active?session:null,open,close:()=>setSession(null),openDetail};
 }
 
-function ImageStage({image,concealed,move,onSettled}: {image:ViewerImage;concealed:boolean;move:(direction:-1|1)=>void;onSettled:()=>void}) {
+function ImageStage({image,concealed,move,onSettled}: {image:ViewerImage;concealed:boolean;move:(direction:-1|1)=>void;onSettled:(decoded:boolean)=>void}) {
   const [zoom,setZoom] = useState(1);
   const [pan,setPan] = useState({x:0,y:0});
   const [failed,setFailed] = useState(false);
@@ -62,12 +62,13 @@ function ImageStage({image,concealed,move,onSettled}: {image:ViewerImage;conceal
   return <div className="floating-image-stage">
     <div className={'floating-image-viewport'+(zoom>1?' is-zoomed':'')} ref={stage} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerEnd} onPointerCancel={e=>pointerEnd(e,true)} onLostPointerCapture={()=>{drag.current=null;}}>
       {concealed?<p role="status" data-testid="viewer-concealed">已依分級偏好或目前圖片狀態遮蔽。</p>:!path||failed?<p role="status">目前無可讀取的授權圖片。</p>:
-        <img src={path} alt={image.title} draggable={false} decoding="async" data-ready={ready} onError={()=>{setFailed(true);onSettled();}} style={{transform:'translate('+pan.x+'px,'+pan.y+'px) scale('+zoom+')'}} onLoad={event=>{
+        <img src={path} alt={image.title} draggable={false} decoding="async" data-ready={ready} onError={()=>{setFailed(true);onSettled(false);}} style={{transform:'translate('+pan.x+'px,'+pan.y+'px) scale('+zoom+')'}} onLoad={event=>{
           const node=event.currentTarget;
           const finish=()=>{
             if(!node.isConnected)return;
-            if(!node.naturalWidth||!node.naturalHeight)setFailed(true);else setReady(true);
-            onSettled();
+            const decoded=!!node.naturalWidth&&!!node.naturalHeight;
+            if(!decoded)setFailed(true);else setReady(true);
+            onSettled(decoded);
           };
           if(typeof node.decode==='function')void node.decode().then(finish,finish);else finish();
         }}/>}
@@ -104,6 +105,7 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
   const animateViewer=useMotionAllowed('viewer');
   const [loaded,setLoaded]=useState<ViewerReadState|null>(null);
   const [candidate,setCandidate]=useState<ViewerReadState|null>(null);
+  const [outgoing,setOutgoing]=useState<ViewerReadState|null>(null);
   const [pageError,setPageError]=useState('');
   const [paging,setPaging]=useState(false);
   const request=useRef<AbortController|null>(null);
@@ -122,11 +124,29 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
   const pendingCandidate=candidate&&candidate.key===current&&candidate.attempt===attempt?candidate:null;
   const candidateConcealed=!!pendingCandidate?.image&&isConcealed(pendingCandidate.image,entry);
   const candidateHasMedia=!!pendingCandidate?.image&&!candidateConcealed&&!!(pendingCandidate.image.sample??pendingCandidate.image.preview);
-  function finishCandidate(value:ViewerReadState){
+  function finishCandidate(value:ViewerReadState,decoded=false){
     if(closingRef.current||requested.current.key!==value.key||requested.current.attempt!==value.attempt)return;
+    // Fade the previous, still-authorized stage over the fully decoded new
+    // stage. Never fade both images to the background or retain failed media.
+    const crossfade=decoded&&animateViewer&&!!readState&&!!image&&!!(image.sample??image.preview)&&
+      !concealed&&value.key!==readState.key&&!!value.image&&!isConcealed(value.image,entry);
+    setOutgoing(crossfade?readState:null);
     setLoaded(value);
     setCandidate(old=>old&&old.key===value.key&&old.attempt===value.attempt?null:old);
   }
+  const outgoingEntry=page.items.find(item=>item.key===outgoing?.key);
+  const outgoingVisible=!!outgoing?.image&&!!image&&animateViewer&&!closing&&!changing&&!concealed&&
+    !isConcealed(outgoing.image,outgoingEntry);
+  useLayoutEffect(()=>{
+    if(outgoing&&!outgoingVisible)setOutgoing(null);
+  },[outgoing,outgoingVisible]);
+  useEffect(()=>{
+    if(!outgoing||!outgoingVisible)return;
+    // animationend normally disposes the old layer. The bounded fallback
+    // also covers canceled/skipped CSS events and hidden tabs.
+    const timer=setTimeout(()=>setOutgoing(old=>old===outgoing?null:old),viewerMotion.delay+viewerMotion.fadeIn);
+    return ()=>clearTimeout(timer);
+  },[outgoing,outgoingVisible]);
   useLayoutEffect(()=>{
     if(pendingCandidate&&!candidateHasMedia)finishCandidate(pendingCandidate);
   },[pendingCandidate,candidateHasMedia]);
@@ -145,11 +165,11 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
   }
   function select(key:string) {
     const next={key,attempt:requested.current.attempt+1};
-    requested.current=next;setCandidate(null);setSelection(next);
+    requested.current=next;setOutgoing(null);setCandidate(null);setSelection(next);
   }
   function close(after=onClose) {
     if(closingRef.current)return;
-    closingRef.current=true;setClosing(true);setVisible(false);
+    closingRef.current=true;setOutgoing(null);setClosing(true);setVisible(false);
     request.current?.abort();request.current=null;
     const finish=()=>{
       if(closeFinish.current!==finish)return;
@@ -266,9 +286,10 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
     if(closing||!dialog.current||!toolbar.current)return;
     return bindViewerKeyboard(dialog.current,toolbar.current,direction=>void move(direction));
   });
-  const stages:{state:ViewerReadState;image:ViewerImage;pending:boolean;concealed:boolean}[]=[];
-  if(readState&&image)stages.push({state:readState,image,pending:false,concealed});
-  if(pendingCandidate?.image&&candidateHasMedia&&pendingCandidate.attempt!==readState?.attempt)stages.push({state:pendingCandidate,image:pendingCandidate.image,pending:true,concealed:false});
+  const stages:{state:ViewerReadState;image:ViewerImage;pending:boolean;outgoing:boolean;concealed:boolean}[]=[];
+  if(outgoingVisible&&outgoing?.image)stages.push({state:outgoing,image:outgoing.image,pending:false,outgoing:true,concealed:false});
+  if(readState&&image)stages.push({state:readState,image,pending:false,outgoing:false,concealed});
+  if(pendingCandidate?.image&&candidateHasMedia&&pendingCandidate.attempt!==readState?.attempt)stages.push({state:pendingCandidate,image:pendingCandidate.image,pending:true,outgoing:false,concealed:false});
   return <dialog ref={dialog} className="floating-image-viewer" data-visible={visible} data-closing={closing} aria-label="圖片瀏覽器" onCancel={e=>{if(e.target!==e.currentTarget)return;e.preventDefault();close();}}>
     <header ref={toolbar} tabIndex={-1} className="floating-image-toolbar" inert={closing}>
       <div className="viewer-navigation">
@@ -277,7 +298,10 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
         <button type="button" className="button viewer-nav-button" aria-label="下一張" disabled={paging||!canMove(1)} onClick={()=>void move(1)}><span>下一張</span><Icon name="chevron"/></button>
       </div>
       <div className="viewer-toolbar-actions">
-        <span className="viewer-source muted small" title={session.source.label}>{session.source.label}</span>{showProcessing&&<ProcessingIndicator summary={processing} iconOnly onOpen={openProcessing}/> }
+        <div className="viewer-source-group">
+          {showProcessing?<ProcessingIndicator summary={processing} iconOnly onOpen={openProcessing}/>:<span className="viewer-processing-spacer" aria-hidden="true"/>}
+          <span className="viewer-source muted small" title={session.source.label}>{session.source.label}</span>
+        </div>
         <button className="button viewer-tool-button" type="button" aria-expanded={panel} onClick={()=>{if(!panel)setPanelMounted(true);setPanel(v=>!v);}}>{panel?'收合資訊':'展開資訊'}</button>
         <button className="button viewer-tool-button" type="button" onClick={()=>close()}><Icon name="close"/>關閉</button>
       </div>
@@ -286,8 +310,9 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
     <div className={'floating-image-layout'+(panelMounted?'':' panel-collapsed')} data-changing={changing} aria-busy={changing} inert={closing||changing}>
       <div className="viewer-media-slot">
         {!image&&<div className="floating-image-viewport viewer-empty"><Icon name="image"/><p role="status">{changing?'正在確認圖片與版本…':readState?.error??'目前無可讀取的授權圖片。'}</p>{!changing&&readState?.error&&<button className="button" onClick={()=>select(current)}>重新讀取</button>}</div>}
-        {stages.map(stage=><div key={stage.state.attempt} className="viewer-stage-layer" data-pending={stage.pending} inert={stage.pending} aria-hidden={stage.pending}>
-          <ImageStage image={stage.image} concealed={stage.concealed} move={d=>void move(d)} onSettled={()=>{if(stage.pending)finishCandidate(stage.state);}}/>
+        {stages.map(stage=><div key={stage.state.attempt} className="viewer-stage-layer" data-pending={stage.pending} data-outgoing={stage.outgoing} inert={stage.pending||stage.outgoing} aria-hidden={stage.pending||stage.outgoing}
+          onAnimationEnd={event=>{if(stage.outgoing&&event.target===event.currentTarget&&event.animationName==='viewer-image-swap')setOutgoing(old=>old===stage.state?null:old);}}>
+          <ImageStage image={stage.image} concealed={stage.concealed} move={d=>void move(d)} onSettled={decoded=>{if(stage.pending)finishCandidate(decoded?stage.state:{...stage.state,image:null,error:'目前無可讀取的授權圖片。'},decoded);}}/>
         </div>)}
         {changing&&image&&!concealed&&<span className="viewer-switch-status small" role="status">正在讀取選取圖片；暫時顯示上一張。</span>}
       </div>

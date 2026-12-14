@@ -161,14 +161,18 @@ try {
   const imageReady=async id=>{
     await viewer.getByRole('heading',{name:'#'+id,exact:true}).waitFor();
     await page.waitForFunction(id=>{
-      const image=document.querySelector('.viewer-stage-layer[data-pending="false"] img[data-ready="true"]');
+      const image=document.querySelector('.viewer-stage-layer[data-pending="false"][data-outgoing="false"] img[data-ready="true"]');
       return image?.complete&&image.naturalWidth>0&&image.getAttribute('src')?.includes('/posts/'+id+'/')&&getComputedStyle(image).opacity==='1';
     },id);
   };
   await cards.first().click();
   await imageReady(1);
+  assert.equal(await viewer.locator('.viewer-source-group').evaluate(group=>{
+    const icon=group.querySelector('.processing-indicator'),label=group.querySelector('.viewer-source');
+    return !!icon&&!!label&&icon.getBoundingClientRect().right<=label.getBoundingClientRect().left;
+  }),true,'Processing icon precedes the source label');
   const before=mediaReads.length;
-  const displayed=viewer.locator('.viewer-stage-layer[data-pending="false"] img[data-ready="true"]');
+  const displayed=viewer.locator('.viewer-stage-layer[data-pending="false"][data-outgoing="false"] img[data-ready="true"]');
   const previousImage=await displayed.elementHandle();
   let resumeSample;
   holdSample=new Promise(resolve=>{resumeSample=resolve;});
@@ -179,16 +183,36 @@ try {
   assert.ok(await previousImage.evaluate(el=>el.isConnected&&getComputedStyle(el).visibility==='visible'));
   assert.equal(await viewer.locator('.floating-image-layout').evaluate(el=>getComputedStyle(el).opacity),'1');
   await viewer.locator('.viewer-switch-status').waitFor();
+  // Observe the bounded fade before releasing the delayed image response;
+  // a later Playwright poll need not catch the short-lived outgoing node.
+  const slot=viewer.locator('.viewer-media-slot');
+  await slot.evaluate(el=>{
+    const observer=new MutationObserver(()=>{
+      const old=el.querySelector('.viewer-stage-layer[data-outgoing="true"]');
+      if(!old)return;
+      el.dataset.swapAnimation=getComputedStyle(old).animationName;
+      el.dataset.swapInert=String(old.inert);
+      el.dataset.swapLayoutOpacity=getComputedStyle(el.closest('.floating-image-layout')).opacity;
+      observer.disconnect();
+    });
+    observer.observe(el,{attributes:true,childList:true,subtree:true});
+  });
   resumeSample();holdSample=null;
   await imageReady(4);
+  assert.equal(await slot.getAttribute('data-swap-animation'),'viewer-image-swap');
+  assert.equal(await slot.getAttribute('data-swap-inert'),'true');
+  assert.equal(await slot.getAttribute('data-swap-layout-opacity'),'1');
+  await viewer.locator('.viewer-stage-layer[data-outgoing="true"]').waitFor({state:'detached'});
   assert.equal(await viewer.locator('.viewer-stage-layer').count(),1);
   assert.equal(mediaReads.slice(before).some(p=>/\/posts\/[23]\/media\/sample$/.test(p)),false,'skipped candidates must not request full samples');
   await viewer.getByRole('button',{name:'上一張',exact:true}).click();
   await imageReady(3);
+  // Rapid navigation cancels an outgoing layer instead of queuing another fade.
   await page.evaluate(()=>document.activeElement?.blur());
   await page.keyboard.press('ArrowRight');
   await imageReady(4);
-  assert.equal(await viewer.locator('.viewer-stage-layer[data-pending="false"] img[data-ready="true"]').evaluate(el=>el.getAnimations().every(a=>a.effect?.getKeyframes().every(f=>!('transform' in f)))),true);
+  await viewer.locator('.viewer-stage-layer[data-outgoing="true"]').waitFor({state:'detached'});
+  assert.equal(await viewer.locator('.viewer-stage-layer[data-pending="false"][data-outgoing="false"] img[data-ready="true"]').evaluate(el=>el.getAnimations().every(a=>a.effect?.getKeyframes().every(f=>!('transform' in f)))),true);
   await viewer.getByRole('link',{name:'完整圖片資訊'}).click();
   await page.waitForURL('**/posts/demo/4');
   await page.getByRole('button',{name:'返回圖片瀏覽器'}).waitFor();
@@ -204,6 +228,9 @@ try {
   await page.emulateMedia({reducedMotion:'reduce'});
   await cards.first().click();
   await imageReady(1);
+  await viewer.getByRole('button',{name:'下一張',exact:true}).click();
+  await imageReady(2);
+  assert.equal(await viewer.locator('.viewer-stage-layer[data-outgoing="true"]').count(),0,'reduced motion skips crossfade');
   await viewer.getByRole('button',{name:'關閉',exact:true}).click();
   await viewer.waitFor({state:'hidden'});
   assert.deepEqual(writes,[]);assert.deepEqual(external,[]);assert.deepEqual(errors,[]);

@@ -144,7 +144,11 @@ thumbnail links; the focus marker must remain visible with motion disabled
 and system high-contrast mode. Switch between the sample and the analysis
 original, then move quickly through the floating viewer under slow media
 responses. The existing authorized image remains visible until a decoded
-replacement is ready; an unavailable or concealed image is not retained.
+replacement is ready. Verify the previous image fades over the opaque new
+image in both navigation directions, with no blank frame or queued fade after
+rapid navigation. Reduced motion and the viewer off switch skip the fade.
+An unavailable or concealed image is not retained. The Processing status icon
+appears before the collection label without moving the label during a read.
 
 In Processing, observe an active job through several status reads, manually
 refresh the list and asset workspace, and check the job drawer. The last

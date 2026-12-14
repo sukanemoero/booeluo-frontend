@@ -89,7 +89,7 @@ img[data-motion-ready="true"], .region-crop-preview canvas[data-ready="true"] {
 }
 
 /* Per-effect off paths remove animation objects as well as setting times to zero. */
-:root[data-motion-viewer="false"] :is(.floating-image-viewer, .floating-image-layout, .floating-image-details, .floating-image-viewport img, .viewer-route-frame[data-route-fade="in"], .viewer-route-frame[data-route-fade="out"]) { animation: none; transition: none; }
+:root[data-motion-viewer="false"] :is(.floating-image-viewer, .floating-image-layout, .floating-image-details, .floating-image-viewport img, .viewer-stage-layer[data-outgoing="true"], .viewer-route-frame[data-route-fade="in"], .viewer-route-frame[data-route-fade="out"]) { animation: none; transition: none; }
 :root[data-motion-viewer="false"] .floating-image-viewer::backdrop { transition: none; }
 :root[data-motion-media-viewport="false"] :is(.media-viewport-stage, .media-viewport-image) { animation: none; transition: none; }
 :root[data-motion-gallery="false"] :is(img[data-motion-ready], .region-crop-preview canvas[data-ready]) { animation: none; }

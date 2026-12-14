@@ -22,6 +22,8 @@
 .viewer-position strong { font-size: 14px; font-weight: 650; }
 .viewer-position strong span, .viewer-position small { color: var(--muted); }
 .viewer-position small { font-size: 10px; }
+.viewer-source-group { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.viewer-source-group > .processing-indicator, .viewer-processing-spacer { flex: 0 0 2rem; width: 2rem; height: 2rem; box-sizing: border-box; }
 .viewer-source { max-width: 210px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .floating-image-toolbar .button, .floating-image-zoom .button { min-height: 36px; border-radius: 8px; padding: 7px 12px; }
 .viewer-nav-button, .viewer-tool-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
@@ -36,7 +38,13 @@
 .viewer-media-slot { position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--bg); overflow: hidden; }
 .viewer-stage-layer { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
 .viewer-stage-layer[data-pending="true"] { position: absolute; inset: 0; visibility: hidden; pointer-events: none; }
-.viewer-switch-status { position: absolute; inset: 8px 8px auto auto; padding: 5px 8px; border-radius: 4px; background: var(--surface); color: var(--text); pointer-events: none; }
+/* Incoming pixels are already opaque underneath the outgoing image. Only the
+ * old visual layer fades, leaving the actual current controls available. */
+.viewer-stage-layer[data-outgoing="true"] { position: absolute; inset: 0; z-index: 1; pointer-events: none; animation: viewer-image-swap var(--motion-viewer-fade-in) var(--motion-easing-standard) var(--motion-viewer-delay) both; }
+.viewer-stage-layer[data-outgoing="true"] .floating-image-stage { background: transparent; }
+.viewer-stage-layer[data-outgoing="true"] .floating-image-zoom { visibility: hidden; }
+@keyframes viewer-image-swap { from { opacity: 1; } to { opacity: 0; } }
+.viewer-switch-status { position: absolute; z-index: 2; inset: 8px 8px auto auto; padding: 5px 8px; border-radius: 4px; background: var(--surface); color: var(--text); pointer-events: none; }
 .floating-image-layout.panel-collapsed { grid-template-columns: minmax(0, 1fr); }
 .floating-image-stage { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; background: var(--bg); }
 .floating-image-viewport {
@@ -102,6 +110,6 @@
   .floating-image-toolbar .button { padding: 6px 9px; }
 }
 @media(prefers-reduced-motion: reduce) {
-  .floating-image-viewer, .floating-image-viewer::backdrop, .floating-image-layout, .floating-image-viewport img, .floating-image-details { transition: none !important; animation: none !important; }
+  .floating-image-viewer, .floating-image-viewer::backdrop, .floating-image-layout, .floating-image-viewport img, .floating-image-details, .viewer-stage-layer[data-outgoing="true"] { transition: none !important; animation: none !important; }
   .viewer-route-frame { animation: none !important; }
 }

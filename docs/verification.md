@@ -341,3 +341,14 @@ No new dependency, installation procedure, backend contract or persisted
 preference is introduced. Typecheck, build, unit tests and browser acceptance
 are pending; no execution result is claimed. Follow
 [Testing](testing.md#motion-acceptance) for manual acceptance.
+
+### Viewer image transition follow-up
+
+The previous/next image transition is restored as an opacity-only fade of
+the still-authorized outgoing image over the decoded replacement, without
+fading the workspace to empty. It reuses the existing viewer timing and
+switch, and cancels on another selection, close or visibility invalidation.
+The Processing status icon is positioned before the collection label with a
+reserved icon slot. The content-rating browser fixture covers the restored
+transition and reduced-motion path; execution remains pending. No installation
+or backend changes are included.
