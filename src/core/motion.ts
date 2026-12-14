@@ -43,7 +43,7 @@ export const motionTiming = {
   annotation: { settle: 150, shade: 120, enter: 100, stagger: 60, maxStagger: 240, exit: 120, restore: 180, dim: 90, dimDelay: 40 },
   mediaViewport: { delay: 20, transform: 220, reveal: 160 },
   loading: { delay: 120, duration: 1000 },
-  workspace: { delay: 20, duration: 280, panel: 180, cooldown: 320, fitOverlap: 40 },
+  workspace: { delay: 20, duration: 280, panel: 180, cooldown: 320 },
   reveal: { settle: 80, maxWait: 300, delay: 20, duration: 180 },
   resize: { delay: 20, duration: 240 },
   scrollbar: { idle: 600, enter: 120, exit: 180 },
@@ -94,18 +94,4 @@ export function revealWaitMs(elapsed:number,pending:boolean):number {
 export function workspaceGuardMs():number{
   const t=motionTiming.workspace;
   return Math.max(t.cooldown,t.delay+t.duration,t.delay+t.panel);
-}
-
-/** Bounded Fit preparation before a guarded pane transition. The usual path
- * advances on actual animation completion; the deadline is only a fallback. */
-export function workspaceFitDeadlineMs():number{
-  const t=motionTiming.mediaViewport;
-  return Math.max(workspaceGuardMs(),t.delay+t.transform);
-}
-
-/** Start the layout early enough that its delay elapses with the requested
- * small Fit tail still running. A zero overlap retains completion ordering. */
-export function workspaceFitLeadMs():number{
-  const t=motionTiming.workspace,fit=motionTiming.mediaViewport;
-  return t.fitOverlap>0?Math.min(fit.transform,t.delay+t.fitOverlap):0;
 }

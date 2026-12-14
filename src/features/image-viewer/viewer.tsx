@@ -6,14 +6,14 @@ import { Icon } from '../../shared/ui/Icon.tsx';
 import { useViewerRoute } from './route-frame.tsx';
 import { safeError } from '../../core/errors.ts';
 import { contentRatingLabel } from '../../core/content-rating.ts';
-import { boundView,clampZoom,containSize,fitView,viewerZoomRange,zoomAt,type MediaView,type Point } from '../../core/media-viewport.ts';
+import { boundView,clampZoom,containSize,fitView,fitAnchor,anchorMediaView,anchoredMediaView,viewerZoomRange,zoomAt,type AnchoredMediaView,type MediaGeometry,type MediaView,type Point } from '../../core/media-viewport.ts';
 import { motionTiming,motionEasing } from '../../core/motion.ts';
 import { adjacentViewerEntry, extendViewerPage, viewerConcealed } from './index.ts';
 import type { ViewerCollection, ViewerEntry, ViewerImage, ViewerPage, ViewerRatingMode } from './index.ts';
 import { bindViewerKeyboard, reducedViewerMotion, scheduleViewerSelection, viewerMotion } from './interaction.ts';
 import { useMotionAllowed } from '../../shared/ui/motion.ts';
 import { useAutoScrollbar } from '../../shared/ui/auto-scrollbar.ts';
-import { WorkspaceFitContext,useWorkspaceToggle,useWorkspaceFit,useRegisterWorkspaceFit } from '../../shared/ui/workspace-motion.ts';
+import { WorkspaceMotionContext,useWorkspaceToggle,useWorkspaceMotion } from '../../shared/ui/workspace-motion.ts';
 import { ImageZoomControls } from '../../shared/ui/ImageZoomControls.tsx';
 import { RevealContext,useCoordinatedReveal,StableResize } from '../../shared/ui/coordinated-reveal.tsx';
 import './viewer.css';
@@ -36,13 +36,13 @@ export function useImageViewer() {
   return {session:route.active?session:null,open,close:()=>setSession(null),openDetail};
 }
 
-function ImageStage({image,concealed,active,resetKey,panelOpen,move,onSettled}: {image:ViewerImage;concealed:boolean;active:boolean;resetKey:string;panelOpen:boolean;move:(direction:-1|1)=>void;onSettled:(decoded:boolean)=>void}) {
-  const [view,setView]=useState<MediaView>(fitView);
-  const {zoom,x,y}=view;
+function ImageStage({image,concealed,active,move,onSettled}: {image:ViewerImage;concealed:boolean;active:boolean;move:(direction:-1|1)=>void;onSettled:(decoded:boolean)=>void}) {
+  const [view,setView]=useState<AnchoredMediaView>(fitAnchor);
+  const [measured,setMeasured]=useState<MediaGeometry|null>(null);
+  const {zoom,x,y}=measured?anchoredMediaView(view,measured.viewport,measured.fitted):fitView;
   const imageNode=useRef<HTMLImageElement>(null);
   const fitAnimation=useRef<Animation|null>(null);
-  const previousPanel=useRef(panelOpen);
-  const workspace=useWorkspaceFit();
+  const workspace=useWorkspaceMotion();
   const workspaceMoving=workspace?.isMoving;
   const viewerMotionAllowed=useMotionAllowed('viewer');
   const viewportMotionAllowed=useMotionAllowed('mediaViewport');
@@ -88,7 +88,7 @@ function ImageStage({image,concealed,active,resetKey,panelOpen,move,onSettled}: 
     if(fitAnimation.current&&animate&&animateFitAllowed&&available)return fitAnimation.current;
     const from=renderedView();
     cancelFit();
-    setView(fitView);
+    setView(fitAnchor);
     if(!available||!animate||!animateFitAllowed||!node||!from||typeof node.animate!=='function'||
       Math.abs(from.zoom-1)<.001&&Math.abs(from.x)<.5&&Math.abs(from.y)<.5)return null;
     // The state is already committed. Backwards fill holds the starting
@@ -103,21 +103,23 @@ function ImageStage({image,concealed,active,resetKey,panelOpen,move,onSettled}: 
     animation.onfinish=done;animation.oncancel=done;
     return animation;
   }
-  useRegisterWorkspaceFit(returnToFit,active);
-  // Identity changes cut to Fit. A guarded pane change overlaps only the
-  // tail of its existing Fit effect; never cancel that effect on layout entry.
+  // Each layer is keyed by its own selection attempt. Never reset the
+  // still-visible previous stage when the parent requests another image.
+  // The incoming stage owns a fresh Fit state from its first render.
   useLayoutEffect(()=>{
-    cancelFit();stopDrag();setView(fitView);
-  },[resetKey,concealed,path]);
+    cancelFit();stopDrag();setView(fitAnchor);
+  },[concealed,path]);
   useLayoutEffect(()=>{
-    if(previousPanel.current===panelOpen)return;
-    previousPanel.current=panelOpen;
-    if(!workspace?.isMoving()||!fitAnimation.current)returnToFit(false);
-  },[panelOpen]);
-  useLayoutEffect(()=>{
-    if(!active)stopDrag();
-    if(!active||!animateFitAllowed||concealed||failed)cancelFit();
+    if(!active){
+      // Freeze an in-flight standalone Fit at its current pixels so the
+      // outgoing layer does not snap to its target before crossfading.
+      const current=interruptFit(),g=geometry();
+      if(current&&g)setView(anchorMediaView(current,g.fitted));
+      stopDrag();
+    }
+    if(!animateFitAllowed||concealed||failed)cancelFit();
   },[active,animateFitAllowed,concealed,failed]);
+  useLayoutEffect(()=>{if(workspace?.busy)stopDrag();},[workspace?.busy]);
   useLayoutEffect(()=>()=>cancelFit(),[]);
   function geometry(){
     const node=stage.current,img=imageNode.current;
@@ -138,7 +140,7 @@ function ImageStage({image,concealed,active,resetKey,panelOpen,move,onSettled}: 
     if(next===1){returnToFit();return;}
     const interrupted=interruptFit();
     stopDrag();
-    setView(old=>zoomAt(interrupted??old,next,anchor,g.viewport,g.fitted));
+    setView(old=>anchorMediaView(zoomAt(interrupted??anchoredMediaView(old,g.viewport,g.fitted),next,anchor,g.viewport,g.fitted),g.fitted));
   }
   useLayoutEffect(()=>{
     const node=stage.current;if(!node||!available)return;
@@ -154,23 +156,30 @@ function ImageStage({image,concealed,active,resetKey,panelOpen,move,onSettled}: 
       const interrupted=interruptFit();
       stopDrag();
       setView(old=>{
-        const current=interrupted??old;
+        const current=interrupted??anchoredMediaView(old,g.viewport,g.fitted);
         const next=clampZoom(current.zoom*factor,viewerZoomRange);
-        return next===1?fitView:zoomAt(current,next,anchor,g.viewport,g.fitted);
+        return next===1?fitAnchor:anchorMediaView(zoomAt(current,next,anchor,g.viewport,g.fitted),g.fitted);
       });
     };
-    const observer=new ResizeObserver(()=>{
-      const g=geometry();if(!g)return;
-      setView(old=>{const next=boundView(old,g.viewport,g.fitted);return next.zoom===old.zoom&&next.x===old.x&&next.y===old.y?old:next;});
-    });
-    observer.observe(node);
     node.addEventListener('wheel',wheel,{passive:false});
-    return()=>{observer.disconnect();node.removeEventListener('wheel',wheel);};
+    return()=>node.removeEventListener('wheel',wheel);
   },[available,workspaceMoving]);
+  // Observe even pending/outgoing layers: the canonical image-space anchor
+  // is projected into each new fitted rectangle, without accumulating clamps.
+  useLayoutEffect(()=>{
+    const node=stage.current;if(!node)return;
+    const measure=()=>{
+      const next=geometry();
+      setMeasured(old=>!next?!old?old:null:old&&old.viewport.width===next.viewport.width&&old.viewport.height===next.viewport.height&&old.fitted.width===next.fitted.width&&old.fitted.height===next.fitted.height?old:next);
+    };
+    measure();const observer=new ResizeObserver(measure);observer.observe(node);
+    return()=>observer.disconnect();
+  },[path,ready,concealed]);
   function pointerDown(e:PointerEvent<HTMLDivElement>){
     if (!interactive || workspace?.isMoving() || drag.current || e.button!==0) return;
-    const interrupted=interruptFit(),current=interrupted??view;
-    if(interrupted)setView(current);
+    const g=geometry();if(!g)return;
+    const interrupted=interruptFit(),current=interrupted??anchoredMediaView(view,g.viewport,g.fitted);
+    if(interrupted)setView(anchorMediaView(current,g.fitted));
     drag.current={id:e.pointerId,x:e.clientX,y:e.clientY,view:current};
     e.currentTarget.setPointerCapture(e.pointerId);
   }
@@ -178,7 +187,7 @@ function ImageStage({image,concealed,active,resetKey,panelOpen,move,onSettled}: 
     const start=drag.current;
     if (!interactive || workspace?.isMoving() || !start || start.id!==e.pointerId || start.view.zoom<=1) return;
     const g=geometry();if(!g)return;
-    setView(boundView({...start.view,x:start.view.x+e.clientX-start.x,y:start.view.y+e.clientY-start.y},g.viewport,g.fitted));
+    setView(anchorMediaView(boundView({...start.view,x:start.view.x+e.clientX-start.x,y:start.view.y+e.clientY-start.y},g.viewport,g.fitted),g.fitted));
   }
   function pointerEnd(e:PointerEvent<HTMLDivElement>,canceled=false){
     const start=drag.current; if(!start||start.id!==e.pointerId)return;drag.current=null;
@@ -329,18 +338,17 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
   const processing=toolbarSummary?.attempt===readState?.attempt?toolbarSummary?.summary:null;
   function openProcessing(href:string){
     if(!showProcessing||closingRef.current)return;
-    const restore={...session,source:{...session.source,...page},key:current,panel:!panelMotion.intendedFull(),loadedPages:loadedPages.current};
+    const restore={...session,source:{...session.source,...page},key:current,panel,loadedPages:loadedPages.current};
     close(()=>onDetail(href,restore));
   }
   function togglePanel(){
     if(closingRef.current||request.current||!panelMotion.toggle())return;
-    // The compound guard starts before Fit, not when the pane moves.
-    // Keep the neutral Enter shortcut available throughout both phases.
+    // Layout alone is guarded; preserve the current zoom and allow Enter.
     setOutgoing(null);toolbar.current?.focus({preventScroll:true});
   }
   function openInfo(href:string){
     if(changing||paging||closingRef.current||!image||!entry||href!==entry.href||requested.current.key!==current||requested.current.attempt!==attempt||visibility?.(entry)==='deleted'||image.status==='deleted')return;
-    const restore={...session,source:{...session.source,...page},key:current,panel:!panelMotion.intendedFull(),loadedPages:loadedPages.current};
+    const restore={...session,source:{...session.source,...page},key:current,panel,loadedPages:loadedPages.current};
     close(()=>onDetail(href,restore));
   }
   function select(key:string) {
@@ -482,15 +490,15 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
       </div>
     </header>
     {(pageError||paging||loadedPages.current>=12)&&<div className="viewer-notice">{pageError&&<p role="alert">{pageError}</p>}{paging&&<p role="status">正在讀取相鄰頁面…</p>}{loadedPages.current>=12&&<p className="small muted">已達本次跨頁載入上限，請返回集合繼續瀏覽。</p>}</div>}
-    <div ref={layoutRef} style={layoutStyle} className={'floating-image-layout'+(panel?'':' panel-collapsed')} data-panel-moving={panelMoving} data-panel-preparing={panelMotion.preparing} data-panel-busy={panelBusy} data-changing={changing} aria-busy={changing} inert={closing||changing}>
-      <WorkspaceFitContext.Provider value={panelMotion}><div className="viewer-media-slot">
+    <div ref={layoutRef} style={layoutStyle} className={'floating-image-layout'+(panel?'':' panel-collapsed')} data-panel-moving={panelMoving} data-panel-busy={panelBusy} data-changing={changing} aria-busy={changing} inert={closing||changing}>
+      <WorkspaceMotionContext.Provider value={panelMotion}><div className="viewer-media-slot">
         {!image&&<div className="floating-image-viewport viewer-empty"><Icon name="image"/><p role="status">{changing?'正在確認圖片與版本…':readState?.error??'目前無可讀取的授權圖片。'}</p>{!changing&&readState?.error&&<button className="button" disabled={panelBusy} onClick={()=>{if(!panelMotion.isMoving())select(current);}}>重新讀取</button>}</div>}
         {stages.map(stage=><div key={stage.state.attempt} className="viewer-stage-layer" data-pending={stage.pending} data-outgoing={stage.outgoing} inert={stage.pending||stage.outgoing} aria-hidden={stage.pending||stage.outgoing}
           onAnimationEnd={event=>{if(stage.outgoing&&event.target===event.currentTarget&&event.animationName==='viewer-image-swap')setOutgoing(old=>old===stage.state?null:old);}}>
-          <ImageStage image={stage.image} concealed={stage.concealed} active={!stage.pending&&!stage.outgoing&&!changing&&!closing} resetKey={attempt+':'+paging} panelOpen={panel} move={d=>void move(d)} onSettled={decoded=>{if(!stage.pending||requested.current.attempt!==stage.state.attempt||closingRef.current)return;if(decoded)setDecodedAttempt(stage.state.attempt);else finishCandidate({...stage.state,image:null,error:'目前無可讀取的授權圖片。'});}}/>
+          <ImageStage image={stage.image} concealed={stage.concealed} active={!stage.pending&&!stage.outgoing&&!changing&&!closing} move={d=>void move(d)} onSettled={decoded=>{if(!stage.pending||requested.current.attempt!==stage.state.attempt||closingRef.current)return;if(decoded)setDecodedAttempt(stage.state.attempt);else finishCandidate({...stage.state,image:null,error:'目前無可讀取的授權圖片。'});}}/>
         </div>)}
         {changing&&image&&!concealed&&<span className="viewer-switch-status small" role="status">正在讀取選取圖片；暫時顯示上一張。</span>}
-      </div></WorkspaceFitContext.Provider>
+      </div></WorkspaceMotionContext.Provider>
       <div className="viewer-info-clip" data-panel-visible={panel} data-panel-moving={panelMoving} inert={!panel} aria-hidden={!panel}>
       <aside ref={detailsRef} className="floating-image-details auto-scrollbar" data-panel-visible={panel} aria-label="圖片資訊">
         <div className="viewer-info-slot">

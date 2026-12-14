@@ -35,3 +35,19 @@ export function zoomAt(view:MediaView,zoom:number,anchor:Point,viewport:Size,fit
   const ratio=zoom/view.zoom;
   return boundView({zoom,x:anchor.x-(anchor.x-view.x)*ratio,y:anchor.y-(anchor.y-view.y)*ratio},viewport,fitted);
 }
+
+/** Canonical zoom and image-space center. A pane resize changes fitted CSS
+ * pixels, not this intended point. Clamp only the rendered view; retaining
+ * the intent prevents a temporary edge constraint from accumulating drift. */
+export type AnchoredMediaView=Readonly<{zoom:number;centerX:number;centerY:number}>;
+export const fitAnchor:AnchoredMediaView={zoom:1,centerX:.5,centerY:.5};
+export type MediaGeometry=Readonly<{viewport:Size;fitted:Size}>;
+export function anchorMediaView(view:MediaView,fitted:Size):AnchoredMediaView{
+  if(!Number.isFinite(view.zoom)||view.zoom<=0||!Number.isFinite(fitted.width)||!Number.isFinite(fitted.height)||fitted.width<=0||fitted.height<=0)return fitAnchor;
+  const center=(offset:number,extent:number)=>Math.max(0,Math.min(1,.5-(Number.isFinite(offset)?offset:0)/(extent*view.zoom)));
+  return {zoom:view.zoom,centerX:center(view.x,fitted.width),centerY:center(view.y,fitted.height)};
+}
+export function anchoredMediaView(anchor:AnchoredMediaView,viewport:Size,fitted:Size,zoom=anchor.zoom):MediaView{
+  if(!Number.isFinite(zoom)||zoom<=0)return fitView;
+  return boundView({zoom,x:(.5-anchor.centerX)*fitted.width*zoom,y:(.5-anchor.centerY)*fitted.height*zoom},viewport,fitted);
+}

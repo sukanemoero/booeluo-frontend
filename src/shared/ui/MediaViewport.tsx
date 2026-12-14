@@ -1,10 +1,8 @@
 import { useLayoutEffect,useRef,useState,type PointerEvent,type ReactNode } from 'react';
-import { useImageFocus,useImageViewScope,useWorkspaceFit,useRegisterWorkspaceFit } from './workspace-motion.ts';
-import { useMotionAllowed } from './motion.ts';
-import { motionTiming,motionEasing } from '../../core/motion.ts';
+import { useImageViewScope,useWorkspaceMotion } from './workspace-motion.ts';
 import { ImageZoomControls } from './ImageZoomControls.tsx';
 import { useRevealPending } from './coordinated-reveal.tsx';
-import { boundView,containSize,fitView,pixelZoom,zoomAt,detailZoomRange,clampZoom,zoomPercent,type MediaView,type Size } from '../../core/media-viewport.ts';
+import { boundView,containSize,fitView,fitAnchor,anchorMediaView,anchoredMediaView,pixelZoom,zoomAt,detailZoomRange,clampZoom,zoomPercent,type MediaView,type AnchoredMediaView,type Size } from '../../core/media-viewport.ts';
 
 type Overlay=Readonly<{source:string;size:Size;render:(ready:boolean)=>ReactNode}>;
 type Loaded=Readonly<{path:string;size:Size}>;
@@ -19,12 +17,10 @@ export function MediaViewport({src,originalSrc,alt,locked,overlay,annotationCont
   src:string|null;originalSrc:string|null;alt:string;locked:boolean;
   overlay:Overlay|null;annotationControls:ReactNode;fallback:ReactNode;
 }){
-  const full=useImageFocus(),scope=useImageViewScope(),workspace=useWorkspaceFit();
-  const animateViewport=useMotionAllowed('mediaViewport');
-  const fitAnimation=useRef<Animation|null>(null);
+  const scope=useImageViewScope(),workspace=useWorkspaceMotion();
   const frame=useRef<HTMLDivElement>(null),stage=useRef<HTMLDivElement>(null);
   const [viewport,setViewport]=useState<Size>(emptySize);
-  const [view,setView]=useState<MediaView>(fitView);
+  const [view,setView]=useState<AnchoredMediaView>(fitAnchor);
   const [direct,setDirect]=useState(false);
   const [actual,setActual]=useState(false);
   const [loaded,setLoaded]=useState<ReadonlyMap<string,Loaded>>(()=>new Map());
@@ -77,7 +73,7 @@ export function MediaViewport({src,originalSrc,alt,locked,overlay,annotationCont
   const range=detailZoomRange;
   const actualReady=!locked&&actual&&ready&&path===originalSrc&&!!fitted&&!!size;
   const targetZoom=actualReady?pixelZoom(fitted!,size!):clampZoom(view.zoom,range);
-  const effective=locked?fitView:fitted?boundView({...view,zoom:targetZoom},viewport,fitted):fitView;
+  const effective=locked?fitView:fitted?anchoredMediaView(view,viewport,fitted,targetZoom):fitView;
   const available=!locked&&!!displayed&&!!fitted;
   const interactive=available&&!workspace?.busy;
 
@@ -86,53 +82,31 @@ export function MediaViewport({src,originalSrc,alt,locked,overlay,annotationCont
     if(id!==undefined&&frame.current?.hasPointerCapture(id))frame.current.releasePointerCapture(id);
     setDirect(false);
   }
-  function cancelFit(){const animation=fitAnimation.current;fitAnimation.current=null;animation?.cancel();}
-  // Identity/tab changes discard motion. A guarded pane change instead
-  // keeps the already-running Fit tail alive while the geometry expands.
-  // Neither kind of reset changes the authorized quality source.
+  // Only identity/authorization changes or entry into analysis reset zoom.
+  // Normal tabs and pane geometry changes keep the normalized view. The
+  // 1:1 mode also stays selected; its effective Fit multiplier may change.
   useLayoutEffect(()=>{
-    cancelFit();stopDrag();setView(fitView);setActual(false);
+    stopDrag();setView(fitAnchor);setActual(false);
   },[scope,src,originalSrc]);
   useLayoutEffect(()=>{
-    if(!workspace?.isMoving()||!fitAnimation.current){cancelFit();stopDrag();}
-    setView(fitView);setActual(false);
-  },[full,locked]);
+    if(locked){stopDrag();setView(fitAnchor);setActual(false);}
+  },[locked]);
   useLayoutEffect(()=>{
-    if(!animateViewport||!displayed||!fitted||locked&&!workspace?.busy){cancelFit();setDirect(false);}
-  },[animateViewport,!!displayed,!!fitted,locked,workspace?.busy]);
-  useLayoutEffect(()=>()=>cancelFit(),[]);
+    if(workspace?.busy||!available)stopDrag();
+  },[workspace?.busy,available]);
 
   function visualView():MediaView{
     const box=stage.current?.getBoundingClientRect(),bounds=frame.current?.getBoundingClientRect();
     if(!box||!bounds||!fitted||box.width<=0)return effective;
     return boundView({zoom:box.width/fitted.width,x:box.left+box.width/2-bounds.left-bounds.width/2,y:box.top+box.height/2-bounds.top-bounds.height/2},viewport,fitted);
   }
-  /** Start the reset in the existing geometry, retaining the authorized
-   * quality source through the small overlap with the layout transition. */
-  function prepareFit(animate:boolean):Animation|null{
-    const node=stage.current,from=visualView();
-    cancelFit();stopDrag();setView(fitView);setActual(false);
-    if(!available||!animate||!animateViewport||!node||typeof node.animate!=='function'||
-      Math.abs(from.zoom-1)<.001&&Math.abs(from.x)<.5&&Math.abs(from.y)<.5){setDirect(true);return null;}
-    // Disable the ordinary CSS transform transition while WAAPI owns the
-    // reset, including when a normal zoom transition is already in flight.
-    setDirect(true);
-    const transform=(v:MediaView)=>'translate(-50%, -50%) translate('+v.x+'px, '+v.y+'px) scale('+v.zoom+')';
-    const animation=node.animate([{transform:transform(from)},{transform:transform(fitView)}],{
-      duration:motionTiming.mediaViewport.transform,delay:motionTiming.mediaViewport.delay,easing:motionEasing.viewport,fill:'backwards'});
-    fitAnimation.current=animation;
-    const done=()=>{if(fitAnimation.current===animation){fitAnimation.current=null;setDirect(false);}};
-    animation.onfinish=done;animation.oncancel=done;
-    return animation;
-  }
-  useRegisterWorkspaceFit(prepareFit);
   function fit(){
     if(locked||workspace?.isMoving())return;
-    stopDrag();setView(fitView);setActual(false);
+    stopDrag();setView(fitAnchor);setActual(false);
   }
   function originalPixels(){
     if(locked||!originalSrc||workspace?.isMoving())return;
-    stopDrag();setView(fitView);setActual(true);
+    stopDrag();setView(fitAnchor);setActual(true);
     if(failures.has(originalSrc)){
       setFailures(old=>{const next=new Set(old);next.delete(originalSrc);return next;});
       setAttempts(old=>new Map(old).set(originalSrc,(old.get(originalSrc)??0)+1));
@@ -142,7 +116,7 @@ export function MediaViewport({src,originalSrc,alt,locked,overlay,annotationCont
     if(!interactive||!fitted||workspace?.isMoving())return;
     const next=clampZoom(value,range);
     const from=visualView();
-    stopDrag();setActual(false);setDirect(immediate);setView(zoomAt(from,next,anchor,viewport,fitted));
+    stopDrag();setActual(false);setDirect(immediate);setView(anchorMediaView(zoomAt(from,next,anchor,viewport,fitted),fitted));
   }
   // React's delegated wheel listener can be passive. A native scoped listener
   // prevents page scrolling only when this viewport actually consumes zoom.
@@ -166,13 +140,13 @@ export function MediaViewport({src,originalSrc,alt,locked,overlay,annotationCont
     if(fitted.width*current.zoom<=viewport.width&&fitted.height*current.zoom<=viewport.height)return;
     drag.current={id:event.pointerId,x:event.clientX,y:event.clientY,view:current};
     if(!actualReady||Math.abs(current.zoom-effective.zoom)>.001)setActual(false);
-    setView(current);setDirect(true);
+    setView(anchorMediaView(current,fitted));setDirect(true);
     event.currentTarget.setPointerCapture(event.pointerId);
   }
   function pointerMove(event:PointerEvent<HTMLDivElement>){
     const start=drag.current;
     if(!interactive||!fitted||workspace?.isMoving()||!start||start.id!==event.pointerId)return;
-    setView(boundView({...start.view,x:start.view.x+event.clientX-start.x,y:start.view.y+event.clientY-start.y},viewport,fitted));
+    setView(anchorMediaView(boundView({...start.view,x:start.view.x+event.clientX-start.x,y:start.view.y+event.clientY-start.y},viewport,fitted),fitted));
   }
   function pointerEnd(event:PointerEvent<HTMLDivElement>){
     if(drag.current?.id===event.pointerId)stopDrag();

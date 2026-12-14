@@ -1,6 +1,6 @@
 import { useLayoutEffect,useRef,useState,type ReactNode,type CSSProperties,type PointerEvent } from 'react';
 import { Icon } from './Icon.tsx';
-import { ImageFocusContext,ImageViewScopeContext,WorkspaceFitContext,useWorkspaceToggle } from './workspace-motion.ts';
+import { ImageFocusContext,ImageViewScopeContext,WorkspaceMotionContext,useWorkspaceToggle } from './workspace-motion.ts';
 import { useLocation } from '../navigation.tsx';
 import { useAutoScrollbar } from './auto-scrollbar.ts';
 import { RevealContext,useCoordinatedReveal,StableResize } from './coordinated-reveal.tsx';
@@ -33,7 +33,7 @@ export function ImageDetail({media,summary,identity,tab,onTab,children,available
   const rootRef=useRef<HTMLDivElement>(null);
   const layoutRef=useRef<HTMLDivElement>(null),scrollRef=useRef<HTMLDivElement>(null),toggleRef=useRef<HTMLButtonElement>(null);
   const workspace=useWorkspaceToggle(false,true,location+'\n'+tab);
-  const {full,preparing,moving,busy,isMoving,toggle}=workspace;
+  const {full,moving,busy,isMoving,toggle}=workspace;
   const [ratio,setRatio]=useState(60),[width,setWidth]=useState(0),[dragging,setDragging]=useState(false);
   const pointer=useRef<number|null>(null);
   const desktop=width>880;
@@ -97,7 +97,7 @@ export function ImageDetail({media,summary,identity,tab,onTab,children,available
     doc.addEventListener('keydown',onKey);
     return ()=>doc.removeEventListener('keydown',onKey);
   });
-  return <RevealContext.Provider value={reveal.report}><ImageViewScopeContext.Provider value={location+'\n'+tab}><ImageFocusContext.Provider value={full}><WorkspaceFitContext.Provider value={workspace}><ImageAnnotationProvider mode={tab==='subjects'||tab==='related'?tab:null}><div ref={rootRef} className="image-workspace" data-testid="image-detail" aria-busy={checking||!shown} data-initial-reveal={shown} data-full-image={full} data-workspace-moving={moving} data-workspace-preparing={preparing} data-workspace-busy={busy} data-resizing={dragging}>
+  return <RevealContext.Provider value={reveal.report}><ImageViewScopeContext.Provider value={location}><ImageFocusContext.Provider value={full}><WorkspaceMotionContext.Provider value={workspace}><ImageAnnotationProvider mode={tab==='subjects'||tab==='related'?tab:null}><div ref={rootRef} className="image-workspace" data-testid="image-detail" aria-busy={checking||!shown} data-initial-reveal={shown} data-full-image={full} data-workspace-moving={moving} data-workspace-busy={busy} data-resizing={dragging}>
     <div ref={layoutRef} className="image-detail-layout" style={{'--image-inspector-width':desktop?rightWidth+'px':'40%'} as CSSProperties}>
       <section className="panel image-media" aria-label="圖片"><div className="image-media-body" inert={!shown}>{media}</div>
         {!shown&&<span className="workspace-reveal-status small muted" role="status">正在準備圖片資訊…</span>}
@@ -120,7 +120,7 @@ export function ImageDetail({media,summary,identity,tab,onTab,children,available
         </section>
       </div>
     </div>
-  </div></ImageAnnotationProvider></WorkspaceFitContext.Provider></ImageFocusContext.Provider></ImageViewScopeContext.Provider></RevealContext.Provider>;
+  </div></ImageAnnotationProvider></WorkspaceMotionContext.Provider></ImageFocusContext.Provider></ImageViewScopeContext.Provider></RevealContext.Provider>;
 }
 
 
