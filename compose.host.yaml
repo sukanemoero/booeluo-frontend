@@ -1,0 +1,6 @@
+# Explicit operator choice. Gateway has no TCP listener or published port.
+services:
+  gateway:
+    network_mode: host
+    environment:
+      BOOELUO_GATEWAY_NETWORK_MODE: host

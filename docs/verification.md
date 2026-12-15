@@ -1,5 +1,15 @@
 # Verification
 
+## Endpoint transport and network selection (candidate)
+
+Managed profiles accept canonical HTTP loopback or HTTPS origins; the old
+explicit API alias is retained. All proxy and explicit probe traffic uses
+the same IPv4 pinned lookup and TLS checks. The Compose launcher separates
+bridge, explicit local host and offline network modes. Existing vault rows
+are decoded without destructive migration. Endpoint/CA/network tests are
+added but not executed. Custom CA, DNS, TLS, Docker and Podman live
+acceptance remain pending.
+
 ## Docker initial-build regression (2026-12-15)
 
 The owner reported a successful pinned Gateway image build on Docker, then

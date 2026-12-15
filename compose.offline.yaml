@@ -1,0 +1,6 @@
+services:
+  gateway:
+    network_mode: none
+    environment:
+      BOOELUO_GATEWAY_NETWORK_MODE: none
+      BOOELUO_DEPLOY_MODE: offline

@@ -1,0 +1,7 @@
+services:
+  gateway:
+    networks: [gateway-egress]
+    environment:
+      BOOELUO_GATEWAY_NETWORK_MODE: bridge
+networks:
+  gateway-egress: {}

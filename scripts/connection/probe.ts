@@ -1,13 +1,15 @@
-import http from 'node:http';
-import { connectUpstream } from '../gateway.ts';
+import { authorizeEndpoint, EndpointError } from '../../packages/transport/endpoint.ts';
+import { requestBackend, type TransportStage, type TransportCheck } from '../../packages/transport/http.ts';
 import type { Profile } from './model.ts';
 
-export type ProbeResult = 'accepted' | 'denied' | 'unavailable' | 'invalid_response' | 'not_configured';
-function probe(url: URL, route: string, token: string | null, health = false): Promise<ProbeResult> {
+export type ProbeResult = 'accepted' | 'denied' | 'unavailable' | 'invalid_response' | 'not_configured' | 'not_checked';
+type Diagnostics = Record<TransportStage, TransportCheck>;
+function probe(url: URL, ca: string | null, route: string, token: string | null, health = false, diagnostics?: Diagnostics): Promise<ProbeResult> {
   return new Promise(resolve => {
     let settled = false;
-    const finish = (value: ProbeResult) => { if (!settled) { settled = true; clearTimeout(timer); resolve(value); } };
-    const request = http.get({ hostname: url.hostname, port: url.port || 80, path: route, headers: { Accept: 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, agent: false }, response => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (value: ProbeResult) => { if (!settled) { settled = true; if (timer) clearTimeout(timer); resolve(value); } };
+    const request = requestBackend(url, ca, { method: 'GET', path: route, headers: { Accept: 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) } }, response => {
       const status = response.statusCode;
       if (status === 401 || status === 403) { finish('denied'); response.destroy(); return; }
       if (status !== 200 || response.headers['content-type']?.split(';')[0]?.trim() !== 'application/json') { finish('invalid_response'); response.destroy(); return; }
@@ -23,20 +25,27 @@ function probe(url: URL, route: string, token: string | null, health = false): P
       });
       response.on('error', () => finish('unavailable'));
       response.on('aborted', () => finish('unavailable'));
-    });
-    const timer = setTimeout(() => { finish('unavailable'); request.destroy(); }, 5000);
+    }, (stage, result) => { if (diagnostics && !settled) diagnostics[stage] = result; });
+    timer = setTimeout(() => { request.destroy(new EndpointError('endpoint_probe_timeout')); }, 6000);
     request.on('error', () => finish('unavailable'));
+    request.end();
   });
 }
-/** Read-only, explicitly requested endpoint observations. No response payload reaches the UI. */
+/** No credential probe until the public health contract succeeds. All
+ * subsequent requests revalidate DNS and TLS using the same transport. */
 export async function testConnection(profile: Profile, port: number) {
+  const diagnostics: Diagnostics = { policy: 'not_checked', dns: 'not_checked', tcp: 'not_checked', tls: 'not_checked' };
   let url: URL;
-  try { url = connectUpstream(profile.url, port); }
-  catch { return { health: 'unavailable' as const, client: 'unavailable' as const, admin: profile.adminToken ? 'unavailable' as const : 'not_configured' as const }; }
-  const [health, client, admin] = await Promise.all([
-    probe(url, '/health/live', null, true),
-    probe(url, '/v1/jobs?limit=1', profile.clientToken),
-    profile.adminToken ? probe(url, '/v1/workers', profile.adminToken) : Promise.resolve<ProbeResult>('not_configured'),
+  try { url = authorizeEndpoint(profile.url, port); }
+  catch (error) {
+    diagnostics.policy = 'denied';
+    return { health: 'not_checked' as const, client: 'not_checked' as const, admin: profile.adminToken ? 'not_checked' as const : 'not_configured' as const, diagnostics, reason: error instanceof EndpointError ? error.code : 'invalid_backend_endpoint' };
+  }
+  const health = await probe(url, profile.caPem ?? null, '/health/live', null, true, diagnostics).catch(() => 'unavailable' as const);
+  if (health !== 'accepted') return { health, client: 'not_checked' as const, admin: profile.adminToken ? 'not_checked' as const : 'not_configured' as const, diagnostics, reason: diagnostics.policy === 'denied' ? 'endpoint_address_blocked' : diagnostics.dns === 'unavailable' ? 'endpoint_dns_unavailable' : diagnostics.tcp !== 'accepted' ? 'endpoint_tcp_unavailable' : diagnostics.tls === 'denied' || diagnostics.tls === 'unavailable' ? 'endpoint_tls_unavailable' : 'endpoint_health_unavailable' };
+  const [client, admin] = await Promise.all([
+    probe(url, profile.caPem ?? null, '/v1/jobs?limit=1', profile.clientToken).catch(() => 'unavailable' as const),
+    profile.adminToken ? probe(url, profile.caPem ?? null, '/v1/workers', profile.adminToken).catch(() => 'unavailable' as const) : Promise.resolve<ProbeResult>('not_configured'),
   ]);
-  return { health, client, admin };
+  return { health, client, admin, diagnostics, reason: null };
 }

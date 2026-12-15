@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { parseUpstream, type LocalConnection } from '../gateway.ts';
+import type { LocalConnection } from '../gateway.ts';
+import { normalizeEndpoint, normalizeCA } from '../../packages/transport/endpoint.ts';
 
 export type Profile = LocalConnection & { id: string; name: string };
 export type VaultData = { version: 1; revision: number; activeId: string | null; profiles: Profile[] };
@@ -28,16 +29,20 @@ export function token(value: unknown): string {
 }
 export function endpoint(value: unknown, frontendPort = 0): string {
   if (typeof value !== 'string') throw new ConnectionError('invalid_backend_endpoint');
-  try { const target = parseUpstream(value, frontendPort); return 'http://' + target.hostname + ':' + (target.port || '80'); }
-  catch { throw new ConnectionError('invalid_backend_endpoint'); }
+  try { return normalizeEndpoint(value, frontendPort).origin; }
+  catch (error) { throw new ConnectionError(error instanceof Error && 'code' in error && typeof error.code === 'string' ? error.code : 'invalid_backend_endpoint'); }
 }
 export function decodeVault(bytes: Buffer): VaultData {
   if (bytes.byteLength > 65536) throw new ConnectionError('invalid_vault');
   const data = exact(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)), ['version', 'revision', 'activeId', 'profiles']);
   if (data.version !== 1 || typeof data.revision !== 'number' || !Number.isSafeInteger(data.revision) || data.revision < 0 || !Array.isArray(data.profiles) || data.profiles.length > maxProfiles) throw new ConnectionError('invalid_vault');
   const profiles = data.profiles.map(value => {
-    const p = exact(value, ['id', 'name', 'url', 'clientToken', 'adminToken']);
-    return { id: profileId(p.id), name: profileName(p.name), url: endpoint(p.url), clientToken: token(p.clientToken), adminToken: p.adminToken === null ? null : token(p.adminToken) };
+    const extended = !!value && typeof value === 'object' && Object.hasOwn(value, 'caPem');
+    const p = exact(value, extended ? ['id', 'name', 'url', 'clientToken', 'adminToken', 'caPem'] : ['id', 'name', 'url', 'clientToken', 'adminToken']);
+    const url = endpoint(p.url);
+    const caPem = !extended || p.caPem === null ? null : normalizeCA(p.caPem);
+    if (caPem && !url.startsWith('https://')) throw new ConnectionError('invalid_private_ca');
+    return { id: profileId(p.id), name: profileName(p.name), url, clientToken: token(p.clientToken), adminToken: p.adminToken === null ? null : token(p.adminToken), caPem };
   });
   if (new Set(profiles.map(p => p.id)).size !== profiles.length) throw new ConnectionError('invalid_vault');
   const activeId = data.activeId === null ? null : profileId(data.activeId);
@@ -57,12 +62,21 @@ export function nextRevision(data: VaultData): number {
 export function editedProfile(data: VaultData, input: Record<string, unknown>, port: number): Profile {
   const previous = input.id === null ? null : findProfile(data, input.id);
   const url = endpoint(input.url, port);
-  const changedDestination = previous !== null && previous.url !== url;
+  let caPem = previous?.url === url ? previous.caPem ?? null : null;
+  if (Object.hasOwn(input, 'caMode')) {
+    if (input.caMode === 'system' && input.caPem === null) caPem = null;
+    else if (input.caMode === 'private' && url.startsWith('https://')) {
+      try { caPem = input.caPem === null ? caPem : normalizeCA(input.caPem); }
+      catch { throw new ConnectionError('invalid_private_ca'); }
+      if (!caPem) throw new ConnectionError('invalid_private_ca');
+    } else throw new ConnectionError('invalid_private_ca');
+  }
+  const changedDestination = previous !== null && (previous.url !== url || (previous.caPem ?? null) !== caPem);
   const name = profileName(input.name);
   if (typeof input.removeAdmin !== 'boolean' || (input.removeAdmin && input.adminToken !== null)) throw new ConnectionError('invalid_connection_input');
   if (!previous && data.profiles.length >= maxProfiles) throw new ConnectionError('connection_profile_limit');
   const clientToken = input.clientToken === null ? (changedDestination ? null : previous?.clientToken ?? null) : token(input.clientToken);
   if (!clientToken) throw new ConnectionError('connection_client_token_required');
   const adminToken = input.adminToken !== null ? token(input.adminToken) : input.removeAdmin || changedDestination ? null : previous?.adminToken ?? null;
-  return { id: previous?.id ?? randomUUID(), name, url, clientToken, adminToken };
+  return { id: previous?.id ?? randomUUID(), name, url, clientToken, adminToken, caPem };
 }

@@ -21,13 +21,13 @@ services:
     restart: "no"
   gateway:
     image: ${BOOELUO_GATEWAY_IMAGE:-localhost/booeluo/frontend-gateway:0.3.0-compose}
-    networks: [gateway-private]
     volumes:
       - gateway-socket:/run/booeluo-gateway:z
     environment:
       BOOELUO_DEPLOY_MODE: "${BOOELUO_DEPLOY_MODE:-offline}"
       BOOELUO_WEB_HOST_PORT: "${BOOELUO_WEB_HOST_PORT:-3000}"
       BOOELUO_GATEWAY_BACKEND_ENABLED: "0"
+      BOOELUO_GATEWAY_NETWORK_MODE: bridge
       BOOELUO_WEB_ADMIN_WRITES: "${BOOELUO_WEB_ADMIN_WRITES:-0}"
     read_only: true
     tmpfs:
@@ -35,8 +35,5 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     restart: "no"
-networks:
-  gateway-private:
-    internal: true
 volumes:
   gateway-socket: {}

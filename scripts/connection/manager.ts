@@ -8,6 +8,7 @@ import type { KeyProvider } from './identity-source.ts';
 import { testConnection } from './probe.ts';
 import { RequestFence } from './request-fence.ts';
 import { classifyGatewayRoute } from '../gateway-policy.ts';
+import { networkMode } from '../../packages/transport/endpoint.ts';
 
 const route = '/v1/frontend/connection';
 export function connectionResponse(res: ServerResponse, status: number, body: unknown): void {
@@ -54,6 +55,7 @@ export function createConnectionManager(port: number, root: string, legacyEnv: N
   const summary = () => ({
     state: locked ? 'locked' : data ? 'unlocked' : 'uninitialized',
     keyProvider,
+    networkMode: networkMode(),
     revision: data?.revision ?? null,
     activeId: data?.activeId ?? null,
     runningId: gateway ? runningId : null,
@@ -62,17 +64,19 @@ export function createConnectionManager(port: number, root: string, legacyEnv: N
     uncertainWrites: fence.uncertainWrites,
     legacyAvailable: !!legacyEnv.BOOELUO_API_URL && !!legacyEnv.BOOELUO_API_CLIENT_TOKEN_FILE,
     recoveryRequired: failed,
-    profiles: data?.profiles.map(p => ({ id: p.id, name: p.name, url: p.url, clientConfigured: true, adminConfigured: p.adminToken !== null })) ?? [],
+    profiles: data?.profiles.map(p => ({ id: p.id, name: p.name, url: p.url, clientConfigured: true, adminConfigured: p.adminToken !== null, privateCA: !!p.caPem })) ?? [],
   });
   function lock(): void { locked = true; data = null; gateway = null; fence.closeReads(); }
   function commit(next: VaultData): void {
+    // Refuse oversized registries before touching persistence or locking it.
+    if (Buffer.byteLength(JSON.stringify(next)) > 65536) throw new ConnectionError('connection_vault_capacity', 409);
     try {
       store.save(next);
       // Never retain an old credential for new requests after replacing or
       // deleting its running profile. Other profile edits cannot retarget it.
       const current = next.profiles.find(p => p.id === runningId);
       const previous = data?.profiles.find(p => p.id === runningId);
-      if (gateway && (!current || !previous || current.url !== previous.url || current.clientToken !== previous.clientToken || current.adminToken !== previous.adminToken)) { gateway = null; fence.closeReads(); }
+      if (gateway && (!current || !previous || current.url !== previous.url || current.clientToken !== previous.clientToken || current.adminToken !== previous.adminToken || (current.caPem ?? null) !== (previous.caPem ?? null))) { gateway = null; fence.closeReads(); }
       data = next;
     }
     catch { failed = true; lock(); throw new ConnectionError('connection_vault_write_failed', 503); }
@@ -104,7 +108,9 @@ export function createConnectionManager(port: number, root: string, legacyEnv: N
           connectionResponse(res, 200, { ...summary(), probe: { id: target.id, ...observed } }); return;
         } finally { testing = false; }
       } else if (body.action === 'save') {
-        exact(body, ['action', 'expectedRevision', 'id', 'name', 'url', 'clientToken', 'adminToken', 'removeAdmin']);
+        const keys = ['action', 'expectedRevision', 'id', 'name', 'url', 'clientToken', 'adminToken', 'removeAdmin'];
+        if (Object.hasOwn(body,'caMode') || Object.hasOwn(body,'caPem')) keys.push('caMode','caPem');
+        exact(body, keys);
         const profile = editedProfile(data, body, port);
         const profiles = data.profiles.some(p => p.id === profile.id) ? data.profiles.map(p => p.id === profile.id ? profile : p) : [...data.profiles, profile];
         commit({ ...data, revision: nextRevision(data), profiles });
@@ -118,7 +124,7 @@ export function createConnectionManager(port: number, root: string, legacyEnv: N
         // Validate everything before persisting. No await between the fence
         // check, atomic save, namespace rotation and gateway replacement.
         let replacement: ReturnType<typeof createLocalGateway> | null = null;
-        if (selected) { try { replacement = createLocalGateway(port, root, legacyEnv, selected); } catch { throw new ConnectionError('invalid_backend_endpoint', 409); } }
+        if (selected) { try { replacement = createLocalGateway(port, root, legacyEnv, selected); } catch (error) { throw new ConnectionError(error instanceof Error && 'code' in error && typeof error.code === 'string' ? error.code : 'invalid_backend_endpoint', 409); } }
         const publishGeneration = prepareReload();
         commit({ ...data, activeId: selected?.id ?? null, revision: nextRevision(data) });
         gateway = replacement;

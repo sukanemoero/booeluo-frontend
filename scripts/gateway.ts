@@ -1,5 +1,6 @@
 import { managedAIResponse } from './managed-ai-response.ts';
-import http from 'node:http';
+import { authorizeEndpoint } from '../packages/transport/endpoint.ts';
+import { requestBackend } from '../packages/transport/http.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
@@ -16,14 +17,9 @@ export function parseUpstream(value: string, frontendPort: number): URL {
   if (port < 1 || port > 65535 || port === frontendPort) throw new Error('Invalid or self-referencing backend port.');
   return target;
 }
-/** Fixed, deployment-selected transport policy. Never route a migrated
- * host-loopback credential to a service in the container namespace. */
+/** Managed endpoints use one transport policy independent of the engine. */
 export function connectUpstream(value: string, port: number): URL {
-  const target = parseUpstream(value, port);
-  if (process.env.BOOELUO_GATEWAY_CONTAINER === '1') {
-    if (process.env.BOOELUO_GATEWAY_BACKEND_ENABLED !== '1' || target.hostname !== 'booeluo-api' || target.port !== '8080') throw new Error('Connect the dedicated backend API network and select http://booeluo-api:8080.');
-  } else if (target.hostname !== '127.0.0.1') throw new Error('Host mode requires numeric loopback.');
-  return target;
+  return authorizeEndpoint(value, port);
 }
 function withinCheckout(root: string, file: string): boolean {
   const rel = path.relative(root, file);
@@ -50,13 +46,14 @@ function fail(res: ServerResponse, status: number, code: string) {
   res.writeHead(status, jsonHeaders);
   res.end(JSON.stringify({ error: { code, message: 'Local gateway request rejected or unavailable.' } }));
 }
-export type LocalConnection = { url: string; clientToken: string; adminToken: string | null };
+export type LocalConnection = { url: string; clientToken: string; adminToken: string | null; caPem?: string | null };
 export function readLegacyConnection(port: number, root: string, env: NodeJS.ProcessEnv): LocalConnection {
-  const target = connectUpstream(env.BOOELUO_API_URL ?? '', port);
+  const legacy = parseUpstream(env.BOOELUO_API_URL ?? '', port);
+  const target = connectUpstream(legacy.origin, port);
   const client = tokenFile(env.BOOELUO_API_CLIENT_TOKEN_FILE, root, true, 'backend.clientTokenFile / BOOELUO_API_CLIENT_TOKEN_FILE');
   const admin = tokenFile(env.BOOELUO_API_ADMIN_TOKEN_FILE, root, false, 'backend.adminTokenFile / BOOELUO_API_ADMIN_TOKEN_FILE');
   if (!client) throw new Error('Client token required.');
-  return { url: 'http://' + target.hostname + ':' + (target.port || '80'), clientToken: client, adminToken: admin };
+  return { url: target.origin, clientToken: client, adminToken: admin };
 }
 /** Fixed upstream, server-side credentials, no redirects, cookies or generic forwarding. */
 export function createLocalGateway(port: number, root: string, env: NodeJS.ProcessEnv = process.env, connection?: LocalConnection) {
@@ -80,19 +77,19 @@ export function createLocalGateway(port: number, root: string, env: NodeJS.Proce
     if (!body.ok) { fail(res, body.status, body.code); return true; }
     const token = route.access === 'admin' ? admin : route.access === 'client' ? client : null;
     if (route.access !== 'public' && !token) { fail(res, 403, 'gateway_credential_unavailable'); return true; }
-    // Only the configured loopback address, never token values, token paths,
+    // Only the explicitly selected endpoint, never token values, token paths,
     // provider URLs, or arbitrary configuration. This is a local workspace
     // diagnostic, not an authenticated multi-user admin console.
     if (pathname === '/v1/frontend/diagnostics') {
       if (raw !== pathname) { fail(res, 400, 'invalid_path'); return true; }
       res.writeHead(200, jsonHeaders);
-      res.end(req.method === 'HEAD' ? undefined : JSON.stringify({ backend_endpoint: 'http://' + target.hostname + ':' + (target.port || '80'), admin_writes_enabled: adminWrites }));
+      res.end(req.method === 'HEAD' ? undefined : JSON.stringify({ backend_endpoint: target.origin, admin_writes_enabled: adminWrites }));
       return true;
     }
     const headers: Record<string, string> = { ...body.headers, Accept: route.response === 'media' ? 'image/png,image/jpeg,image/gif,image/webp' : route.response === 'events' ? 'text/event-stream' : 'application/json' };
     if (route.response === 'events' && typeof req.headers['last-event-id'] === 'string' && /^\d{1,16}$/.test(req.headers['last-event-id'])) headers['Last-Event-ID'] = req.headers['last-event-id'];
     if (token) headers.Authorization = 'Bearer ' + token;
-    const upstream = http.request({ hostname: target.hostname, port: target.port || 80, method: req.method, path: raw, headers, timeout: route.response === 'events' ? 90000 : route.body === 'upload' ? 180000 : 30000 }, (reply) => {
+    const upstream = requestBackend(target, selected.caPem ?? null, { method: req.method, path: raw, headers, timeout: route.response === 'events' ? 90000 : route.body === 'upload' ? 180000 : 30000 }, (reply) => {
       const status = reply.statusCode ?? 502;
       if(route.managedAI&&status===204&&route.managedAI.response==='empty'){
         reply.resume();res.writeHead(204,{'Cache-Control':'no-store'});res.end();return;
