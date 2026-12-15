@@ -1,10 +1,15 @@
 import { ROOT } from '../launch.ts';
-import { openVault, resolveVaultPaths } from './age-vault.ts';
+import { openVault, recoverWriterLock, resolveVaultPaths } from './age-vault.ts';
 
-try {
+function main(): void {
   const [action, argument, newIdentity, ...extra] = process.argv.slice(2);
   const paths = resolveVaultPaths(ROOT);
-  if (!paths || !argument || extra.length || !['backup', 'restore', 'rotate'].includes(action ?? '') || (action === 'rotate' ? !newIdentity : newIdentity !== undefined)) throw new Error('Usage: vault:maintenance backup <new-file> | restore <backup-file> | rotate <new-directory> <new-encrypted-identity>. Stop the gateway first.');
+  if (!paths) throw new Error('Select both managed vault paths first.');
+  if (action === 'recover-lock' && argument === undefined) {
+    console.log(recoverWriterLock(paths) ? 'Removed a dead writer lock; vault and identity were not changed.' : 'No writer lock exists.');
+    return;
+  }
+  if (!argument || extra.length || !['backup', 'restore', 'rotate'].includes(action ?? '') || (action === 'rotate' ? !newIdentity : newIdentity !== undefined)) throw new Error('Usage: vault:maintenance recover-lock | backup <new-file> | restore <backup-file> | rotate <new-directory> <new-encrypted-identity>. Stop all vault users first.');
   const opened = openVault(paths, action === 'restore' ? argument : undefined);
   try {
     if (!opened.initial) throw new Error('No existing vault or valid backup.');
@@ -21,7 +26,10 @@ try {
     }
     console.log('Vault maintenance completed. Original vault and identity were not deleted. Verify the intended restored or rotated launch before relying on it.');
   } finally { opened.store.close(); }
-} catch (error) {
+}
+
+try { main(); }
+catch (error) {
   console.error(error instanceof Error ? error.message : 'Vault maintenance failed.');
   process.exitCode = 1;
 }

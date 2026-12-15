@@ -342,8 +342,46 @@ corepack yarn vault:maintenance rotate /absolute/new-vault-directory /absolute/n
 Substitute actual canonical paths. Rotation decrypts the old vault and
 writes new ciphertext using the new identity; neither old file is removed.
 Verify the restored/rotated launch before changing the selected paths or
-retiring old backups. If an interrupted writer left a lock, inspect the
-process and files first; there is no automatic deletion or replacement.
+retiring old backups.
+
+### Interrupted terminal or writer lock
+
+An interrupted passphrase prompt should not create a new writer lock:
+the launcher acquires it only after validating the decrypted identity,
+before reading the vault. A process interrupted after acquisition can still
+leave a stale lock. Stop all frontend and maintenance processes using this
+vault, inspect the recorded PID, and explicitly recover only a dead writer:
+
+```bash
+cat "$BOOELUO_WEB_VAULT_DIR/.writer.lock"
+ps -p "$(cat "$BOOELUO_WEB_VAULT_DIR/.writer.lock")" -o pid,stat,comm
+corepack yarn vault:maintenance recover-lock
+```
+
+The recovery command refuses a live/reused PID or ambiguous metadata. It
+never decrypts, deletes or replaces the vault or identity. Do not run
+recovery concurrently with other launches or recovery processes.
+
+If the password prompt exits unexpectedly when launched through Yarn,
+try a direct terminal invocation from the repository root (after installing
+the pinned dependencies). First check identity decryption without exposing
+the plaintext:
+
+```bash
+age -d "$BOOELUO_WEB_VAULT_IDENTITY_FILE" > /dev/null
+```
+
+If that succeeds, run the same development entrypoint directly to avoid
+the package-script shell while troubleshooting terminal job control:
+
+```bash
+node --experimental-strip-types scripts/dev.ts --live
+```
+
+Do not use an environment variable, shell argument, log or clipboard to
+supply the passphrase. If direct age decryption fails, fix that issue before
+retrying the frontend; never regenerate the identity as a fallback.
+
 The encrypted file is not a signature proving who wrote it: local filesystem
 ownership and protection remain required. Do not use this candidate on an
 untrusted shared host. No Windows, container Live Mode, OS keychain, remote

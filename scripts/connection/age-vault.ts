@@ -88,6 +88,32 @@ function atomicCiphertext(file: string, bytes: Buffer, createOnly: boolean): voi
     if (!absent(tmp)) unlinkSync(tmp);
   }
 }
+/** Recovery is an explicit maintenance operation, never a startup fallback.
+ * Stop all frontend and maintenance processes using this directory first.
+ * A live PID, a reused PID, unreadable metadata or an unexpected file fails closed.
+ */
+export function recoverWriterLock(paths: VaultPaths): boolean {
+  protectedDir(paths.dir, paths.root);
+  const lock = path.join(paths.dir, '.writer.lock');
+  if (absent(lock)) return false;
+  protectedFile(lock, paths.root, 32);
+  const original = lstatSync(lock);
+  const raw = readFileSync(lock, 'utf8');
+  if (!/^[1-9][0-9]{0,9}\n$/.test(raw)) throw new Error('Writer lock has invalid PID metadata; inspect it manually while all vault users are stopped.');
+  const pid = Number(raw.trim());
+  if (pid <= 1 || pid > 2147483647) throw new Error('Writer lock has an invalid PID.');
+  try {
+    process.kill(pid, 0);
+    throw new Error('Writer PID is still present; stop the process or investigate PID reuse before recovery.');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
+  }
+  const current = lstatSync(lock);
+  if (original.ino !== current.ino || original.dev !== current.dev || raw !== readFileSync(lock, 'utf8')) throw new Error('Writer lock changed during inspection; do not retry while another vault user is running.');
+  unlinkSync(lock);
+  syncDir(paths.dir);
+  return true;
+}
 function acquire(paths: VaultPaths): () => void {
   const lock = path.join(paths.dir, '.writer.lock');
   let fd: number;
@@ -120,7 +146,11 @@ export interface VaultStore {
  * Native PQ identity is used once; the running store retains only the recipient.
  */
 export function openVault(paths: VaultPaths, restoreSource?: string): { store: VaultStore; initial: VaultData | null } {
-  const close = acquire(paths);
+  // An interrupted terminal prompt must not leave a writer lock behind.
+  // Check an existing lock before prompting; acquire atomically only after
+  // successful identity decryption and validation, before reading the vault.
+  if (!absent(path.join(paths.dir, '.writer.lock'))) throw new Error('Vault is already locked. Stop other vault users and inspect the lock; use vault:maintenance recover-lock only for a dead writer.');
+  let release: (() => void) | undefined;
   let identity: Buffer | undefined;
   try {
     if (!process.stdin.isTTY) throw new Error('Unlock the age identity from an interactive trusted terminal.');
@@ -129,6 +159,8 @@ export function openVault(paths: VaultPaths, restoreSource?: string): { store: V
     if (lines.length !== 1 || !/^AGE-SECRET-KEY-PQ-1[0-9A-Z]+$/.test(lines[0] ?? '')) throw new Error('A single native PQ identity is required.');
     const recipient = age('age-keygen', ['-y'], identity).toString('utf8').trim();
     if (!/^age1pq1[0-9a-z]+$/.test(recipient)) throw new Error('Invalid native PQ recipient.');
+    const close = acquire(paths);
+    release = close;
     const existing = !absent(paths.file);
     if (restoreSource !== undefined && existing) throw new Error('Restore requires a fresh vault directory; existing vault is not overwritten.');
     let expected: string | null = null;
@@ -168,7 +200,7 @@ export function openVault(paths: VaultPaths, restoreSource?: string): { store: V
     };
     return { store, initial };
   } catch {
-    close();
-    throw new Error('Managed vault unlock failed. Check the private paths, age version, passphrase, and existing vault; no replacement was created.');
+    release?.();
+    throw new Error('Managed vault unlock failed. Check the private paths, age version, passphrase, terminal and writer lock; no replacement was created.');
   } finally { identity?.fill(0); }
 }
