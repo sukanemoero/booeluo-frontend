@@ -26,7 +26,8 @@
     "release:check": "node scripts/release-check.mjs",
     "typecheck:core": "tsc --project tsconfig.core.json",
     "test:build-privacy": "node scripts/build-privacy.mjs",
-    "init:env": "node scripts/init.mjs"
+    "init:env": "node scripts/init.mjs",
+    "vault:maintenance": "node --experimental-strip-types scripts/connection/maintenance.ts"
   },
   "dependencies": {
     "react": "19.2.8",

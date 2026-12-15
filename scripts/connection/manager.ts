@@ -1,0 +1,132 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { createLocalGateway, readLegacyConnection } from '../gateway.ts';
+import { isLocalRequest } from '../gateway-policy.ts';
+import { ConnectionError, editedProfile, emptyVault, exact, findProfile, maxProfiles, nextRevision, profileName, type VaultData } from './model.ts';
+import { randomUUID } from 'node:crypto';
+import type { VaultStore } from './age-vault.ts';
+import { testConnection } from './probe.ts';
+
+const route = '/v1/frontend/connection';
+export function connectionResponse(res: ServerResponse, status: number, body: unknown): void {
+  if (res.headersSent || res.destroyed) return;
+  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'", 'Referrer-Policy': 'no-referrer' });
+  res.end(JSON.stringify(body));
+}
+export function connectionFailure(res: ServerResponse, status: number, code: string): void {
+  connectionResponse(res, status, { error: { code, message: 'Local connection operation rejected or unavailable.' } });
+}
+async function readBody(req: IncomingMessage): Promise<unknown> {
+  const length = req.headers['content-length'];
+  if (req.headers['content-type']?.split(';')[0]?.trim() !== 'application/json' || req.headers['transfer-encoding'] !== undefined || typeof length !== 'string' || !/^[1-9][0-9]{0,4}$/.test(length) || Number(length) > 8192) throw new ConnectionError('invalid_connection_body');
+  const chunks: Buffer[] = [];
+  let total = 0;
+  const deadline = setTimeout(() => req.destroy(), 5000);
+  try {
+    for await (const chunk of req) {
+      const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      total += bytes.byteLength;
+      if (total > 8192 || total > Number(length)) throw new ConnectionError('invalid_connection_body');
+      chunks.push(bytes);
+    }
+    if (total !== Number(length)) throw new ConnectionError('invalid_connection_body');
+    const body = Buffer.concat(chunks);
+    try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body)); }
+    catch { throw new ConnectionError('invalid_connection_body'); }
+    finally { body.fill(0); }
+  } finally { clearTimeout(deadline); for (const chunk of chunks) chunk.fill(0); }
+}
+export function createConnectionManager(port: number, root: string, legacyEnv: NodeJS.ProcessEnv, store: VaultStore, initial: VaultData | null) {
+  let data = initial;
+  let locked = false;
+  let failed = false;
+  let testing = false;
+  const runningId = data?.activeId ?? null;
+  const runningRevision = data?.revision ?? null;
+  const startup = data?.profiles.find(p => p.id === runningId);
+  let gateway: ReturnType<typeof createLocalGateway> | null = startup ? createLocalGateway(port, root, legacyEnv, startup) : null;
+  // Do not retain a second reference to the decrypted startup registry.
+  initial = null;
+  const summary = () => ({
+    state: locked ? 'locked' : data ? 'unlocked' : 'uninitialized',
+    revision: data?.revision ?? null,
+    activeId: data?.activeId ?? null,
+    runningId: gateway ? runningId : null,
+    restartRequired: locked || (data?.revision ?? null) !== runningRevision,
+    legacyAvailable: !!legacyEnv.BOOELUO_API_URL && !!legacyEnv.BOOELUO_API_CLIENT_TOKEN_FILE,
+    recoveryRequired: failed,
+    profiles: data?.profiles.map(p => ({ id: p.id, name: p.name, url: p.url, clientConfigured: true, adminConfigured: p.adminToken !== null })) ?? [],
+  });
+  function lock(): void { locked = true; data = null; gateway = null; }
+  function commit(next: VaultData): void {
+    try { store.save(next); data = next; }
+    catch { failed = true; lock(); throw new ConnectionError('connection_vault_write_failed', 503); }
+  }
+  async function mutate(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const raw = await readBody(req);
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new ConnectionError('invalid_connection_input');
+    const body = raw as Record<string, unknown>;
+    if (locked) throw new ConnectionError('connection_vault_locked', 409);
+    if (body.expectedRevision !== (data?.revision ?? null)) throw new ConnectionError('connection_revision_conflict', 409);
+    if (body.action === 'initialize') {
+      exact(body, ['action', 'expectedRevision']);
+      if (data) throw new ConnectionError('connection_vault_exists', 409);
+      commit(emptyVault());
+    } else if (body.action === 'lock') {
+      exact(body, ['action', 'expectedRevision']);
+      lock();
+    } else {
+      if (!data) throw new ConnectionError('connection_vault_uninitialized', 409);
+      if (body.action === 'test') {
+        exact(body, ['action', 'expectedRevision', 'id']);
+        if (testing) throw new ConnectionError('connection_test_busy', 429);
+        const target = findProfile(data, body.id);
+        testing = true;
+        try {
+          const observed = await testConnection(target, port);
+          if (locked || data?.revision !== body.expectedRevision) throw new ConnectionError('connection_revision_conflict', 409);
+          connectionResponse(res, 200, { ...summary(), probe: { id: target.id, ...observed } }); return;
+        } finally { testing = false; }
+      } else if (body.action === 'save') {
+        exact(body, ['action', 'expectedRevision', 'id', 'name', 'url', 'clientToken', 'adminToken', 'removeAdmin']);
+        const profile = editedProfile(data, body, port);
+        const profiles = data.profiles.some(p => p.id === profile.id) ? data.profiles.map(p => p.id === profile.id ? profile : p) : [...data.profiles, profile];
+        commit({ ...data, revision: nextRevision(data), profiles });
+      } else if (body.action === 'select') {
+        exact(body, ['action', 'expectedRevision', 'id']);
+        const id = body.id === null ? null : findProfile(data, body.id).id;
+        commit({ ...data, activeId: id, revision: nextRevision(data) });
+      } else if (body.action === 'remove') {
+        exact(body, ['action', 'expectedRevision', 'id']);
+        const id = findProfile(data, body.id).id;
+        commit({ ...data, revision: nextRevision(data), profiles: data.profiles.filter(p => p.id !== id), activeId: data.activeId === id ? null : data.activeId });
+      } else if (body.action === 'importLegacy') {
+        exact(body, ['action', 'expectedRevision', 'name']);
+        if (data.profiles.length >= maxProfiles) throw new ConnectionError('connection_profile_limit');
+        const name = profileName(body.name);
+        let connection;
+        try { connection = readLegacyConnection(port, root, legacyEnv); }
+        catch { throw new ConnectionError('connection_legacy_unavailable'); }
+        commit({ ...data, revision: nextRevision(data), profiles: [...data.profiles, { ...connection, id: randomUUID(), name }] });
+      } else throw new ConnectionError('invalid_connection_action');
+    }
+    connectionResponse(res, 200, summary());
+  }
+  return {
+    handle(req: IncomingMessage, res: ServerResponse): boolean {
+      const raw = req.url ?? '';
+      if (raw === route) {
+        const method = req.method ?? '';
+        if (!['127.0.0.1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '') || !isLocalRequest(req.headers, port, method)) { connectionFailure(res, 403, 'origin_not_allowed'); return true; }
+        if (method === 'GET') connectionResponse(res, 200, summary());
+        else if (method === 'POST') void mutate(req, res).catch(error => connectionFailure(res, error instanceof ConnectionError ? error.status : 503, error instanceof ConnectionError ? error.code : 'connection_operation_failed'));
+        else connectionFailure(res, 405, 'connection_method_not_allowed');
+        return true;
+      }
+      if (raw.startsWith(route + '?') || raw.startsWith(route + '/')) { connectionFailure(res, 404, 'connection_route_not_allowed'); return true; }
+      if (gateway?.(req, res)) return true;
+      if (/^\/(?:v1|health)(?:\/|\?|$)/.test(raw)) { connectionFailure(res, 503, locked ? 'connection_vault_locked' : 'connection_backend_not_selected'); return true; }
+      return false;
+    },
+    close() { lock(); store.close(); },
+  };
+}

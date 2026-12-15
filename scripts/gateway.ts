@@ -37,11 +37,20 @@ function fail(res: ServerResponse, status: number, code: string) {
   res.writeHead(status, jsonHeaders);
   res.end(JSON.stringify({ error: { code, message: 'Local gateway request rejected or unavailable.' } }));
 }
-/** Fixed upstream, server-side credentials, no redirects, cookies or generic forwarding. */
-export function createLocalGateway(port: number, root: string, env: NodeJS.ProcessEnv = process.env) {
+export type LocalConnection = { url: string; clientToken: string; adminToken: string | null };
+export function readLegacyConnection(port: number, root: string, env: NodeJS.ProcessEnv): LocalConnection {
   const target = parseUpstream(env.BOOELUO_API_URL ?? '', port);
   const client = tokenFile(env.BOOELUO_API_CLIENT_TOKEN_FILE, root, true, 'backend.clientTokenFile / BOOELUO_API_CLIENT_TOKEN_FILE');
   const admin = tokenFile(env.BOOELUO_API_ADMIN_TOKEN_FILE, root, false, 'backend.adminTokenFile / BOOELUO_API_ADMIN_TOKEN_FILE');
+  if (!client) throw new Error('Client token required.');
+  return { url: target.origin, clientToken: client, adminToken: admin };
+}
+/** Fixed upstream, server-side credentials, no redirects, cookies or generic forwarding. */
+export function createLocalGateway(port: number, root: string, env: NodeJS.ProcessEnv = process.env, connection?: LocalConnection) {
+  const selected = connection ?? readLegacyConnection(port, root, env);
+  const target = parseUpstream(selected.url, port);
+  const client = selected.clientToken;
+  const admin = selected.adminToken;
   const adminWriteFlag = env.BOOELUO_WEB_ADMIN_WRITES;
   if (adminWriteFlag !== undefined && adminWriteFlag !== '0' && adminWriteFlag !== '1') throw new Error('BOOELUO_WEB_ADMIN_WRITES must be 0 or 1.');
   const adminWrites = adminWriteFlag === '1' && admin !== null;
