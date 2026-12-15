@@ -9,7 +9,7 @@ See [Configuration](docs/configuration.md) and
 
 Offline Mode makes no backend API requests. Explicit Live Mode uses a fixed
 same-origin gateway bound to numeric loopback; the gateway contacts a configured
-numeric-loopback HTTP API upstream using server-side bearer credentials. It
+operator-selected managed HTTP loopback or HTTPS origin using server-side bearer credentials. Legacy YAML remains numeric-loopback-only; the optional dedicated HTTP alias is a narrow compatibility exception. It
 checks the local Host, Origin and fetch-site headers, constrains methods, paths,
 request sizes and applicable query parameters, and rejects arbitrary forwarding,
 redirects and browser-supplied credentials. Backend authorization and owner scope
@@ -175,8 +175,7 @@ it retains the original and never copies a key or lock. SQLite now provides an e
 
 The public port binds to 127.0.0.1. Caddy runs non-root, with its admin API
 disabled and a fixed Unix socket upstream; Gateway has no TCP listener.
-Only Gateway joins the optional dedicated Backend API network and can use
-the fixed booeluo-api alias. The Caddy process, the local operator and the
+Only Gateway has Backend egress, using default bridge with an optional dedicated API network or explicit native Linux host networking. Host mode reduces network isolation and is not silently enabled. The Caddy process, the local operator and the
 container engine remain trusted; this is not multi-user authentication.
 The proxy does not authorize requests using forwarded peer headers. Preserve
 Host/Origin checks, route allowlists, upload limits, SSE cancellation and
@@ -187,3 +186,7 @@ Use local storage, one Gateway instance, independent recovery backups and
 verified container UID/SELinux mappings. No runtime engine socket is mounted.
 Unverified image CVE/compatibility and runtime acceptance remain release
 blockers, not claims of completed hardening.
+
+## Managed endpoint trust (candidate)
+
+The trusted operator intentionally chooses an upstream data destination. HTTP is restricted to loopback or the configured dedicated alias. Other origins require verified HTTPS. The shared IPv4 lookup rejects prohibited address ranges and loopback aliases, validates all returned addresses and pins the actual socket to a validated result. No redirects, certificate bypass or generic forwarding. Optional private CA trust is a single bounded CA certificate, not a private key. Origin or trust changes require replacement credentials. Explicit tests check public health first; only then are saved tokens sent on fixed GET routes. Normal workspace requests start after applying a profile. The browser receives bounded observations, not tokens, CA bytes or DNS results. These controls do not replace operator trust, backend authorization or infrastructure egress restrictions. IPv6 and VM-specific host access remain deferred.

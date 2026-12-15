@@ -19,7 +19,8 @@ still selects Live Mode explicitly with `--live`.
 | BOOELUO_STORAGE_TYPE | volume | volume, bind |
 | BOOELUO_CRYPTO_PROVIDER | age | age |
 | BOOELUO_KEY_PROVIDER | secret-file | secret-file |
-| BOOELUO_BACKEND_NETWORK | none | dedicated external network name |
+| BOOELUO_GATEWAY_NETWORK_MODE | bridge | bridge, host, auto (explicit opt-in); none for offline only |
+| BOOELUO_BACKEND_NETWORK | none | optional dedicated external network name for legacy bridge alias |
 | BOOELUO_WEB_HOST_PORT | 3000 | 1024..65535 |
 | BOOELUO_WEB_BIND_HOST | 127.0.0.1 | loopback only |
 | BOOELUO_WEB_ADMIN_WRITES | 0 | 0, 1 |
@@ -56,45 +57,77 @@ set the same literal environment values and project name, and use one
 engine consistently):
 
 ```bash
-podman compose -f compose.yaml -f compose.build.yaml -f compose.live.yaml build web gateway
-podman compose -f compose.yaml -f compose.build.yaml -f compose.live.yaml run --rm --no-deps vault-init
-podman compose -f compose.yaml -f compose.build.yaml -f compose.live.yaml up -d web gateway
+podman compose -f compose.yaml -f compose.build.yaml -f compose.live.yaml -f compose.bridge.yaml build web gateway
+podman compose -f compose.yaml -f compose.build.yaml -f compose.live.yaml -f compose.bridge.yaml run --rm --no-deps vault-init
+podman compose -f compose.yaml -f compose.build.yaml -f compose.live.yaml -f compose.bridge.yaml up -d web gateway
 ```
 
 Replace podman with docker to use Docker Compose. With the direct commands,
 manually add compose.backend.yaml, compose.bind.yaml or compose.config.yaml
 when needed; the launcher selects these files from .env instead.
-For offline use, omit the live overlay and explicitly set
+For offline use, omit the live and bridge overlays, add compose.offline.yaml and explicitly set
 BOOELUO_DEPLOY_MODE=offline. Do not run vault-init. The default UI host is
 127.0.0.1:3000; do not use a public bind or an external reverse proxy.
 
 ### Compose backend network
 
-Only the Backend's API container may join a dedicated trusted network
-with the exact DNS alias `booeluo-api` and its existing container port
-8080. Gateway has no TCP listener; Caddy reaches it over a private
-owner-only Unix socket volume. Web is not attached to the backend network.
-Do not connect the frontend to the Backend's database/NATS network.
+Managed profiles are independent of the container engine. Configure the
+deployment network once, then enter an origin, Client Token, optional Admin
+Token and optional private CA in Connection Settings. Saving does not
+contact the endpoint. Use Test and Apply explicitly.
 
-For a running Backend managed by the same container engine, create a
-dedicated network once (choose a unique name), then attach the actual
-Backend API container by its verified name or ID:
+For a Backend listening on the same native Linux host's loopback:
 
-```bash
+```sh
+./booeluo network host
+./booeluo up
+```
+
+The first command changes only the network-mode entry in .env; the second
+recreates Gateway as needed. Existing volumes, identities and saved profiles
+remain intact. Use http://127.0.0.1:8080 in the UI, or the actual Backend
+port. Host networking reduces isolation and exposes host-local services to
+Gateway. Caddy remains loopback-published and Gateway listens only on a
+private Unix socket. Native rootless Docker, remote contexts, Docker
+Desktop, Podman Machine and WSL host access are not asserted. Host mode
+fails closed if the launcher cannot recognize a supported native Linux
+engine. Explicitly selecting auto permits host where recognized, otherwise
+bridge; an existing dedicated network takes precedence in auto. Bridge
+preserves isolation; offline selects network none. The UI never changes
+container networks or receives an engine socket.
+
+| Backend location | Example managed origin |
+|---|---|
+| Local, host/native | http://127.0.0.1:8080 |
+| LAN/VPN | https://nas.internal:8443 |
+| Remote | https://api.example.com |
+| Legacy dedicated bridge | http://booeluo-api:8080 |
+
+HTTP is restricted to explicit loopback (localhost normalizes to
+127.0.0.1) or the configured legacy alias. LAN/VPN and remote origins
+require HTTPS. Use an origin without credentials, path, query or fragment.
+IPv4 literals and DNS names with IPv4 results are supported; IPv6 is
+deferred. TLS verifies the normalized hostname and CA; private CA trust
+accepts one PEM CA certificate up to 4 KiB, replacing system CA trust for
+that profile. Never paste a private key. Changing origin or effective CA
+requires a new Client Token; an unreentered Admin Token is dropped.
+Explicit diagnostics distinguish policy, DNS, TCP, TLS, API and token
+checks. Do not disable Backend TLS or expose it publicly just to connect.
+
+The dedicated API network is optional. If using the legacy alias in bridge
+mode, attach only the actual Backend API container, not its DB/NATS network.
+For example, using the same engine for both stacks:
+
+```sh
 podman network create booeluo-frontend-api
 podman network connect --alias booeluo-api booeluo-frontend-api ACTUAL_BACKEND_API_CONTAINER
 ```
 
-Use docker in place of podman if both stacks use Docker. Set
-BOOELUO_BACKEND_NETWORK=booeluo-frontend-api in .env, recreate frontend,
-then enter `http://booeluo-api:8080` and the appropriate Backend Client
-Token (optional Admin Token). A durable Backend Compose overlay can attach
-only its api service to that external network with the same alias. A
-container replaced by Backend Compose must be reattached or configured
-with that overlay. The Backend repository and its existing Compose
-topology are not modified here. No arbitrary browser-selected hostname,
-remote URL, host networking, public listener or direct DB access is
-supported. Plain HTTP on this trusted local network is not PQ TLS.
+Set BOOELUO_BACKEND_NETWORK=booeluo-frontend-api and bridge mode in .env,
+recreate Gateway and use http://booeluo-api:8080. Replace podman with docker
+if appropriate. Reattach the API on container replacement or use an
+explicit Backend overlay. Host mode ignores this saved bridge setting
+without deleting it.
 
 ### Compose vault migration and recovery
 
@@ -144,8 +177,9 @@ must be readable only by the mapped maintenance UID. Import decrypts and
 validates the registry before storing the exact original encrypted bytes
 and native key in separate volumes. A retry with the same identity is
 allowed only while the destination database is empty. Existing data is
-never replaced. A migrated numeric loopback profile cannot be contacted
-inside Compose; explicitly edit the destination and re-enter its token.
+never replaced. A migrated numeric loopback profile works with explicitly
+selected supported host networking. In bridge mode select reachable HTTPS
+or the configured alias and re-enter its token.
 Keep the old vault and independent backups until the new deployment is
 verified.
 
@@ -420,8 +454,7 @@ paths, symlink aliases and private identity files remain prohibited. `BOOELUO_WE
 vault is independent of the backend's own Managed AI credential registry.
 It stores at most 16 named connection profiles (URL, Client Token, optional
 Admin Token), including the selected profile, as an encrypted record in the versioned SQLite database. All profile edits require the observed vault revision. No token is
-returned by the management API. The backend URL remains numeric loopback
-HTTP; this is not remote HTTPS support or multi-user authentication.
+returned by the management API. Managed profiles use the normalized HTTP loopback / HTTPS endpoint policy above; this is not multi-user authentication.
 
 ### Initialize a disposable vault (manual unlock)
 
@@ -792,7 +825,7 @@ evaluation on Windows, install [WSL 2](https://learn.microsoft.com/en-us/windows
 from an administrator PowerShell with `wsl --install`, then follow the
 chosen Linux distribution's instructions inside WSL. Keep the repository
 and vault on the Linux filesystem, not a Windows-mounted drive. The
-backend must be reachable at numeric loopback from the actual launcher
+backend must be reachable from the actual launcher with an authorized endpoint
 environment. WSL and macOS vault integration have not been acceptance-tested;
 the provider table describes intended modes, not verified platform support.
 

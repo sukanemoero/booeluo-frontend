@@ -39,8 +39,7 @@ instead of initializing a new identity. Stop if any command fails.
 
 Open **http://127.0.0.1:3000/system/connection**. Initialize the encrypted
 registry, add the Backend URL and token, test and Apply & reconnect.
-Connect the dedicated Backend API network first to enable actual Backend
-requests; see [Backend connection](docs/configuration.md#compose-backend-network).
+For a Backend bound to the same Linux host's loopback, explicitly opt in once with `./booeluo network host` and `./booeluo up`. Host mode reduces Gateway network isolation; Web remains loopback-published and Gateway has no TCP listener. With the default bridge, use a reachable HTTPS origin or the legacy dedicated API alias. Enter the URL and credentials in Connection Settings; ordinary profile switches do not recreate containers. See [Backend connection](docs/configuration.md#compose-backend-network).
 For offline use, set `BOOELUO_DEPLOY_MODE=offline` and skip vault initialization.
 
 ## Operations
