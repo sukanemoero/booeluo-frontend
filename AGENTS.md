@@ -148,9 +148,7 @@ names and pinned commits in historical verification or contract evidence, not
 active setup commands. Commands must match the selected revision's pinned
 toolchain, tracked scripts and configuration schema; flag unreleased launcher
 changes rather than instructing users of older main revisions to run them.
-Before first launch, show how to copy tracked templates to ignored local
-files without overwriting existing settings, edit both `.env` and local YAML,
-select the local YAML and validate. Keep tracked templates unchanged for
+For Compose first launch, initialize the ignored `.env` without overwriting existing settings and explicitly provision or import the vault. Native development may copy the local YAML template and validate it. Keep tracked templates unchanged for
 local use; use a separate copied local fixture for deterministic manual tests. Use Compose Live Mode for normal deployment with explicit vault provisioning; select Offline Mode for fixture tests. Native Live Mode and admin writes remain separate opt-ins. Preserve existing local files, credentials, volumes and
 lockfiles. Never suggest destructive cleanup, automatic secret regeneration,
 forced upgrades or an insecure fallback. Separate commands that require user

@@ -3,7 +3,7 @@
 ## Direct development checks
 
 Run commands from the selected repository checkout. Use the pinned Node
-version in `.node-version` (24.18.0). The config and boundary checks can run
+version in `.node-version` (26.15.0). The config and boundary checks can run
 without installing frontend packages. The unit suite also imports application
 modules that use React; install the pinned dependencies before running it.
 Create a separate local fixture from the tracked template in a disposable
@@ -305,7 +305,7 @@ corepack yarn release:check
 
 The prerequisite gate checks for a generated lockfile, production output, a successful browser report and a successful privacy-build report. It does not validate that those artifacts correspond to the current Git commit. It checks local evidence prerequisites, not production security or a cryptographic proof that no file changed afterwards. Run checks on the final reviewed source and record its commit/hash. Do not reuse stale reports after code or dependency changes.
 
-Container acceptance remains separate: validate actual image tags/digests, non-root/read-only startup, file binds and recreation, Docker/Podman provider compatibility, health, deep links, CSP/private-path behavior and loopback publication. Host Nginx testing cannot substitute for that.
+Container acceptance remains separate: validate actual image tags/digests, non-root/read-only startup, file binds and recreation, Docker/Podman provider compatibility, health, deep links, CSP/private-path behavior and loopback publication. Host HTTP server testing cannot substitute for that.
 
 
 ## Managed AI acceptance (deferred by owner)

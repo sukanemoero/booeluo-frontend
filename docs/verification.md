@@ -528,3 +528,7 @@ published release digests were supplied. Node 26, Corepack, Caddy and age
 pins are verified upstream, but not built locally. React, Vite, TypeScript
 and Playwright upgrades and a physical Yarn workspace move are deferred
 rather than fabricating a lockfile. No checks were executed.
+
+A manually dispatched amd64/arm64 image build and optional GHCR publication
+workflow is provided. It has not been dispatched; no images have been
+built, scanned, pushed or accepted in this change.

@@ -178,9 +178,4 @@ After the task, stop the gateway and restart it with
 `BOOELUO_WEB_ADMIN_WRITES=0 corepack yarn dev --live`. Do not leave an administrator write session
 running for ordinary browsing.
 
-The static frontend Nginx container remains Offline Mode only; the local
-Live Mode gateway is necessary for admin credentials. Frontend typecheck/build and live acceptance must be verified for the actual
-revision; backend deployment and paid inference acceptance remain separate. See
-[Verification](verification.md) for the exact historical test results.
-A missing backend route or failed policy/read remains an unavailable feature;
-do not force a mutation to discover support.
+The Compose-first candidate uses a Caddy Web container and an independent Gateway with an owner-private Unix socket. Only Gateway joins a dedicated Backend API network with the fixed booeluo-api alias. See Configuration for Live Mode setup. Host integration continues to use the numeric-loopback gateway. Container acceptance remains pending.

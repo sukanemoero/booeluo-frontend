@@ -95,7 +95,7 @@ function atomicPrivateFile(file: string, bytes: Buffer, createOnly: boolean): vo
     if (!absent(tmp)) unlinkSync(tmp);
   }
 }
-/** Recovery is an explicit maintenance operation, never a startup fallback.
+/** Legacy PID-lock recovery is only for migration, never a startup fallback.
  * Stop all frontend and maintenance processes using this directory first.
  * A live PID, a reused PID, unreadable metadata or an unexpected file fails closed.
  */

@@ -14,7 +14,7 @@ function main(): void {
     return;
   }
   if (action === 'recover-lock' && argument === undefined) {
-    console.log(recoverWriterLock(paths) ? 'Removed a dead writer lock; vault and identity were not changed.' : 'No writer lock exists.');
+    console.log(recoverWriterLock(paths) ? 'Removed a dead legacy writer lock; vault and identity were not changed.' : 'No legacy writer lock exists.');
     return;
   }
   if (action === 'migrate-sqlite' && argument === undefined) {

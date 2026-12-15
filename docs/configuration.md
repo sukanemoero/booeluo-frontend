@@ -258,7 +258,7 @@ backend:
 
 The launcher separates the private backend block from the public configuration before validating and serving the browser snapshot. `backend.url` must be explicit HTTP numeric loopback with a non-recursive port. Token-file paths may be absolute or relative to the frontend checkout root (not the YAML directory or the shell working directory). The same rule applies to shell API overrides. Files must be regular and non-symlink; both the resolved path and its real filesystem location must be outside the frontend checkout. No inline tokens are accepted. The example filenames are illustrative; use your existing backend token files. The optional admin token is scoped to allowlisted diagnostics and operational reads by default. The gateway is for a trusted local operator, not a multi-user login or remotely exposed administrator console. Do not share local configuration files.
 
-Existing shell API variables override the matching YAML fields: `BOOELUO_API_URL`, `BOOELUO_API_CLIENT_TOKEN_FILE`, `BOOELUO_API_ADMIN_TOKEN_FILE`. Unset stale exports to use YAML exclusively. These API variables are not accepted in the root `.env` literal allowlist. The shell-only admin-write flag below is separate from them. `config:check --live` verifies configuration and configured token files without contacting the backend; `/health/live` and service endpoints verify connectivity independently.
+Existing shell API variables override the matching YAML fields: `BOOELUO_API_URL`, `BOOELUO_API_CLIENT_TOKEN_FILE`, `BOOELUO_API_ADMIN_TOKEN_FILE`. Unset stale exports to use YAML exclusively. These API variables are not accepted in the root `.env` literal allowlist. The native shell-only admin-write flag below is separate from them; Compose uses the explicit .env opt-in. `config:check --live` verifies configuration and configured token files without contacting the backend; `/health/live` and service endpoints verify connectivity independently.
 
 Run `corepack yarn config:check --live` with the intended local file selected.
 Only after it reports `mode=live`, start `corepack yarn dev --live`.
@@ -269,7 +269,7 @@ For offline use, omit `--live` from both commands.
 With a configured admin token and a trusted, direct loopback Live Mode launch,
 set `BOOELUO_WEB_ADMIN_WRITES=1` in the launch command environment to enable
 only the explicitly allowlisted operational and managed AI mutations. Unset it or set `0` to restore read-only administration.
-Other values fail validation. This setting is shell-only, not a root `.env`
+Other values fail validation. For native development this setting is shell-only, not a root `.env`
 key, YAML field or browser configuration field. Restart the gateway after
 changing it. The diagnostic response exposes only an opt-in boolean and the
 already allowed loopback backend address; it does not establish user identity.
@@ -315,7 +315,7 @@ local admission configuration, not backend permission or user identity. See
 | BOOELUO_WEB_DEV_PORT | 5173 |
 | BOOELUO_WEB_CONFIG_FILE | ./conf/frontend.yaml |
 
-Only these exact keys are accepted. Literal nonempty values, no expansions/commands/duplicates; shell values override `.env`, then launcher defaults. For normal installation, set `BOOELUO_WEB_CONFIG_FILE=./conf/frontend.local.yaml` in `.env`; the shell override is intended for deliberate one-off selections. The fallback shown in the table is a tracked template, not the recommended local configuration. Relative paths resolve from the repository root. An explicitly selected missing file fails closed. Ports must be 1024..65535; the Compose project uses the isolated frontend namespace. `CONTAINER_ENGINE` is a shell-only `docker`/`podman` choice. The wrapper strips ambient Compose overrides and uses its explicit empty env file.
+The native launcher also accepts the Compose deployment keys in the table above, but its data-source selection remains command-line-only. Literal nonempty values, no expansions/commands/duplicates; native shell values override `.env`, then launcher defaults. The Compose launcher uses `.env` as its deployment authority. For normal installation, set `BOOELUO_WEB_CONFIG_FILE=./conf/frontend.local.yaml` in `.env`; the shell override is intended for deliberate one-off selections. The fallback shown in the table is a tracked template, not the recommended local configuration. Relative paths resolve from the repository root. An explicitly selected missing file fails closed. Ports must be 1024..65535; the Compose project uses the isolated frontend namespace. `BOOELUO_CONTAINER_ENGINE` selects the Compose engine in `.env`. The wrapper strips ambient Compose overrides and uses its explicit empty env file.
 
 ## Public runtime settings
 
@@ -709,14 +709,14 @@ backup/restore and actual backend health before relying on it.
 
 ## Toolchain and platform installation
 
-Install Node.js **24.18.0** using the
+Install Node.js **26.15.0** using the
 [official versioned downloads](https://nodejs.org/download/release/v26.15.0/)
 for your OS/CPU, or a version manager such as [nvm](https://github.com/nvm-sh/nvm)
 on Linux/macOS/WSL. If nvm is already installed:
 
 ```bash
-nvm install 24.18.0
-nvm use 24.18.0
+nvm install 26.15.0
+nvm use 26.15.0
 ```
 
 On macOS the official .pkg installer is available; on Windows use the
@@ -796,7 +796,7 @@ backend must be reachable at numeric loopback from the actual launcher
 environment. WSL and macOS vault integration have not been acceptance-tested;
 the provider table describes intended modes, not verified platform support.
 
-For optional container evaluation, install
+For normal container deployment, install
 [Docker Engine/Desktop with Compose](https://docs.docker.com/compose/install/)
 or [Podman](https://podman.io/docs/installation) with a working Compose
-provider. See [Containers](#containers).
+provider. See [Compose-first deployment](#compose-first-deployment-candidate).

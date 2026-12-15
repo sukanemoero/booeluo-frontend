@@ -112,7 +112,7 @@ export function createLiveSystemAPI(http: HttpClient, timeoutMs = 3000): SystemA
       probe('/v1/booru/posts', { page: 1, limit: 1 }).then((v) => { const r = record(v); string(r.instance_id); array(r.posts); return label(r.instance_id); }),
       probe('/v1/system/health'),
       probe('/v1/system/ai').then(readAI),
-      probe('/v1/frontend/diagnostics').then((v) => { const r = record(v); const endpoint = string(r.backend_endpoint); return /^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/.test(endpoint) ? endpoint : '—'; }),
+      probe('/v1/frontend/diagnostics').then((v) => { const r = record(v); const endpoint = string(r.backend_endpoint); return (/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/.test(endpoint) || endpoint === 'http://booeluo-api:8080') ? endpoint : '—'; }),
       probe('/v1/system/messaging').then(mapMessagingOverview),
     ]);
     if (live.status === 'rejected' && ready.status === 'rejected' && booru.status === 'rejected' && health.status === 'rejected' && ai.status === 'rejected') throw new HealthProbeError(safeError(live.reason),[...observations.values()]);

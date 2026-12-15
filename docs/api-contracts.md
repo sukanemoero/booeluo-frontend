@@ -574,3 +574,13 @@ namespace, even when applying a previously selected profile with changed
 credentials. The response is delivered to the initiating document; its old
 namespace is then unusable for subsequent requests. No backend job is canceled
 or resubmitted by this action.
+
+## Container transport boundary (candidate)
+
+The browser-facing API paths and runtime namespace remain unchanged. Caddy
+forwards the exact reviewed paths through a private Unix socket. The
+Gateway validates the original Host/Origin and only contacts the explicitly
+enabled Backend API alias. Backend authorization and route semantics remain
+unchanged. The local connection profile endpoint accepts the exact
+container alias in addition to the legacy host-loopback representation;
+only the transport appropriate to the selected launch may be contacted.
