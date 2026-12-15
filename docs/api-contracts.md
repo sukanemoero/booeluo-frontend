@@ -580,7 +580,7 @@ or resubmitted by this action.
 The browser-facing API paths and runtime namespace remain unchanged. Caddy
 forwards the exact reviewed paths through a private Unix socket. The
 Gateway validates the original Host/Origin and only contacts the explicitly
-enabled Backend API alias. Backend authorization and route semantics remain
-unchanged. The local connection profile endpoint accepts the exact
-container alias in addition to the legacy host-loopback representation;
+enabled legacy alias or explicitly selected HTTPS/host-loopback origin. Backend authorization and route semantics remain unchanged. The local connection profile endpoint accepts canonical origins and optional per-profile CA trust;
 only the transport appropriate to the selected launch may be contacted.
+
+The Connection Manager summary includes networkMode (native, host, bridge, none) and profile privateCA boolean, never certificate bytes. Save supports caMode system/private and caPem; private/null retains the same CA only for unchanged origin, system/null selects system trust. Legacy save payloads remain accepted. Test reports health/client/admin and bounded policy/DNS/TCP/TLS observations with a stable reason code. Credentials are tested only after public health succeeds. Backend route permissions are unchanged.

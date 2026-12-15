@@ -566,3 +566,5 @@ rather than fabricating a lockfile. No checks were executed.
 A manually dispatched amd64/arm64 image build and optional GHCR publication
 workflow is provided. It has not been dispatched; no images have been
 built, scanned, pushed or accepted in this change.
+
+The managed endpoint and connection workspace changes remain source candidates. Named volumes are preserved. Build, unit, Docker/Podman, TLS, browser and accessibility acceptance are unverified at the owner's request. Initial transport is IPv4-only and native-Linux host access requires explicit selection.

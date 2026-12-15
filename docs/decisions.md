@@ -114,3 +114,7 @@ The existing root package and generated yarn.lock are retained because
 registry access was unavailable. Major dependency upgrades, a physical
 Yarn workspace move and async remote adapter support remain pending.
 No release, container or live acceptance is implied.
+
+### Managed Backend endpoint and connection workspace
+
+The owner selected independent deployments, intuitive UI configuration, compact connection navigation and styled modal confirmation. Keep Caddy/Unix-socket ingress, encrypted SQLite/age, route allowlists and mutation fences. Default bridge preserves isolation; host or auto requires explicit opt-in on supported native Linux engines. Managed origins support HTTP loopback, verified HTTPS and the configured legacy alias. Shared IPv4 transport and optional bounded CA trust replace engine-specific request logic. IPv6 and VM host access remain deferred. No UI engine access or automatic topology changes.

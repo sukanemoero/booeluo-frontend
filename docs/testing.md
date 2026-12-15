@@ -320,3 +320,7 @@ storage-only behavior, immutable upload batches, registered versus executable
 search spaces, and historical job provenance. No production collection or
 unapproved paid test is part of this acceptance. These checks have not been
 executed in this round.
+
+## Managed connection workspace acceptance (pending)
+
+Use synthetic loopback/HTTPS Backends and verify native Docker and Podman separately. Cover bridge, explicit host, auto and offline, old vault rows, changed origin/CA credential replacement, blocked address classes/DNS aliases, invalid certificates, redirects, upload/media/SSE and no token probe on failed health. Confirm the global settings action, responsive layout, theme/reduced motion, modal focus/ESC and cancel without requests, duplicate-submit protection, stale revision, active writes, unknown receipts and runtime-generation reload. No real metadata services or private collections in fixtures.

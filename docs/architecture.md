@@ -372,7 +372,7 @@ All layout/focus/scroll state is local memory, not persisted.
 ## Managed connection runtime generation (candidate)
 
 The connection feature's narrow local API owns encrypted profile management.
-The launcher owns key selection, vault storage and the fixed upstream
+The launcher owns key selection, vault storage and deployment network policy; the managed Connection Manager owns the selected upstream
 gateway. A managed apply is a revision-checked synchronous transition: check
 admitted writes and uncertain results, prepare the replacement gateway,
 atomically save the selected profile, publish a new runtime configuration
@@ -391,7 +391,7 @@ No process-management or container-control interface is introduced.
 Caddy serves only built Web assets and the fixed application routes. It
 proxies the public runtime configuration and allowlisted API namespace
 through an owner-private Unix socket. Only Gateway attaches to the optional
-dedicated Backend API network; no TCP Gateway port is published or listened
+dedicated Backend API network when configured, or uses explicit native Linux host networking; no TCP Gateway port is published or listened
 on. The trusted local deployment boundary includes the Caddy process and
 container-engine operator. The application configuration is validated in
 Gateway. The SQLite record adapter and age cipher have separate interfaces;
@@ -400,3 +400,7 @@ fence. A distinct key volume is read-only in the runtime. Storage uses an
 exclusive SQLite session and short CAS transactions with no PID lock. The
 Backend stays authoritative. See Configuration for deployment, migration,
 recovery, and unverified engine-specific limitations.
+
+## Managed endpoint and connection workspace (candidate)
+
+The transport package owns origin normalization, destination policy, pinned IPv4 lookup and verified HTTP/HTTPS for both gateway and probes. Existing encrypted records remain readable; optional private CA trust belongs to the profile. The deployment wrapper selects bridge, opt-in host/auto or offline independently of profile selection. Connection Settings puts active runtime and observed health before saved profiles and collapsed vault/recovery panels. Shared styled native dialogs provide explicit consent and focus management; shared motion remains presentation-only. Profile switches retain the existing revision and generation fence and reload, without container recreation.
