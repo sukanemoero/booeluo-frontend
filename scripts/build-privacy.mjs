@@ -19,6 +19,9 @@ try {
   symlinkSync(path.join(root, 'node_modules'), path.join(temp, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
   writeFileSync(path.join(temp, '.env'), `VITE_ADMIN_TOKEN=${sentinel}\nBACKEND_PASSWORD=${sentinel}\n`);
   writeFileSync(path.join(temp, '.env.production.local'), `VITE_TOKEN=${sentinel}\n`);
+  mkdirSync(path.join(temp, '.vault'), { mode: 0o700 });
+  writeFileSync(path.join(temp, '.vault/credentials.age'), sentinel, { mode: 0o600 });
+  writeFileSync(path.join(temp, '.vault/keyring.json'), sentinel, { mode: 0o600 });
   const result = spawnSync(process.execPath, [path.join(root, 'node_modules/vite/bin/vite.js'), 'build'], {
     cwd: temp, stdio: 'inherit', env: { ...process.env, VITE_ADMIN_TOKEN: sentinel, BACKEND_PASSWORD: sentinel, BOOELUO_WEB_CONFIG_FILE: 'missing-on-purpose.json' },
   });
@@ -26,6 +29,6 @@ try {
   const walk = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => entry.isDirectory() ? walk(path.join(dir, entry.name)) : [path.join(dir, entry.name)]);
   const files = walk(path.join(temp, 'dist'));
   for (const file of files) if (readFileSync(file).includes(Buffer.from(sentinel))) throw new Error('A sentinel launch secret leaked into a browser artifact.');
-  writeFileSync(resultPath, JSON.stringify({ passed: true, checkedFiles: files.length, test: 'isolated build; dotenv and shell sentinel exclusion; build independent of selected runtime config' }, null, 2) + '\n');
+  writeFileSync(resultPath, JSON.stringify({ passed: true, checkedFiles: files.length, test: 'isolated build; dotenv, shell and repository vault sentinel exclusion; build independent of selected runtime config' }, null, 2) + '\n');
   console.log(`Privacy build passed: ${files.length} browser artifacts checked.`);
 } finally { rmSync(temp, { recursive: true, force: true }); }

@@ -89,3 +89,12 @@ Fresh keyring provisioning, independent encrypted identity export and
 non-destructive rotation are local CLI operations. The UI displays the
 actual selected provider, not a remote keyring-management API. Existing
 static Compose remains offline. See Configuration; acceptance is pending.
+
+The owner selected `.vault/` at the repository root as the default local
+ciphertext and locator location. It is ignored by Git and excluded from static
+serving and container builds. Existing explicit external paths remain valid;
+keys and recovery backups stay separate. Copying an existing vault requires an
+explicit verified maintenance command with a fresh destination; no automatic
+migration or key replacement occurs. README keeps the pinned toolchain,
+optional encryption dependencies and quick-start commands; detailed platform
+and recovery instructions live in Configuration.

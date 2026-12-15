@@ -16,7 +16,7 @@ export function safePath(rawUrl: string): string | null {
   } catch { return null; }
 }
 export function forbiddenPath(urlPath: string): boolean {
-  return /(?:^|\/)(?:\.env(?:\.[^/]*)?|\.git|conf|deploy|scripts|docs|tests|\.yarn|\.artifacts|coverage|test-results)(?:\/|$)/i.test(urlPath) || /\.(?:pem|key|crt|yaml|yml)$/i.test(urlPath) || /\.local\.json$/i.test(urlPath) || /^\/(?:package\.json|yarn\.lock|tsconfig[^/]*|vite\.config[^/]*|README[^/]*|Dockerfile|compose\.yaml|Makefile|\.node-version)$/i.test(urlPath);
+  return /(?:^|\/)(?:\.env(?:\.[^/]*)?|\.git|conf|deploy|scripts|docs|tests|\.yarn|\.artifacts|\.vault|coverage|test-results)(?:\/|$)/i.test(urlPath) || /\.(?:pem|key|crt|yaml|yml|age|identity)$/i.test(urlPath) || /\.local\.json$/i.test(urlPath) || /^\/(?:package\.json|yarn\.lock|tsconfig[^/]*|vite\.config[^/]*|README[^/]*|Dockerfile|compose\.yaml|Makefile|\.node-version)$/i.test(urlPath);
 }
 export function isAppPath(urlPath: string): boolean {
   return /^\/(?:posts(?:\/[^/]+\/[^/]+)?|favorites|tags|pools(?:\/[^/]+)?|asset\/[^/]+|history|upload|search|jobs(?:\/asset\/[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}|\/[^/]+)?|graph|atlas|review|system(?:\/connection)?|settings)?\/?$/.test(urlPath);

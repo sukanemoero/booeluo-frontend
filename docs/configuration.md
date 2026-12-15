@@ -226,9 +226,12 @@ of the **Server Status** page title. The existing top-bar status link still open
 the system workspace. Offline Mode and legacy YAML Live Mode remain supported;
 the gear shows setup instructions when managed mode is not enabled.
 
-Managed Live Mode is explicit: on a trusted POSIX host, select
-`BOOELUO_WEB_VAULT_DIR` and the key provider in the shell, then launch with
-`--live`. `BOOELUO_WEB_VAULT_KEY_PROVIDER` selects `passphrase` (the backward-compatible default),
+Managed Live Mode is explicit: on a trusted POSIX host, select a key provider
+in the shell, then launch with `--live`. The default vault directory is the
+repository root's `.vault/` (create it with mode 0700 before provisioning).
+`BOOELUO_WEB_VAULT_DIR` optionally overrides it with a canonical external path.
+Only that designated directory may reside inside the checkout; other local
+paths, symlink aliases and private identity files remain prohibited. `BOOELUO_WEB_VAULT_KEY_PROVIDER` selects `passphrase` (the backward-compatible default),
 `secret-service`, or `secret-file`. The file providers also require
 `BOOELUO_WEB_VAULT_IDENTITY_FILE`. These are not dotenv or browser settings. The
 vault is independent of the backend's own Managed AI credential registry.
@@ -241,7 +244,7 @@ HTTP; this is not remote HTTPS support or multi-user authentication.
 ### Initialize a disposable vault (manual unlock)
 
 Use matching age and age-keygen **v1.3.2 or v1.4.0** from a trusted
-installation. See [Requirements and installation](../README.md#requirements-and-installation)
+installation. See [Toolchain and platform installation](#toolchain-and-platform-installation)
 for Linux distribution and macOS installation options, pinned upstream
 binaries, and platform limitations. Verify both reported versions before
 continuing.
@@ -251,7 +254,8 @@ on both versions. See the [upstream releases](https://github.com/FiloSottile/age
 The launcher rejects other tool versions, mismatched versions, and non-PQ
 identities/recipients. In 1.4 it also requests the upstream PQ-only policy;
 that environment setting was not available in 1.3.2.
-Use a fresh isolated directory outside the checkout. In Bash, run:
+For a fresh vault, create `.vault` in the repository and keep the identity and
+its recovery files outside the checkout. In Bash or Zsh, run:
 
 ```bash
 age --version
@@ -259,18 +263,19 @@ age-keygen --version
 umask 077
 set -o pipefail
 VAULT_ROOT="$(mktemp -d "$HOME/.booeluo-vault-test.XXXXXX")"
-mkdir -m 700 "$VAULT_ROOT/vault" "$VAULT_ROOT/keys" "$VAULT_ROOT/backups"
+mkdir -m 700 .vault "$VAULT_ROOT/keys" "$VAULT_ROOT/backups"
 age-keygen -pq | age -p -o "$VAULT_ROOT/keys/identity.age"
 export BOOELUO_WEB_VAULT_KEY_PROVIDER=passphrase
-export BOOELUO_WEB_VAULT_DIR="$VAULT_ROOT/vault"
+unset BOOELUO_WEB_VAULT_DIR
 export BOOELUO_WEB_VAULT_IDENTITY_FILE="$VAULT_ROOT/keys/identity.age"
 ```
 
 Stop if any command fails. Choose a strong, unique passphrase and keep it
 recoverable independently of the encrypted files. No plaintext identity file
-is intentionally written. The generated identity and vault paths must be
-absolute, canonical, outside the checkout, operator-owned, non-symlink, and
-private (files 0600, directories 0700). Do not overwrite an existing identity
+is intentionally written. The generated identity must stay outside the checkout and the vault. All vault
+and identity paths must be canonical, operator-owned, non-symlink and private
+(files 0600, directories 0700). Only the designated `.vault` directory and its
+approved ciphertext/locator/lock files may reside inside the checkout. Do not overwrite an existing identity
 or regenerate one to recover an existing vault. Record the two private paths
 locally so the same vault can be reopened. Keep a protected, independent
 backup of the identity. The passphrase-encrypted identity is protected by
@@ -342,7 +347,7 @@ must be available and unlocked, and may itself prompt through its normal
 UI. It is not protection against software running as that logged-in user.
 
 Install matching age tools and the Secret Service CLI for your distribution
-using [Requirements and installation](../README.md#install-encryption-tools-optional).
+using [Toolchain and platform installation](#toolchain-and-platform-installation).
 For example, Fedora packages the CLI in libsecret, Debian/Ubuntu in
 libsecret-tools, and Arch in libsecret. Verify `command -v secret-tool` and
 that your logged-in desktop session has a working Secret Service provider.
@@ -354,8 +359,8 @@ manual vault. In the same logged-in desktop session, run:
 
 ```bash
 umask 077
-export BOOELUO_WEB_VAULT_DIR="$HOME/.config/booeluo-frontend/keyring-vault"
-mkdir -p -m 700 "$BOOELUO_WEB_VAULT_DIR"
+mkdir -m 700 .vault
+unset BOOELUO_WEB_VAULT_DIR
 unset BOOELUO_WEB_VAULT_IDENTITY_FILE
 export BOOELUO_WEB_VAULT_KEY_PROVIDER=secret-service
 corepack yarn vault:maintenance init-keyring
@@ -370,8 +375,9 @@ not a key or password. Initialization refuses an existing locator or vault
 ciphertext. An interrupted setup may leave an unused keyring item; inspect
 the keyring before any manual removal. No startup or lookup failure creates
 or substitutes a key, and no missing desktop service falls back to a raw
-identity file. Keep the selected directory and provider environment for
-later launches; subsequent starts do not run init-keyring again.
+identity file. Keep the selected provider environment for later launches (and the directory
+variable only if overriding `.vault`); subsequent starts do not run
+init-keyring again.
 
 In the Connection Settings workspace the selected unlock mode is displayed.
 Use Initialize Vault, add or import profiles, and choose Apply & reconnect.
@@ -406,6 +412,32 @@ credentials.age. This re-encrypts the original registry for the new native
 PQ key. Stop all vault users first. Verify the new launch and recovery backup
 before retiring the old encrypted identity or vault. Never delete the only
 recoverable key.
+
+### Copy an existing vault to the repository
+
+Stop all processes using the original vault, preserve its current key-provider
+and directory exports, and run from the repository root:
+
+```bash
+corepack yarn vault:maintenance copy-to-repo
+unset BOOELUO_WEB_VAULT_DIR
+corepack yarn dev --live
+```
+
+Run the last two commands only after a successful copy. The destination
+`.vault` must not exist. This verifies the original encrypted registry and
+copies only ciphertext and, for Secret Service, its locator metadata. It does
+not copy a private key or the writer lock, generate a replacement identity,
+or delete the original. Preserve the original until the new location is
+verified, and keep an independent recovery backup. If the copy fails or leaves
+a partial destination, inspect it before launching; no existing destination
+is automatically replaced.
+
+The repository directory is ignored by Git, excluded from the Docker build
+context, and denied by the static HTTP policies and Vite filesystem rules.
+Do not force-add it, copy it into public or dist, or mount it into static
+Nginx. The explicit external directory override remains supported. Offline and
+legacy launches do not automatically opt in just because the directory exists.
 
 ### Automatic Unlock (protected secret file / headless preparation)
 
@@ -491,8 +523,8 @@ leave a stale lock. Stop all frontend and maintenance processes using this
 vault, inspect the recorded PID, and explicitly recover only a dead writer:
 
 ```bash
-cat "$BOOELUO_WEB_VAULT_DIR/.writer.lock"
-ps -p "$(cat "$BOOELUO_WEB_VAULT_DIR/.writer.lock")" -o pid,stat,comm
+cat "${BOOELUO_WEB_VAULT_DIR:-$PWD/.vault}/.writer.lock"
+ps -p "$(cat "${BOOELUO_WEB_VAULT_DIR:-$PWD/.vault}/.writer.lock")" -o pid,stat,comm
 corepack yarn vault:maintenance recover-lock
 ```
 
@@ -532,3 +564,98 @@ than test execution in the editing session. Use disposable profiles and
 synthetic data first, and verify guarded apply, active/uncertain-write refusal, lock/restart, wrong-passphrase failure,
 no credential readback, stale-tab rejection, old YAML compatibility,
 backup/restore and actual backend health before relying on it.
+
+
+## Toolchain and platform installation
+
+Install Node.js **24.18.0** using the
+[official versioned downloads](https://nodejs.org/download/release/v24.18.0/)
+for your OS/CPU, or a version manager such as [nvm](https://github.com/nvm-sh/nvm)
+on Linux/macOS/WSL. If nvm is already installed:
+
+```bash
+nvm install 24.18.0
+nvm use 24.18.0
+```
+
+On macOS the official .pkg installer is available; on Windows use the
+matching .msi installer. On Linux the official archive or a version manager
+avoids relying on a distribution's potentially different Node.js version.
+Verify downloaded distributions using the upstream checksums/signatures.
+
+Node.js 24's official distribution includes Corepack, but some distribution
+packages omit it. If `corepack --version` fails, install it using npm from
+your selected Node installation (prefer a user-owned toolchain):
+
+```bash
+npm install --global corepack
+```
+
+See [Corepack installation](https://github.com/nodejs/corepack#how-to-install)
+for installation-specific conflicts. Enable its Yarn shim, used by nested
+project scripts:
+
+```bash
+corepack enable
+git --version
+node --version
+corepack --version
+```
+
+After cloning, `corepack yarn --version` should report 4.19.0; Corepack
+obtains the pinned Yarn version from package.json. Do not install a separate
+global Yarn or replace the lockfile. Stop on failed commands or unexpected
+versions.
+
+### Install encryption tools (optional)
+
+Skip this section for Offline Mode or legacy YAML Live Mode.
+
+| System | age + age-keygen | Desktop automatic unlock |
+|---|---|---|
+| Fedora | `sudo dnf install age` | `sudo dnf install libsecret` |
+| Debian / Ubuntu / Linux Mint | `sudo apt update && sudo apt install age` | `sudo apt install libsecret-tools` |
+| Arch / Manjaro | `sudo pacman -S age` | `sudo pacman -S libsecret` |
+| macOS | `brew install age` or upstream binaries | Not implemented for macOS Keychain; use manual unlock |
+| Windows | Use Linux under WSL 2 for Managed Vault | Native Windows vault/keyring is not implemented |
+
+A Linux desktop must also have an active Secret Service implementation,
+such as GNOME Keyring or a compatible KDE/KWallet or KeePassXC setup.
+Installing the CLI alone does not provide an unlocked keyring. If the
+session has no working Secret Service, select manual unlock instead.
+
+**Check age versions before configuring the vault:**
+
+```bash
+age --version
+age-keygen --version
+```
+
+Both must report the same admitted version (1.3.2 or 1.4.0). A distro
+package can be older or newer than the admitted versions; do not bypass
+the check. If unavailable, download a matching OS/CPU archive from
+[age 1.3.2](https://github.com/FiloSottile/age/releases/tag/v1.3.2) or
+[age 1.4.0](https://github.com/FiloSottile/age/releases/tag/v1.4.0).
+Verify the archive against the upstream release checksum/proof, extract it,
+and place the included age and age-keygen executables in a trusted directory
+on PATH (for example ~/.local/bin on Linux/macOS). Ensure both resolve to
+the intended installation, not a mixed pair of binaries. For automatic
+unlock, also run `command -v secret-tool`.
+
+### Windows and platform limits
+
+Offline/legacy use on native Windows is not covered by current acceptance.
+The Managed Vault launcher explicitly requires POSIX filesystem ownership
+and permissions; native Windows vault support is absent. For a Linux-based
+evaluation on Windows, install [WSL 2](https://learn.microsoft.com/en-us/windows/wsl/install)
+from an administrator PowerShell with `wsl --install`, then follow the
+chosen Linux distribution's instructions inside WSL. Keep the repository
+and vault on the Linux filesystem, not a Windows-mounted drive. The
+backend must be reachable at numeric loopback from the actual launcher
+environment. WSL and macOS vault integration have not been acceptance-tested;
+the provider table describes intended modes, not verified platform support.
+
+For optional container evaluation, install
+[Docker Engine/Desktop with Compose](https://docs.docker.com/compose/install/)
+or [Podman](https://podman.io/docs/installation) with a working Compose
+provider. See [Containers](#containers).

@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { closeSync, fstatSync, fsyncSync, linkSync, lstatSync, openSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import type { Stats } from 'node:fs';
 import path from 'node:path';
 import { decodeVault, type VaultData } from './model.ts';
@@ -18,21 +18,23 @@ function contains(root: string, file: string): boolean {
   const rel = path.relative(root, file);
   return rel === '' || (!rel.startsWith('..' + path.sep) && rel !== '..' && !path.isAbsolute(rel));
 }
-function canonicalOutside(file: string, root: string): string {
-  if (!path.isAbsolute(file) || file !== path.resolve(file) || file.length > 4096 || /[\u0000-\u001f\u007f]/.test(file) || contains(root, file) || realpathSync(file) !== file) throw new Error('Use canonical absolute paths outside the frontend checkout.');
+function repositoryVaultDir(root: string): string { return path.join(root, '.vault'); }
+function canonicalOutside(file: string, root: string, allowRepositoryVault = false): string {
+  if (!path.isAbsolute(file) || file !== path.resolve(file) || file.length > 4096 || /[\u0000-\u001f\u007f]/.test(file) || (contains(root, file) && !allowRepositoryVault) || realpathSync(file) !== file) throw new Error('Use canonical absolute paths; only the designated repository vault may reside inside the checkout.');
   return file;
 }
 function privateMode(stat: Stats): boolean {
   return !stat.isSymbolicLink() && (stat.mode & 0o077) === 0 && typeof process.getuid === 'function' && stat.uid === process.getuid();
 }
-function protectedDir(dir: string, root: string): string {
-  canonicalOutside(dir, root);
+function protectedDir(dir: string, root: string, vault = false): string {
+  canonicalOutside(dir, root, vault && dir === repositoryVaultDir(root));
   const stat = lstatSync(dir);
   if (!stat.isDirectory() || !privateMode(stat)) throw new Error('Vault directory must be an operator-owned private directory (0700).');
   return dir;
 }
-function protectedFile(file: string, root: string, max: number): string {
-  canonicalOutside(file, root);
+function protectedFile(file: string, root: string, max: number, vault = false): string {
+  const local = vault && path.dirname(file) === repositoryVaultDir(root) && ['credentials.age', 'keyring.json', '.writer.lock'].includes(path.basename(file));
+  canonicalOutside(file, root, local);
   const stat = lstatSync(file);
   if (!stat.isFile() || !privateMode(stat) || stat.nlink !== 1 || stat.size <= 0 || stat.size > max) throw new Error('Vault and identity files must be private, bounded, regular files (0600).');
   return file;
@@ -60,7 +62,7 @@ function verifyTools(): void {
 }
 type KeyringLocator = { version: 1; id: string; recipientHash: string };
 function readLocator(file: string, root: string): KeyringLocator {
-  const value: unknown = JSON.parse(readFileSync(protectedFile(file, root, 1024), 'utf8'));
+  const value: unknown = JSON.parse(readFileSync(protectedFile(file, root, 1024, true), 'utf8'));
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid keyring locator.');
   const r = value as Record<string, unknown>;
   if (Object.keys(r).length !== 3 || r.version !== 1 || typeof r.id !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(r.id) || typeof r.recipientHash !== 'string' || !/^[0-9a-f]{64}$/.test(r.recipientHash)) throw new Error('Invalid keyring locator.');
@@ -70,15 +72,17 @@ function readLocator(file: string, root: string): KeyringLocator {
  * A configuration check validates paths and metadata, not the desktop keyring.
  */
 export function resolveVaultPaths(root: string, env: NodeJS.ProcessEnv = process.env, allowUnprovisioned = false): VaultPaths | null {
-  const dir = env.BOOELUO_WEB_VAULT_DIR;
+  const override = env.BOOELUO_WEB_VAULT_DIR;
   const identity = env.BOOELUO_WEB_VAULT_IDENTITY_FILE;
   const mode = env.BOOELUO_WEB_VAULT_KEY_PROVIDER;
-  if (dir === undefined && identity === undefined && mode === undefined) return null;
-  if (!dir || process.platform === 'win32') throw new Error('Managed vault requires a private directory on a POSIX host.');
+  // Merely having a local vault never opts a legacy/offline launch into it.
+  if (override === undefined && identity === undefined && mode === undefined) return null;
+  if (process.platform === 'win32' || override === '') throw new Error('Managed vault requires a private directory on a POSIX host.');
   const canonicalRoot = realpathSync(root);
-  protectedDir(dir, canonicalRoot);
+  const dir = override ?? repositoryVaultDir(canonicalRoot);
+  protectedDir(dir, canonicalRoot, true);
   const file = path.join(dir, 'credentials.age');
-  if (!absent(file)) protectedFile(file, canonicalRoot, maxCiphertext);
+  if (!absent(file)) protectedFile(file, canonicalRoot, maxCiphertext, true);
   const provider = mode ?? 'passphrase';
   let source: IdentitySource;
   if (provider === 'secret-service') {
@@ -116,10 +120,10 @@ function atomicPrivateFile(file: string, bytes: Buffer, createOnly: boolean): vo
  * A live PID, a reused PID, unreadable metadata or an unexpected file fails closed.
  */
 export function recoverWriterLock(paths: VaultPaths): boolean {
-  protectedDir(paths.dir, paths.root);
+  protectedDir(paths.dir, paths.root, true);
   const lock = path.join(paths.dir, '.writer.lock');
   if (absent(lock)) return false;
-  protectedFile(lock, paths.root, 32);
+  protectedFile(lock, paths.root, 32, true);
   const original = lstatSync(lock);
   const raw = readFileSync(lock, 'utf8');
   if (!/^[1-9][0-9]{0,9}\n$/.test(raw)) throw new Error('Writer lock has invalid PID metadata; inspect it manually while all vault users are stopped.');
@@ -138,6 +142,7 @@ export function recoverWriterLock(paths: VaultPaths): boolean {
   return true;
 }
 function acquire(paths: VaultPaths): () => void {
+  protectedDir(paths.dir, paths.root, true);
   const lock = path.join(paths.dir, '.writer.lock');
   let fd: number;
   try { fd = openSync(lock, 'wx', 0o600); }
@@ -236,7 +241,7 @@ export function exportRecoveryIdentity(paths: VaultPaths, destination: string): 
   try {
     close = acquire(paths);
     if (!absent(paths.file)) {
-      const plaintext = age('age', ['-d', '-i', '-', protectedFile(paths.file, paths.root, maxCiphertext)], selected.identity, false, true);
+      const plaintext = age('age', ['-d', '-i', '-', protectedFile(paths.file, paths.root, maxCiphertext, true)], selected.identity, false, true);
       try { decodeVault(plaintext); } finally { plaintext.fill(0); }
     }
     const encrypted = age('age', ['-p'], selected.identity, true);
@@ -252,7 +257,8 @@ export interface VaultStore {
 /** Obtain the selected key only at explicit launch or maintenance. No key
  * or passphrase is accepted over HTTP. Retain only the public recipient.
  */
-export function openVault(paths: VaultPaths, restoreSource?: string): { store: VaultStore; initial: VaultData | null } {
+type OpenVaultStore = VaultStore & { copyToRepository(): void };
+export function openVault(paths: VaultPaths, restoreSource?: string): { store: OpenVaultStore; initial: VaultData | null } {
   // An interrupted terminal prompt must not leave a writer lock behind.
   // Check an existing lock before prompting; acquire atomically only after
   // successful identity decryption and validation, before reading the vault.
@@ -271,17 +277,17 @@ export function openVault(paths: VaultPaths, restoreSource?: string): { store: V
     let initial: VaultData | null = null;
     const source = restoreSource ?? (existing ? paths.file : undefined);
     if (source !== undefined) {
-      const safe = protectedFile(source, paths.root, maxCiphertext);
+      const safe = protectedFile(source, paths.root, maxCiphertext, restoreSource === undefined && source === paths.file);
       const ciphertext = readFileSync(safe);
       if (existing) expected = digest(ciphertext);
       const plaintext = age('age', ['-d', '-i', '-', safe], identity, false, true);
       try { initial = decodeVault(plaintext); } finally { plaintext.fill(0); }
     }
     function checkDisk(): void {
-      protectedDir(paths.dir, paths.root);
-      if (expected === null ? !absent(paths.file) : absent(paths.file) || digest(readFileSync(protectedFile(paths.file, paths.root, maxCiphertext))) !== expected) throw new Error('Vault changed outside this writer. Restart and inspect; do not retry blindly.');
+      protectedDir(paths.dir, paths.root, true);
+      if (expected === null ? !absent(paths.file) : absent(paths.file) || digest(readFileSync(protectedFile(paths.file, paths.root, maxCiphertext, true))) !== expected) throw new Error('Vault changed outside this writer. Restart and inspect; do not retry blindly.');
     }
-    const store: VaultStore = {
+    const store: OpenVaultStore = {
       save(data) {
         checkDisk();
         const plaintext = Buffer.from(JSON.stringify(data), 'utf8');
@@ -297,8 +303,25 @@ export function openVault(paths: VaultPaths, restoreSource?: string): { store: V
         checkDisk();
         if (expected === null || !path.isAbsolute(destination) || path.resolve(destination) !== destination || contains(paths.root, destination) || contains(paths.dir, destination) || !absent(destination)) throw new Error('Choose a new absolute backup file outside the checkout and vault.');
         protectedDir(path.dirname(destination), paths.root);
-        const encrypted = readFileSync(protectedFile(paths.file, paths.root, maxCiphertext));
+        const encrypted = readFileSync(protectedFile(paths.file, paths.root, maxCiphertext, true));
         atomicPrivateFile(destination, encrypted, true);
+      },
+      copyToRepository() {
+        checkDisk();
+        if (expected === null) throw new Error('No existing vault ciphertext to copy.');
+        const target = repositoryVaultDir(paths.root);
+        if (paths.dir === target || !absent(target)) throw new Error('Repository .vault must not exist. Existing data is never replaced.');
+        // Preserve the original identity and copy only validated ciphertext
+        // and locator metadata. Never copy an identity or a writer lock.
+        const ciphertext = readFileSync(protectedFile(paths.file, paths.root, maxCiphertext, true));
+        if (digest(ciphertext) !== expected) throw new Error('Source vault changed during copy.');
+        const locator = paths.source.kind === 'secret-service' ? readLocator(paths.source.locator, paths.root) : null;
+        if (locator && locator.recipientHash !== digest(Buffer.from(recipient, 'utf8'))) throw new Error('Source keyring locator changed during copy.');
+        mkdirSync(target, { mode: 0o700 });
+        protectedDir(target, paths.root, true);
+        atomicPrivateFile(path.join(target, 'credentials.age'), ciphertext, true);
+        if (locator) atomicPrivateFile(path.join(target, 'keyring.json'), Buffer.from(JSON.stringify(locator) + '\n', 'utf8'), true);
+        syncDir(paths.root);
       },
       close,
     };

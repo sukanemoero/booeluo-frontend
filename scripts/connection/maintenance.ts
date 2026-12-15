@@ -2,7 +2,7 @@ import { ROOT } from '../launch.ts';
 import { exportRecoveryIdentity, initializeKeyring, openVault, recoverWriterLock, resolveVaultPaths } from './age-vault.ts';
 
 function usage(): never {
-  throw new Error('Usage: vault:maintenance init-keyring | recover-lock | export-identity <new-encrypted-file> | backup <new-file> | restore <backup-file> | rotate <new-directory> <new-encrypted-identity> | rotate-keyring <initialized-new-directory> | rotate-secret-file <new-directory> <new-secret-file>. Stop all vault users first.');
+  throw new Error('Usage: vault:maintenance init-keyring | recover-lock | copy-to-repo | export-identity <new-encrypted-file> | backup <new-file> | restore <backup-file> | rotate <new-directory> <new-encrypted-identity> | rotate-keyring <initialized-new-directory> | rotate-secret-file <new-directory> <new-secret-file>. Stop all vault users first.');
 }
 function main(): void {
   const [action, argument, newIdentity, ...extra] = process.argv.slice(2);
@@ -15,6 +15,15 @@ function main(): void {
   }
   if (action === 'recover-lock' && argument === undefined) {
     console.log(recoverWriterLock(paths) ? 'Removed a dead writer lock; vault and identity were not changed.' : 'No writer lock exists.');
+    return;
+  }
+  if (action === 'copy-to-repo' && argument === undefined) {
+    const opened = openVault(paths);
+    try {
+      if (!opened.initial) throw new Error('No existing vault to copy.');
+      opened.store.copyToRepository();
+      console.log('Copied the vault to repository .vault; original retained. Unset BOOELUO_WEB_VAULT_DIR to select the copy, and verify before retiring the original.');
+    } finally { opened.store.close(); }
     return;
   }
   if (!argument || extra.length) usage();

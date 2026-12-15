@@ -116,8 +116,13 @@ do not expose it remotely or use it with production data.
 
 ## Managed local connection vault (candidate)
 
-Explicit managed Live Mode requires a separately passphrase-protected age
-native PQ identity and private external vault directory. Profile content,
+Explicit managed Live Mode requires a native PQ identity from the selected
+key provider and a private vault directory. The repository's `.vault/` is the
+only permitted in-checkout vault location; an explicit external directory is
+also supported. The private identity remains outside the checkout or in the
+system keyring. The local directory is Git-ignored, excluded from the Docker
+build context, and denied by the development and static HTTP policies. Never
+force-add it, put it in public or dist, or mount it into static Nginx. Profile content,
 including destination and both tokens, is encrypted together with the native
 hybrid ML-KEM-768 + X25519 recipient. Matching age/age-keygen 1.3.2 and 1.4.0
 are admitted; explicit native PQ identity and recipient checks remain required.
@@ -162,7 +167,9 @@ The secret-file provider reads an external restrictive regular native
 identity file; deployment must protect the read-only secret mount and keep
 it separate from writable ciphertext. No host D-Bus mount is required.
 The operator must maintain an independent encrypted identity backup and
-ciphertext backup. Keep a single writer on a single host/PID namespace;
+ciphertext backup outside the checkout. The explicit copy-to-repo command
+verifies the source and copies ciphertext and locator only to a new directory;
+it retains the original and never copies a key or lock. Keep a single writer on a single host/PID namespace;
 never infer a writer is dead from a different container namespace. No
 container live networking, external listener or new backend permission is
 authorized by these providers. All provider acceptance remains pending.

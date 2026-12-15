@@ -22,3 +22,6 @@ conf/*.local.json
 conf/*.local.yaml
 conf/*.local.yml
 **/*.log
+# Never send the local encrypted vault to the build context.
+.vault
+.vault/**
