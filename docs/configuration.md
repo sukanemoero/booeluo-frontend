@@ -217,3 +217,138 @@ Master key, destination allowlist, native budget policy and runtime enablement
 are backend deployment settings; they are never added to public frontend
 runtime configuration. Provider API keys are submitted only to the explicit
 write-only credential endpoint and are not stored in the browser.
+
+
+## Managed connection vault (unverified candidate)
+
+The dedicated `/system/connection` page is opened using the gear at the right
+of the **Server Status** page title. The existing top-bar status link still opens
+the system workspace. Offline Mode and legacy YAML Live Mode remain supported;
+the gear shows setup instructions when managed mode is not enabled.
+
+Managed Live Mode is explicit: on a trusted POSIX host, select both
+`BOOELUO_WEB_VAULT_DIR` and `BOOELUO_WEB_VAULT_IDENTITY_FILE` in the shell,
+then launch with `--live`. These are not dotenv or browser settings. The
+vault is independent of the backend's own Managed AI credential registry.
+It stores at most 16 named connection profiles (URL, Client Token, optional
+Admin Token), including the next-launch selection, in a versioned encrypted
+file. All profile edits require the observed vault revision. No token is
+returned by the management API. The backend URL remains numeric loopback
+HTTP; this is not remote HTTPS support or multi-user authentication.
+
+### Initialize a disposable vault
+
+Use age and age-keygen **v1.4.0** from a trusted installation; verify both
+versions. The native key generation default is hybrid ML-KEM-768 + X25519.
+See the [age release](https://github.com/FiloSottile/age/releases/tag/v1.4.0).
+The launcher requires exactly this version and refuses incompatible keys.
+Use a fresh isolated directory outside the checkout. In Bash, run:
+
+```bash
+age --version
+age-keygen --version
+umask 077
+set -o pipefail
+VAULT_ROOT="$(mktemp -d "$HOME/.booeluo-vault-test.XXXXXX")"
+mkdir -m 700 "$VAULT_ROOT/vault" "$VAULT_ROOT/keys" "$VAULT_ROOT/backups"
+age-keygen | age -p -o "$VAULT_ROOT/keys/identity.age"
+export BOOELUO_WEB_VAULT_DIR="$VAULT_ROOT/vault"
+export BOOELUO_WEB_VAULT_IDENTITY_FILE="$VAULT_ROOT/keys/identity.age"
+```
+
+Stop if any command fails. Choose a strong, unique passphrase and keep it
+recoverable independently of the encrypted files. No plaintext identity file
+is intentionally written. The generated identity and vault paths must be
+absolute, canonical, outside the checkout, operator-owned, non-symlink, and
+private (files 0600, directories 0700). Do not overwrite an existing identity
+or regenerate one to recover an existing vault. Record the two private paths
+locally so the same vault can be reopened. Keep a protected, independent
+backup of the identity. The passphrase-encrypted identity is protected by
+age's symmetric password-based encryption, while the profile ciphertext
+uses the native hybrid PQ recipient.
+
+Keep the existing local frontend configuration and environment selection.
+Start in the same trusted interactive terminal:
+
+```bash
+export BOOELUO_WEB_ADMIN_WRITES=0
+corepack yarn config:check --live
+corepack yarn dev --live
+```
+
+The managed config check only checks paths and tool versions, not decryption
+or connectivity. At launch, enter the identity passphrase into age in the
+terminal. Open the printed numeric-loopback URL and go to System → the gear
+at the right of Server Status (or `/system/connection`). Initialize Vault,
+then add a connection with the actual Processing API URL and Client Token.
+Optionally supply the Admin Token. If the launcher already has the legacy
+backend URL and external Client Token file, the explicit import action can
+copy that fixed configuration instead; it never deletes the original files.
+
+Save the profile, explicitly test its connection if desired, then select it
+for the next launch. The probe uses only the fixed liveness/jobs/workers
+read endpoints and returns bounded status observations. It does not verify
+inference or grant permission. No provider calls or uploads are made.
+
+Stop the frontend and restart with the same environment and `--live`.
+Close the old browser tabs and use a fresh load of the printed URL. Ensure
+any pending uploads were reconciled before restarting: unsent file bytes
+are not durable. A random per-launch API/media namespace rejects stale
+managed tabs after restart. There is no in-place backend switch. Replacing
+or removing the running profile's credentials stops new proxied requests
+until restart; it cannot recall already dispatched requests or revoke tokens
+at the backend. Locking clears the manager's references to the unlocked
+registry and stops new proxied requests; restart in a trusted terminal to
+unlock again. In-flight requests and JavaScript heap copies are not guaranteed
+to be erased by lock.
+
+The ordinary client/admin route allowlists and backend authorization still
+apply. The same separate shell admin-write opt-in is required for backend
+admin mutations; adding an Admin Token does not enable it. To return to
+legacy Live Mode, stop and unset both vault variables. Do not delete the vault
+or identity. Offline Mode never opens either private path.
+
+### Backup, restore and rotate
+
+Stop all processes using the vault before maintenance. With the same vault
+environment, create a new encrypted backup file in a separate private
+directory:
+
+```bash
+corepack yarn vault:maintenance backup "$VAULT_ROOT/backups/credentials.age"
+```
+
+The backup contains the existing ciphertext, not plaintext. Restore to a
+fresh empty private vault directory using the matching original identity
+and its passphrase; set `BOOELUO_WEB_VAULT_DIR` to the fresh directory first.
+
+```bash
+corepack yarn vault:maintenance restore "$VAULT_ROOT/backups/credentials.age"
+```
+
+To rotate, create a new passphrase-protected native PQ identity and a fresh
+private vault directory. Leave the current vault and identity selected in
+the environment, then run:
+
+```bash
+corepack yarn vault:maintenance rotate /absolute/new-vault-directory /absolute/new-identity.age
+```
+
+Substitute actual canonical paths. Rotation decrypts the old vault and
+writes new ciphertext using the new identity; neither old file is removed.
+Verify the restored/rotated launch before changing the selected paths or
+retiring old backups. If an interrupted writer left a lock, inspect the
+process and files first; there is no automatic deletion or replacement.
+The encrypted file is not a signature proving who wrote it: local filesystem
+ownership and protection remain required. Do not use this candidate on an
+untrusted shared host. No Windows, container Live Mode, OS keychain, remote
+listener, or PQ TLS transport is added.
+
+### Acceptance status
+
+This implementation has not been built, typechecked, unit-tested, or
+browser/live-tested at delivery. The owner requested local testing rather
+than test execution in the editing session. Use disposable profiles and
+synthetic data first, and verify lock/restart, wrong-passphrase failure,
+no credential readback, stale-tab rejection, old YAML compatibility,
+backup/restore and actual backend health before relying on it.

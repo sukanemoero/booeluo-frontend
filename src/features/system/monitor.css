@@ -14,3 +14,5 @@
 .system-workspace .monitor-capacity progress {grid-column:1/-1;width:100%;accent-color:var(--good)}
 .system-workspace .monitor-capacity small {grid-column:1/-1}
 @media(max-width:520px){.system-workspace .monitor-capacity{grid-template-columns:minmax(0,1fr)}.system-workspace .monitor-latency{min-width:0}.system-workspace .monitor-latency span{flex:1 1 0;min-width:1px;max-width:5px}}
+
+.system-connection-gear { display:inline-flex; align-items:center; justify-content:center; flex:none; width:2.5rem; height:2.5rem; }

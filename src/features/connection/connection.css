@@ -8,4 +8,3 @@
 .connection-editor input:not([type=checkbox]),.connection-workspace section > label input { width:100%; box-sizing:border-box; }
 .connection-probe { display:grid; grid-template-columns:max-content 1fr; gap:.25rem .75rem; }
 .connection-probe dd { margin:0; }
-.system-connection-gear { display:inline-flex; align-items:center; justify-content:center; flex:none; width:2.5rem; height:2.5rem; }

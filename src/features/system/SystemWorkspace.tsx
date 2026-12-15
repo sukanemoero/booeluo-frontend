@@ -8,7 +8,6 @@ import type { OperationsMaintenanceAPI } from './maintenance.ts';
 import { useState } from 'react';
 import { Link } from '../../shared/navigation.tsx';
 import { Icon } from '../../shared/ui/Icon.tsx';
-import '../connection/connection.css';
 import { Notice, PageHeader } from '../../shared/ui/common.tsx';
 import { WrappingTabs } from '../../shared/ui/Information.tsx';
 import { SystemPage } from './pages.tsx';

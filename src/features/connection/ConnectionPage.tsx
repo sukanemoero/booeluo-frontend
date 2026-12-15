@@ -106,7 +106,7 @@ export function ConnectionPage({ api }: { api: ConnectionAPI | null }) {
         {snapshot.state === 'unlocked' && <>
           <section className="panel panel-body">
             <div className="connection-section-heading"><h2>Connection Profiles</h2><button className="button primary" disabled={!enabled || snapshot.profiles.length >= 16} onClick={()=>setEditor('new')}>新增連線</button></div>
-            <p className="muted small">可保存多組連線，同一啟動程序只使用原先選定的 Profile。切換或修改生效中的憑證須重啟。</p>
+            <p className="muted small">可保存多組連線，同一啟動程序只使用原先選定的 Profile。切換須重啟；替換或移除本次連線的憑證將停止新的後端請求，直到重啟。</p>
             {!snapshot.profiles.length && <p>尚無已保存的連線。</p>}
             {snapshot.profiles.map(p=><article className="connection-profile" key={p.id}>
               <div className="connection-section-heading"><h3><Icon name="server" />{p.name}</h3><div className="button-row">{snapshot.runningId===p.id && <Badge tone="good">本次連線</Badge>}{snapshot.activeId===p.id && <Badge tone="neutral">下次啟動</Badge>}</div></div>
@@ -115,7 +115,7 @@ export function ConnectionPage({ api }: { api: ConnectionAPI | null }) {
                 <button className="button" disabled={!enabled} onClick={()=>setEditor(p)}>編輯憑證</button>
                 <button className="button" disabled={!enabled} onClick={()=>confirm('將使用這組設定的 Token，對指定的本機位址執行唯讀認證探測。確定？',{action:'test',id:p.id})}>測試連線</button>
                 <button className="button" disabled={!enabled || snapshot.activeId===p.id} onClick={()=>confirm('選為下次啟動的連線，不會即時切換目前 Gateway。確定？',{action:'select',id:p.id})}>選為下次連線</button>
-                <button className="button" disabled={!enabled} onClick={()=>confirm('移除這組已保存的連線？此操作不會刪除後端資料或撤銷後端 Token。',{action:'remove',id:p.id})}>移除</button>
+                <button className="button" disabled={!enabled} onClick={()=>confirm('移除這組已保存的連線？若為本次連線，將停止新的後端請求。此操作不會刪除後端資料或撤銷後端 Token。',{action:'remove',id:p.id})}>移除</button>
               </div>
               {snapshot.probe?.id===p.id && <dl className="connection-probe"><dt>Health</dt><dd>{probeLabels[snapshot.probe.health]}</dd><dt>Client</dt><dd>{probeLabels[snapshot.probe.client]}</dd><dt>Admin</dt><dd>{probeLabels[snapshot.probe.admin]}</dd></dl>}
             </article>)}

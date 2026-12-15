@@ -28,7 +28,7 @@ export function token(value: unknown): string {
 }
 export function endpoint(value: unknown, frontendPort = 0): string {
   if (typeof value !== 'string') throw new ConnectionError('invalid_backend_endpoint');
-  try { return parseUpstream(value, frontendPort).origin; }
+  try { const target = parseUpstream(value, frontendPort); return 'http://127.0.0.1:' + (target.port || '80'); }
   catch { throw new ConnectionError('invalid_backend_endpoint'); }
 }
 export function decodeVault(bytes: Buffer): VaultData {

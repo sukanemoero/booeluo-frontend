@@ -58,7 +58,15 @@ export function createConnectionManager(port: number, root: string, legacyEnv: N
   });
   function lock(): void { locked = true; data = null; gateway = null; }
   function commit(next: VaultData): void {
-    try { store.save(next); data = next; }
+    try {
+      store.save(next);
+      // Never retain an old credential for new requests after replacing or
+      // deleting its running profile. Other profile edits cannot retarget it.
+      const current = next.profiles.find(p => p.id === runningId);
+      const previous = data?.profiles.find(p => p.id === runningId);
+      if (gateway && (!current || !previous || current.url !== previous.url || current.clientToken !== previous.clientToken || current.adminToken !== previous.adminToken)) gateway = null;
+      data = next;
+    }
     catch { failed = true; lock(); throw new ConnectionError('connection_vault_write_failed', 503); }
   }
   async function mutate(req: IncomingMessage, res: ServerResponse): Promise<void> {

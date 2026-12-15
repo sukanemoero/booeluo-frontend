@@ -112,3 +112,27 @@ No provider request runs on page load, refresh, or tab change. Test
 cancellation does not establish recall of an already dispatched request or
 charge. The implementation has not passed build/privacy or live acceptance;
 do not expose it remotely or use it with production data.
+
+
+## Managed local connection vault (candidate)
+
+Explicit managed Live Mode requires a separately passphrase-protected age
+native PQ identity and private external vault directory. Profile content,
+including destination and both tokens, is encrypted together with the native
+hybrid ML-KEM-768 + X25519 recipient. The process does not expose an identity
+or token readback endpoint. Management is bounded, same-origin and direct
+loopback only, using a fixed local route; existing backend proxy admission
+and admin-write gates are unchanged. A user may explicitly enter replacement
+tokens; a changed destination cannot inherit its predecessor's tokens.
+The operator can select a different profile for restart only. Managed
+requests use a per-launch namespace. Removing/replacing running credentials
+or locking stops new proxied requests, but does not recall in-flight
+requests, revoke backend tokens, or guarantee JavaScript heap zeroization.
+
+The trusted local-process assumption remains: an unlocked gateway can use
+the credentials and same-user malware can access memory or invoke local
+operations. age provides confidentiality and ciphertext integrity, not
+authenticated writer identity or rollback protection. Protect the identity,
+passphrase, ciphertext and backups. Do not forward the frontend listener
+or use a remote upstream without a separately reviewed design. This candidate
+is not acceptance-tested; see the managed connection vault instructions.

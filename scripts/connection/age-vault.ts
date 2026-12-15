@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, fstatSync, fsyncSync, linkSync, lstatSync, openSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import type { Stats } from 'node:fs';
 import path from 'node:path';
 import { decodeVault, type VaultData } from './model.ts';
 
@@ -20,7 +21,7 @@ function canonicalOutside(file: string, root: string): string {
   if (!path.isAbsolute(file) || file !== path.resolve(file) || file.length > 4096 || /[\u0000-\u001f\u007f]/.test(file) || contains(root, file) || realpathSync(file) !== file) throw new Error('Use canonical absolute paths outside the frontend checkout.');
   return file;
 }
-function privateMode(stat: ReturnType<typeof lstatSync>): boolean {
+function privateMode(stat: Stats): boolean {
   return !stat.isSymbolicLink() && (stat.mode & 0o077) === 0 && typeof process.getuid === 'function' && stat.uid === process.getuid();
 }
 function protectedDir(dir: string, root: string): string {

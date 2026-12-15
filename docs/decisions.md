@@ -60,3 +60,19 @@ historical `SOURCE-MANIFEST.sha256` is not a checksum manifest of the current
 candidate. Original Project knowledge remains unchanged.
 
 The parity candidate extends reviewed administrator operations with explicit lifecycle scan, writeback plan/run/reconcile and bounded JSON export. Production acceptance is pending. CSV export and operator lifecycle confirmation remain deferred.
+
+
+### Managed local connection candidate (2026-12-15)
+
+The owner selected an icon-only gear at the far right of the Server Status
+page header, opening a separate Connection Settings workspace. The top-bar
+status link, sidebar and general UI preferences remain unchanged. The
+managed connection implementation adds an explicit, local age v1.4.0
+hybrid-PQ vault mode for connection profiles; default Offline Mode and
+legacy Live Mode are preserved. It pins one connection per process, requires
+restart to select another, and scopes browser requests to that launch.
+The private identity is separately passphrase-protected. The vault is not
+an authentication service or part of the backend provider registry.
+Remote direct endpoints, hot switching, OS keychain, public hosting,
+container Live Mode, and PQ TLS remain outside this delivery. Implementation
+and all acceptance results remain unverified. See Configuration.

@@ -43,7 +43,7 @@ export function readLegacyConnection(port: number, root: string, env: NodeJS.Pro
   const client = tokenFile(env.BOOELUO_API_CLIENT_TOKEN_FILE, root, true, 'backend.clientTokenFile / BOOELUO_API_CLIENT_TOKEN_FILE');
   const admin = tokenFile(env.BOOELUO_API_ADMIN_TOKEN_FILE, root, false, 'backend.adminTokenFile / BOOELUO_API_ADMIN_TOKEN_FILE');
   if (!client) throw new Error('Client token required.');
-  return { url: target.origin, clientToken: client, adminToken: admin };
+  return { url: 'http://127.0.0.1:' + (target.port || '80'), clientToken: client, adminToken: admin };
 }
 /** Fixed upstream, server-side credentials, no redirects, cookies or generic forwarding. */
 export function createLocalGateway(port: number, root: string, env: NodeJS.ProcessEnv = process.env, connection?: LocalConnection) {
