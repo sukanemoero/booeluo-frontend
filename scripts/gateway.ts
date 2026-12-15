@@ -6,10 +6,23 @@ import path from 'node:path';
 import { classifyGatewayRoute, isLocalRequest, bodyPolicy } from './gateway-policy.ts';
 export { classifyGatewayRoute, isLocalRequest } from './gateway-policy.ts';
 export function parseUpstream(value: string, frontendPort: number): URL {
+  // A container may store exactly the reviewed API alias, never an
+  // arbitrary DNS name or URL. Legacy numeric loopback remains decodable
+  // for non-destructive migrations, but cannot be contacted in a container.
+  if (value === 'http://booeluo-api:8080') return new URL(value);
   if (!/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}\/?$/.test(value)) throw new Error('Live Mode requires backend.url or BOOELUO_API_URL: an explicit loopback HTTP address and port.');
   const target = new URL(value);
   const port = Number(target.port || '80');
   if (port < 1 || port > 65535 || port === frontendPort) throw new Error('Invalid or self-referencing backend port.');
+  return target;
+}
+/** Fixed, deployment-selected transport policy. Never route a migrated
+ * host-loopback credential to a service in the container namespace. */
+export function connectUpstream(value: string, port: number): URL {
+  const target = parseUpstream(value, port);
+  if (process.env.BOOELUO_GATEWAY_CONTAINER === '1') {
+    if (process.env.BOOELUO_GATEWAY_BACKEND_ENABLED !== '1' || target.hostname !== 'booeluo-api' || target.port !== '8080') throw new Error('Connect the dedicated backend API network and select http://booeluo-api:8080.');
+  } else if (target.hostname !== '127.0.0.1') throw new Error('Host mode requires numeric loopback.');
   return target;
 }
 function withinCheckout(root: string, file: string): boolean {
@@ -39,16 +52,16 @@ function fail(res: ServerResponse, status: number, code: string) {
 }
 export type LocalConnection = { url: string; clientToken: string; adminToken: string | null };
 export function readLegacyConnection(port: number, root: string, env: NodeJS.ProcessEnv): LocalConnection {
-  const target = parseUpstream(env.BOOELUO_API_URL ?? '', port);
+  const target = connectUpstream(env.BOOELUO_API_URL ?? '', port);
   const client = tokenFile(env.BOOELUO_API_CLIENT_TOKEN_FILE, root, true, 'backend.clientTokenFile / BOOELUO_API_CLIENT_TOKEN_FILE');
   const admin = tokenFile(env.BOOELUO_API_ADMIN_TOKEN_FILE, root, false, 'backend.adminTokenFile / BOOELUO_API_ADMIN_TOKEN_FILE');
   if (!client) throw new Error('Client token required.');
-  return { url: 'http://127.0.0.1:' + (target.port || '80'), clientToken: client, adminToken: admin };
+  return { url: 'http://' + target.hostname + ':' + (target.port || '80'), clientToken: client, adminToken: admin };
 }
 /** Fixed upstream, server-side credentials, no redirects, cookies or generic forwarding. */
 export function createLocalGateway(port: number, root: string, env: NodeJS.ProcessEnv = process.env, connection?: LocalConnection) {
   const selected = connection ?? readLegacyConnection(port, root, env);
-  const target = parseUpstream(selected.url, port);
+  const target = connectUpstream(selected.url, port);
   const client = selected.clientToken;
   const admin = selected.adminToken;
   const adminWriteFlag = env.BOOELUO_WEB_ADMIN_WRITES;
@@ -73,7 +86,7 @@ export function createLocalGateway(port: number, root: string, env: NodeJS.Proce
     if (pathname === '/v1/frontend/diagnostics') {
       if (raw !== pathname) { fail(res, 400, 'invalid_path'); return true; }
       res.writeHead(200, jsonHeaders);
-      res.end(req.method === 'HEAD' ? undefined : JSON.stringify({ backend_endpoint: 'http://127.0.0.1:' + (target.port || '80'), admin_writes_enabled: adminWrites }));
+      res.end(req.method === 'HEAD' ? undefined : JSON.stringify({ backend_endpoint: 'http://' + target.hostname + ':' + (target.port || '80'), admin_writes_enabled: adminWrites }));
       return true;
     }
     const headers: Record<string, string> = { ...body.headers, Accept: route.response === 'media' ? 'image/png,image/jpeg,image/gif,image/webp' : route.response === 'events' ? 'text/event-stream' : 'application/json' };

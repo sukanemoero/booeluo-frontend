@@ -13,7 +13,7 @@ export function readConnection(value: unknown): ConnectionSnapshot {
   if (data.state !== 'locked' && data.state !== 'unlocked' && data.state !== 'uninitialized') return invalidResponse();
   const profiles = array(data.profiles).map(value => {
     const p = record(value), name = string(p.name), url = string(p.url);
-    if (!name.trim() || name.length > 80 || !/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/.test(url)) return invalidResponse();
+    if (!name.trim() || name.length > 80 || (!/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/.test(url) && url !== 'http://booeluo-api:8080')) return invalidResponse();
     return { id: uuid(p.id), name, url, clientConfigured: bool(p.clientConfigured), adminConfigured: bool(p.adminConfigured) };
   });
   if (profiles.length > 16) return invalidResponse();

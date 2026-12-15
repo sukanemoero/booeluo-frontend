@@ -1,0 +1,29 @@
+x-vault-env: &vault-env
+  BOOELUO_WEB_VAULT_DIR: /var/lib/booeluo
+  BOOELUO_WEB_VAULT_KEY_PROVIDER: secret-file
+  BOOELUO_WEB_VAULT_IDENTITY_FILE: /run/booeluo-keys/identity
+services:
+  gateway:
+    environment:
+      <<: *vault-env
+      BOOELUO_DEPLOY_MODE: live
+    volumes:
+      - vault-data:/var/lib/booeluo
+      - vault-key:/run/booeluo-keys:ro
+  vault-init:
+    profiles: [maintenance]
+    image: ${BOOELUO_GATEWAY_IMAGE:-localhost/booeluo/frontend-gateway:0.3.0-compose}
+    network_mode: none
+    command: [apps/gateway/init.ts]
+    environment: *vault-env
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - vault-data:/var/lib/booeluo
+      - vault-key:/run/booeluo-keys
+volumes:
+  vault-data: {}
+  vault-key: {}

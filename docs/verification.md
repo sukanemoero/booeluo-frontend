@@ -1,5 +1,14 @@
 # Verification
 
+## Compose-first gateway and Caddy (candidate)
+
+Independent Caddy and Node gateway images use pinned upstream digests, a
+private shared network namespace and separate data/key volumes. Only the
+explicit dedicated backend API alias is permitted for container requests.
+The Node, Caddy, Corepack and age version pins are recorded in versions.lock.json.
+No container engine or npm registry was available in the editing environment.
+Docker and Podman acceptance, image builds and dependency upgrades remain pending.
+
 ## SQLite vault and persistence port (candidate)
 
 The encrypted registry now uses the SQLite adapter with a schema version,

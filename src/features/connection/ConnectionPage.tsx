@@ -12,7 +12,7 @@ const probeLabels: Record<ProbeState, string> = { accepted: '已取得有效回�
 
 function ProfileEditor({ profile, busy, onSave, onCancel }: { profile: ProfileSummary | null; busy: boolean; onSave: (action: Command) => void; onCancel: () => void }) {
   const form = useRef<HTMLFormElement>(null);
-  const [url, setUrl] = useState(profile?.url ?? 'http://127.0.0.1:46273');
+  const [url, setUrl] = useState(profile?.url ?? '');
   const [removeAdmin, setRemoveAdmin] = useState(false);
   const changed = !!profile && url !== profile.url;
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -32,8 +32,8 @@ function ProfileEditor({ profile, busy, onSave, onCancel }: { profile: ProfileSu
   return <form ref={form} onSubmit={submit} className="panel panel-body connection-editor" autoComplete="off">
     <h2>{profile ? '編輯連線' : '新增連線'}</h2>
     <label>名稱<input name="name" defaultValue={profile?.name ?? ''} maxLength={80} required /></label>
-    <label>Backend URL<input name="url" value={url} onChange={e=>setUrl(e.target.value)} maxLength={40} required /></label>
-    <p className="muted small">目前只允許明確的 HTTP numeric loopback 位址與 Port。遠端伺服器需使用可信任的 SSH tunnel。</p>
+    <label>Backend URL<input name="url" value={url} onChange={e=>setUrl(e.target.value)} maxLength={40} placeholder="http://booeluo-api:8080" required /></label>
+    <p className="muted small">Compose 使用固定 http://booeluo-api:8080（需先連接專用 Backend 網路）；主機開發使用明確的 HTTP numeric loopback 位址與 Port。目的地不得任意指定。</p>
     <label>Client Token<input name="client" type="password" autoComplete="new-password" maxLength={1024} required={!profile || changed} placeholder={profile && !changed ? '已配置；留空保留原值' : '輸入或貼上 Token'} /></label>
     <label>Admin Token（選填）<input name="admin" type="password" autoComplete="new-password" maxLength={1024} disabled={removeAdmin} placeholder={profile?.adminConfigured && !changed ? '已配置；留空保留原值' : '尚未配置'} /></label>
     {profile?.adminConfigured && !changed && <label className="checkbox-label"><input type="checkbox" checked={removeAdmin} onChange={e=>setRemoveAdmin(e.target.checked)} />移除 Admin Token</label>}

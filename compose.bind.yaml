@@ -1,0 +1,10 @@
+# Pre-provision the two directories with the mapped container UID and mode 0700.
+services:
+  gateway:
+    volumes:
+      - ./.vault/container-data:/var/lib/booeluo:Z
+      - ./.vault/container-key:/run/booeluo-keys:ro,Z
+  vault-init:
+    volumes:
+      - ./.vault/container-data:/var/lib/booeluo:Z
+      - ./.vault/container-key:/run/booeluo-keys:Z

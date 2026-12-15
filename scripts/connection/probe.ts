@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { parseUpstream } from '../gateway.ts';
+import { connectUpstream } from '../gateway.ts';
 import type { Profile } from './model.ts';
 
 export type ProbeResult = 'accepted' | 'denied' | 'unavailable' | 'invalid_response' | 'not_configured';
@@ -30,7 +30,9 @@ function probe(url: URL, route: string, token: string | null, health = false): P
 }
 /** Read-only, explicitly requested endpoint observations. No response payload reaches the UI. */
 export async function testConnection(profile: Profile, port: number) {
-  const url = parseUpstream(profile.url, port);
+  let url: URL;
+  try { url = connectUpstream(profile.url, port); }
+  catch { return { health: 'unavailable' as const, client: 'unavailable' as const, admin: profile.adminToken ? 'unavailable' as const : 'not_configured' as const }; }
   const [health, client, admin] = await Promise.all([
     probe(url, '/health/live', null, true),
     probe(url, '/v1/jobs?limit=1', profile.clientToken),

@@ -5,6 +5,7 @@ import { parseConfig, type RuntimeConfig } from '../src/app/config.ts';
 import { parseConfigYaml } from './config-yaml.ts';
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const launchDefaults = {
+  BOOELUO_CONTAINER_ENGINE: 'podman', BOOELUO_DEPLOY_MODE: 'live', BOOELUO_IMAGE_SOURCE: 'build', BOOELUO_STORAGE_DRIVER: 'sqlite', BOOELUO_STORAGE_TYPE: 'volume', BOOELUO_CRYPTO_PROVIDER: 'age', BOOELUO_KEY_PROVIDER: 'secret-file', BOOELUO_BACKEND_NETWORK: 'none', BOOELUO_WEB_IMAGE: 'unpublished', BOOELUO_GATEWAY_IMAGE: 'unpublished', BOOELUO_WEB_ADMIN_WRITES: '0',
   COMPOSE_PROJECT_NAME: 'booeluo-frontend', BOOELUO_WEB_IMAGE_TAG: '0.3.0-offline', BOOELUO_WEB_BIND_HOST: '127.0.0.1', BOOELUO_WEB_HOST_PORT: '3000', BOOELUO_WEB_DEV_PORT: '5173', BOOELUO_WEB_CONFIG_FILE: './conf/frontend.yaml',
 } as const;
 export type LaunchKey = keyof typeof launchDefaults;
@@ -28,6 +29,9 @@ export function parseEnv(source: string): Partial<LaunchSettings> {
 export function resolveLaunch(fileValues: Partial<LaunchSettings>, shell: Record<string, string | undefined>): LaunchSettings {
   const result: LaunchSettings = { ...launchDefaults, ...fileValues };
   for (const key of Object.keys(launchDefaults) as LaunchKey[]) if (shell[key] !== undefined) result[key] = shell[key];
+  const choices = { BOOELUO_CONTAINER_ENGINE: ['podman','docker'], BOOELUO_DEPLOY_MODE: ['live','offline'], BOOELUO_IMAGE_SOURCE: ['build','registry'], BOOELUO_STORAGE_DRIVER: ['sqlite'], BOOELUO_STORAGE_TYPE: ['volume','bind'], BOOELUO_CRYPTO_PROVIDER: ['age'], BOOELUO_KEY_PROVIDER: ['secret-file'], BOOELUO_WEB_ADMIN_WRITES: ['0','1'] } as const;
+  for (const [key, allowed] of Object.entries(choices)) if (!(allowed as readonly string[]).includes(result[key as LaunchKey])) throw new Error('Unsupported deployment setting: ' + key);
+  if (!/^(?:none|[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127})$/.test(result.BOOELUO_BACKEND_NETWORK)) throw new Error('Invalid backend network.');
   if (!/^booeluo-frontend(?:-[a-z0-9][a-z0-9_-]*)?$/.test(result.COMPOSE_PROJECT_NAME)) throw new Error('COMPOSE_PROJECT_NAME must use the isolated booeluo-frontend namespace.');
   if (!/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,63}$/.test(result.BOOELUO_WEB_IMAGE_TAG)) throw new Error('Invalid frontend image tag.');
   if (result.BOOELUO_WEB_BIND_HOST !== '127.0.0.1') throw new Error('Only loopback binding is supported in this release.');

@@ -47,7 +47,8 @@ export function createConnectionManager(port: number, root: string, legacyEnv: N
   let epoch = 0;
   const fence = new RequestFence();
   const startup = data?.profiles.find(p => p.id === runningId);
-  let gateway: ReturnType<typeof createLocalGateway> | null = startup ? createLocalGateway(port, root, legacyEnv, startup) : null;
+  let gateway: ReturnType<typeof createLocalGateway> | null = null;
+  if (startup) { try { gateway = createLocalGateway(port, root, legacyEnv, startup); } catch { /* A migrated profile can require explicit reconfiguration. */ } }
   // Do not retain a second reference to the decrypted startup registry.
   initial = null;
   const summary = () => ({
@@ -116,7 +117,8 @@ export function createConnectionManager(port: number, root: string, legacyEnv: N
         const selected = body.id === null ? null : findProfile(data, body.id);
         // Validate everything before persisting. No await between the fence
         // check, atomic save, namespace rotation and gateway replacement.
-        const replacement = selected ? createLocalGateway(port, root, legacyEnv, selected) : null;
+        let replacement: ReturnType<typeof createLocalGateway> | null = null;
+        if (selected) { try { replacement = createLocalGateway(port, root, legacyEnv, selected); } catch { throw new ConnectionError('invalid_backend_endpoint', 409); } }
         const publishGeneration = prepareReload();
         commit({ ...data, activeId: selected?.id ?? null, revision: nextRevision(data) });
         gateway = replacement;

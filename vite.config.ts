@@ -13,7 +13,7 @@ export function frontendConfig(command: 'serve' | 'build', live = false): UserCo
       host: '127.0.0.1', port: Number(launch?.BOOELUO_WEB_DEV_PORT ?? 5173), strictPort: true,
       allowedHosts: ['localhost'], cors: false,
       watch: { ignored: ['**/.vault/**'] },
-      fs: { strict: true, allow: [ROOT], deny: ['**/.env', '**/.env.*', '**/*.{crt,pem,key}', '**/.git/**', '**/conf/**', '**/deploy/**', '**/scripts/**', '**/docs/**', '**/tests/**', '**/.artifacts/**', '**/.vault', '**/.vault/**', '**/*.age', '**/*.identity', '**/*.sqlite3*', '**/secrets/**', '**/*.local.json', '**/*.local.yaml', '**/*.local.yml'] },
+      fs: { strict: true, allow: [ROOT], deny: ['**/.env', '**/.env.*', '**/*.{crt,pem,key}', '**/.git/**', '**/conf/**', '**/deploy/**', '**/scripts/**', '**/packages/**', '**/apps/**', '**/docs/**', '**/tests/**', '**/.artifacts/**', '**/.vault', '**/.vault/**', '**/*.age', '**/*.identity', '**/*.sqlite3*', '**/secrets/**', '**/*.local.json', '**/*.local.yaml', '**/*.local.yml'] },
     },
   };
 }
