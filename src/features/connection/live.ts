@@ -18,7 +18,9 @@ export function readConnection(value: unknown): ConnectionSnapshot {
   });
   if (profiles.length > 16) return invalidResponse();
   const revision = data.revision === null ? null : integer(data.revision);
-  const result = { state: data.state, revision, activeId: optionalId(data.activeId), runningId: optionalId(data.runningId), restartRequired: bool(data.restartRequired), legacyAvailable: bool(data.legacyAvailable), recoveryRequired: bool(data.recoveryRequired), profiles } as const;
+  const keyProvider = data.keyProvider;
+  if (keyProvider !== 'passphrase' && keyProvider !== 'secret-service' && keyProvider !== 'secret-file') return invalidResponse();
+  const result = { keyProvider, state: data.state, revision, activeId: optionalId(data.activeId), runningId: optionalId(data.runningId), restartRequired: bool(data.restartRequired), legacyAvailable: bool(data.legacyAvailable), recoveryRequired: bool(data.recoveryRequired), profiles } as const;
   if (data.probe === undefined) return result;
   const p = record(data.probe);
   return { ...result, probe: { id: uuid(p.id), health: probeState(p.health), client: probeState(p.client), admin: probeState(p.admin) } };

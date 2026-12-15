@@ -89,7 +89,7 @@ export function ConnectionPage({ api }: { api: ConnectionAPI | null }) {
   return <div className="connection-workspace">
     <Link href="/system" className="text-link">← Server Status</Link>
     <PageHeader eyebrow="SYSTEM / CONNECTION" title="Connection Settings" description="管理本機 Backend 連線、憑證及加密儲存。" action={<button className="button" type="button" disabled={!api || busy} onClick={()=>void refresh()}><Icon name="refresh" />重新讀取</button>} />
-    {!api ? <Notice>目前未啟用 Managed Vault。可在可信任的本機終端依 docs/configuration.md 配置相同版本的 age 與 age-keygen（1.3.2 或 1.4.0）及兩個 Vault 路徑，再使用 --live 啟動。原本 Offline Mode 與 YAML 連線不受影響。</Notice> : <>
+    {!api ? <Notice>目前未啟用 Managed Vault。可在可信任的本機終端依 docs/configuration.md 配置相同版本的 age 與 age-keygen（1.3.2 或 1.4.0）及 Vault 金鑰來源（手動密碼、系統鑰匙圈或受保護的 Secret File），再使用 --live 啟動。原本 Offline Mode 與 YAML 連線不受影響。</Notice> : <>
       {error && <p role="alert" className="notice">{error}</p>}
       {message && <p role="status">{message}</p>}
       {!snapshot && !error && <p role="status">正在讀取本機加密儲存狀態…</p>}
@@ -97,10 +97,12 @@ export function ConnectionPage({ api }: { api: ConnectionAPI | null }) {
         <section className="panel panel-body">
           <div className="connection-section-heading"><h2><Icon name="shield" />Credential Vault</h2><Badge tone={snapshot.state === 'unlocked' ? 'good' : 'neutral'}>{snapshot.state === 'unlocked' ? '已解鎖' : snapshot.state === 'locked' ? '已鎖定' : '尚未初始化'}</Badge></div>
           <p>age / ML-KEM-768 + X25519。Token 不會由 API 讀回，也不會保存於瀏覽器。</p>
+          <p><strong>解鎖方式：</strong>{snapshot.keyProvider === 'secret-service' ? 'Automatic Unlock / 系統鑰匙圈' : snapshot.keyProvider === 'secret-file' ? 'Automatic Unlock / Secret File' : 'Manual Unlock / 私鑰密碼'}</p>
+          <p className="muted small">金鑰來源由本機啟動設定選擇；首次配置、遷移與金鑰備份須在可信任的本機終端進行。</p>
           {snapshot.recoveryRequired && <Notice>儲存結果不明或寫入失敗。已停止後端請求，請停止 Gateway、檢查原始加密檔並從終端重新啟動。</Notice>}
           {snapshot.state === 'uninitialized' && <button className="button primary" disabled={busy} onClick={()=>void run({ action: 'initialize' })}>初始化 Vault</button>}
           {snapshot.state === 'unlocked' && <button className="button" disabled={busy} onClick={()=>confirm('鎖定將阻止新的受保護請求。已送出的請求可能已受理；須從終端重啟才能解鎖。確定？', { action: 'lock' })}>鎖定 Vault</button>}
-          {snapshot.state === 'locked' && <Notice>請停止 Gateway 並從可信任的終端重新啟動、輸入 age 私鑰密碼以解鎖。</Notice>}
+          {snapshot.state === 'locked' && <Notice>請停止 Gateway 並從可信任的本機環境重新啟動。{snapshot.keyProvider === 'passphrase' ? '輸入 age 私鑰密碼。' : snapshot.keyProvider === 'secret-service' ? '確保系統鑰匙圈已解鎖。' : '確保受保護的 Secret File 已掛載。'}</Notice>}
           {snapshot.restartRequired && <Notice>設定已保存或 Vault 已鎖定。請先停止本機上傳派送、確認收據並關閉舊分頁，再重啟 Gateway；重新整理頁面不會切換伺服器。</Notice>}
         </section>
         {snapshot.state === 'unlocked' && <>
@@ -126,6 +128,6 @@ export function ConnectionPage({ api }: { api: ConnectionAPI | null }) {
         </>}
       </>}
     </>}
-    <section className="panel panel-body"><h2>Security / Backup &amp; Recovery</h2><p>金鑰輪替、備份及還原由本機 CLI 管理。參考 docs/configuration.md 的 Managed connection vault 章節。</p><p className="muted small">管理寫入仍需原有 shell opt-in 及後端授權。PQC 保護靜態資料，不代表網路傳輸或已解鎖程序具備相同保護。</p></section>
+    <section className="panel panel-body"><h2>Security / Backup &amp; Recovery</h2><p>金鑰輪替、備份、加密私鑰匯出及還原由本機 CLI 管理。參考 docs/configuration.md 的 Managed connection vault 章節。</p><p className="muted small">管理寫入仍需原有 shell opt-in 及後端授權。PQC 保護靜態資料，不代表網路傳輸或已解鎖程序具備相同保護。</p></section>
   </div>;
 }

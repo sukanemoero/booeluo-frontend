@@ -22,7 +22,7 @@ export function createFrontendRuntime(config: RuntimeConfig, port: number, root:
   const publicConfig = parseConfig({ ...config, dataSource: { mode: 'live', runtimeId } });
   const opened = openVault(paths);
   let manager: ReturnType<typeof createConnectionManager>;
-  try { manager = createConnectionManager(port, root, gatewayEnv, opened.store, opened.initial); }
+  try { manager = createConnectionManager(port, root, gatewayEnv, opened.store, opened.initial, paths.source.kind); }
   catch (error) { opened.store.close(); throw error; }
   return {
     config: publicConfig,

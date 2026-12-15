@@ -73,6 +73,16 @@ legacy Live Mode are preserved. It pins one connection per process, requires
 restart to select another, and scopes browser requests to that launch.
 The private identity is separately passphrase-protected. The vault is not
 an authentication service or part of the backend provider registry.
-Remote direct endpoints, hot switching, OS keychain, public hosting,
+Remote direct endpoints, hot switching, public hosting,
 container Live Mode, and PQ TLS remain outside this delivery. Implementation
 and all acceptance results remain unverified. See Configuration.
+
+
+The local key-provider boundary supports the backward-compatible manual
+passphrase identity, an explicit Linux Secret Service identity, and an
+operator-supplied protected native identity file for headless use. Automatic
+unlock is shell-selected and never creates or replaces a key at startup.
+Fresh keyring provisioning, independent encrypted identity export and
+non-destructive rotation are local CLI operations. The UI displays the
+actual selected provider, not a remote keyring-management API. Existing
+static Compose remains offline. See Configuration; acceptance is pending.

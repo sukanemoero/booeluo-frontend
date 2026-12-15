@@ -5,7 +5,8 @@ try {
   const settings = loadLaunch();
   const { config, gatewayEnv } = readLaunchConfig(settings, ROOT, process.env, parseLaunchArgs(process.argv.slice(2)));
   if (config.dataSource.mode === 'live') {
-    if (resolveVaultPaths(ROOT)) console.log('Configuration valid: mode=live, managed vault paths and pinned age tools checked. Vault not unlocked; connectivity not tested.');
+    const vault = resolveVaultPaths(ROOT);
+    if (vault) console.log('Configuration valid: mode=live, key provider=' + vault.source.kind + ', managed vault paths and pinned age tools checked. Key not retrieved, vault not unlocked; connectivity not tested.');
     else {
       // Validate both supported launch ports and the actual token files without network I/O.
       createLocalGateway(Number(settings.BOOELUO_WEB_DEV_PORT), ROOT, gatewayEnv);

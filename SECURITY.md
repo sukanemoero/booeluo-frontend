@@ -139,3 +139,23 @@ authenticated writer identity or rollback protection. Protect the identity,
 passphrase, ciphertext and backups. Do not forward the frontend listener
 or use a remote upstream without a separately reviewed design. This candidate
 is not acceptance-tested; see the managed connection vault instructions.
+
+
+### Automatic unlock providers
+
+Explicit Secret Service provisioning generates a single native PQ identity
+and stores it using the logged-in user's keyring. The local private locator
+holds only an unpredictable item identifier and recipient digest; startup
+validates the retrieved key against that digest and never regenerates it.
+Keyring identities travel through subprocess pipes, not arguments, browser
+APIs, environment values or plaintext temporary files. Keyring failure is
+fatal to managed startup; the desktop service may prompt to unlock its
+collection. The same-user and unlocked-session trust assumption applies.
+The secret-file provider reads an external restrictive regular native
+identity file; deployment must protect the read-only secret mount and keep
+it separate from writable ciphertext. No host D-Bus mount is required.
+The operator must maintain an independent encrypted identity backup and
+ciphertext backup. Keep a single writer on a single host/PID namespace;
+never infer a writer is dead from a different container namespace. No
+container live networking, external listener or new backend permission is
+authorized by these providers. All provider acceptance remains pending.

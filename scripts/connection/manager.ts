@@ -4,6 +4,7 @@ import { isLocalRequest } from '../gateway-policy.ts';
 import { ConnectionError, editedProfile, emptyVault, exact, findProfile, maxProfiles, nextRevision, profileName, type VaultData } from './model.ts';
 import { randomUUID } from 'node:crypto';
 import type { VaultStore } from './age-vault.ts';
+import type { KeyProvider } from './identity-source.ts';
 import { testConnection } from './probe.ts';
 
 const route = '/v1/frontend/connection';
@@ -35,7 +36,7 @@ async function readBody(req: IncomingMessage): Promise<unknown> {
     finally { body.fill(0); }
   } finally { clearTimeout(deadline); for (const chunk of chunks) chunk.fill(0); }
 }
-export function createConnectionManager(port: number, root: string, legacyEnv: NodeJS.ProcessEnv, store: VaultStore, initial: VaultData | null) {
+export function createConnectionManager(port: number, root: string, legacyEnv: NodeJS.ProcessEnv, store: VaultStore, initial: VaultData | null, keyProvider: KeyProvider = 'passphrase') {
   let data = initial;
   let locked = false;
   let failed = false;
@@ -48,6 +49,7 @@ export function createConnectionManager(port: number, root: string, legacyEnv: N
   initial = null;
   const summary = () => ({
     state: locked ? 'locked' : data ? 'unlocked' : 'uninitialized',
+    keyProvider,
     revision: data?.revision ?? null,
     activeId: data?.activeId ?? null,
     runningId: gateway ? runningId : null,

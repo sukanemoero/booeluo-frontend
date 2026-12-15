@@ -4,10 +4,11 @@ import { closeSync, fstatSync, fsyncSync, linkSync, lstatSync, openSync, readFil
 import type { Stats } from 'node:fs';
 import path from 'node:path';
 import { decodeVault, type VaultData } from './model.ts';
+import { lookupKeyringIdentity, storeNewKeyringIdentity, type IdentitySource } from './identity-source.ts';
 
 const maxCiphertext = 131072;
 const supportedAge = new Set(['1.3.2', '1.4.0']);
-type VaultPaths = { dir: string; file: string; identity: string; root: string };
+type VaultPaths = { dir: string; file: string; source: IdentitySource; root: string };
 
 function absent(file: string): boolean {
   try { lstatSync(file); return false; }
@@ -57,25 +58,47 @@ function verifyTools(): void {
     throw new Error('Managed vault requires matching age and age-keygen versions 1.3.2 or 1.4.0 from a trusted installation.');
   }
 }
-/** Explicit shell-only selection. Offline callers must not resolve these paths. */
-export function resolveVaultPaths(root: string, env: NodeJS.ProcessEnv = process.env): VaultPaths | null {
+type KeyringLocator = { version: 1; id: string; recipientHash: string };
+function readLocator(file: string, root: string): KeyringLocator {
+  const value: unknown = JSON.parse(readFileSync(protectedFile(file, root, 1024), 'utf8'));
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid keyring locator.');
+  const r = value as Record<string, unknown>;
+  if (Object.keys(r).length !== 3 || r.version !== 1 || typeof r.id !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(r.id) || typeof r.recipientHash !== 'string' || !/^[0-9a-f]{64}$/.test(r.recipientHash)) throw new Error('Invalid keyring locator.');
+  return { version: 1, id: r.id, recipientHash: r.recipientHash };
+}
+/** Explicit shell-only selection. Offline callers must not resolve these paths.
+ * A configuration check validates paths and metadata, not the desktop keyring.
+ */
+export function resolveVaultPaths(root: string, env: NodeJS.ProcessEnv = process.env, allowUnprovisioned = false): VaultPaths | null {
   const dir = env.BOOELUO_WEB_VAULT_DIR;
   const identity = env.BOOELUO_WEB_VAULT_IDENTITY_FILE;
-  if (dir === undefined && identity === undefined) return null;
-  if (!dir || !identity || process.platform === 'win32') throw new Error('Managed vault requires both private paths on a POSIX host.');
+  const mode = env.BOOELUO_WEB_VAULT_KEY_PROVIDER;
+  if (dir === undefined && identity === undefined && mode === undefined) return null;
+  if (!dir || process.platform === 'win32') throw new Error('Managed vault requires a private directory on a POSIX host.');
   const canonicalRoot = realpathSync(root);
   protectedDir(dir, canonicalRoot);
-  protectedFile(identity, canonicalRoot, 65536);
-  if (contains(dir, identity)) throw new Error('Keep the encrypted identity outside the vault directory.');
   const file = path.join(dir, 'credentials.age');
   if (!absent(file)) protectedFile(file, canonicalRoot, maxCiphertext);
+  const provider = mode ?? 'passphrase';
+  let source: IdentitySource;
+  if (provider === 'secret-service') {
+    if (identity !== undefined) throw new Error('Unset BOOELUO_WEB_VAULT_IDENTITY_FILE when using Secret Service.');
+    const locator = path.join(dir, 'keyring.json');
+    if (!allowUnprovisioned || !absent(locator)) readLocator(locator, canonicalRoot);
+    source = { kind: provider, locator };
+  } else if (provider === 'passphrase' || provider === 'secret-file') {
+    if (!identity) throw new Error('Select BOOELUO_WEB_VAULT_IDENTITY_FILE for the chosen key provider.');
+    protectedFile(identity, canonicalRoot, 65536);
+    if (contains(dir, identity)) throw new Error('Keep the identity file outside the vault directory.');
+    source = { kind: provider, file: identity };
+  } else throw new Error('Unknown vault key provider; use passphrase, secret-service or secret-file.');
   verifyTools();
-  return { dir, file, identity, root: canonicalRoot };
+  return { dir, file, source, root: canonicalRoot };
 }
 function digest(bytes: Buffer): string { return createHash('sha256').update(bytes).digest('hex'); }
 function syncDir(dir: string): void { const fd = openSync(dir, 'r'); try { fsyncSync(fd); } finally { closeSync(fd); } }
-/** Write ciphertext only. Existing destinations are never overwritten by create-only operations. */
-function atomicCiphertext(file: string, bytes: Buffer, createOnly: boolean): void {
+/** Write ciphertext or non-secret metadata only. Create-only never overwrites. */
+function atomicPrivateFile(file: string, bytes: Buffer, createOnly: boolean): void {
   const dir = path.dirname(file);
   const tmp = path.join(dir, '.vault-' + randomUUID() + '.tmp');
   const fd = openSync(tmp, 'wx', 0o600);
@@ -136,14 +159,98 @@ function acquire(paths: VaultPaths): () => void {
   process.once('exit', close);
   return close;
 }
+/** Validate exactly one native hybrid key. The compact canonical identity is
+ * passed only to the age subprocess or Secret Service, never printed.
+ */
+function nativeIdentity(raw: Buffer): { identity: Buffer; recipient: string } {
+  if (!raw.length || raw.length > 65536) throw new Error('Invalid native identity size.');
+  const lines = new TextDecoder('utf-8', { fatal: true }).decode(raw).split(/\r?\n/).filter(line => line.trim() && !line.startsWith('#'));
+  if (lines.length !== 1 || !/^AGE-SECRET-KEY-PQ-1[0-9A-Z]+$/.test(lines[0] ?? '')) throw new Error('A single native PQ identity is required.');
+  const identity = Buffer.from(lines[0] + '\n', 'utf8');
+  try {
+    const recipient = age('age-keygen', ['-y'], identity).toString('utf8').trim();
+    if (!/^age1pq1[0-9a-z]+$/.test(recipient)) throw new Error('Invalid native PQ recipient.');
+    return { identity, recipient };
+  } catch (error) { identity.fill(0); throw error; }
+}
+function readIdentity(paths: VaultPaths): { identity: Buffer; recipient: string } {
+  const source = paths.source;
+  let raw: Buffer;
+  let expected: string | null = null;
+  if (source.kind === 'secret-service') {
+    const locator = readLocator(source.locator, paths.root);
+    raw = lookupKeyringIdentity(locator.id);
+    expected = locator.recipientHash;
+  } else if (source.kind === 'secret-file') {
+    raw = readFileSync(protectedFile(source.file, paths.root, 65536));
+  } else {
+    if (!process.stdin.isTTY) throw new Error('Unlock the age identity from an interactive trusted terminal.');
+    raw = age('age', ['-d', protectedFile(source.file, paths.root, 65536)], undefined, true);
+  }
+  try {
+    const result = nativeIdentity(raw);
+    if (expected !== null && digest(Buffer.from(result.recipient, 'utf8')) !== expected) {
+      result.identity.fill(0);
+      throw new Error('Keyring identity does not match the vault locator.');
+    }
+    return result;
+  } finally { raw.fill(0); }
+}
+/** Provision a fresh keyring-backed vault only through an explicit local
+ * maintenance command. An existing ciphertext or locator is never replaced.
+ */
+export function initializeKeyring(paths: VaultPaths): void {
+  if (paths.source.kind !== 'secret-service') throw new Error('Select BOOELUO_WEB_VAULT_KEY_PROVIDER=secret-service before provisioning.');
+  const locator = paths.source.locator;
+  const close = acquire(paths);
+  let raw: Buffer | undefined;
+  let identity: Buffer | undefined;
+  let stored: Buffer | undefined;
+  try {
+    if (!absent(paths.file) || !absent(locator)) throw new Error('Keyring setup requires a fresh vault directory without credentials.age or keyring.json. Use rotation to preserve an existing vault.');
+    raw = age('age-keygen', ['-pq']);
+    const generated = nativeIdentity(raw);
+    identity = generated.identity;
+    const id = randomUUID();
+    const metadata: KeyringLocator = { version: 1, id, recipientHash: digest(Buffer.from(generated.recipient, 'utf8')) };
+    // Each provisioning uses a new unpredictable item locator, not a
+    // common attribute that could replace another vault's identity.
+    storeNewKeyringIdentity(id, identity);
+    stored = lookupKeyringIdentity(id);
+    const verified = nativeIdentity(stored);
+    try {
+      if (!verified.identity.equals(identity) || verified.recipient !== generated.recipient) throw new Error('Secret Service readback did not match the new identity.');
+    } finally { verified.identity.fill(0); }
+    atomicPrivateFile(locator, Buffer.from(JSON.stringify(metadata) + '\n', 'utf8'), true);
+  } finally { raw?.fill(0); identity?.fill(0); stored?.fill(0); close(); }
+}
+/** An independently passphrase-encrypted copy of the identity for recovery.
+ * Export never writes a raw private key or prints it to the terminal.
+ */
+export function exportRecoveryIdentity(paths: VaultPaths, destination: string): void {
+  if (!process.stdin.isTTY) throw new Error('Export requires an interactive trusted terminal to choose a backup passphrase.');
+  if (!path.isAbsolute(destination) || destination !== path.resolve(destination) || contains(paths.root, destination) || contains(paths.dir, destination) || !absent(destination)) throw new Error('Choose a new absolute recovery identity file outside the checkout and vault.');
+  protectedDir(path.dirname(destination), paths.root);
+  const selected = readIdentity(paths);
+  let close: (() => void) | undefined;
+  try {
+    close = acquire(paths);
+    if (!absent(paths.file)) {
+      const plaintext = age('age', ['-d', '-i', '-', protectedFile(paths.file, paths.root, maxCiphertext)], selected.identity, false, true);
+      try { decodeVault(plaintext); } finally { plaintext.fill(0); }
+    }
+    const encrypted = age('age', ['-p'], selected.identity, true);
+    if (!encrypted.length || encrypted.length > 65536) throw new Error('Invalid encrypted recovery identity.');
+    atomicPrivateFile(destination, encrypted, true);
+  } finally { selected.identity.fill(0); close?.(); }
+}
 export interface VaultStore {
   save(data: VaultData): void;
   backup(destination: string): void;
   close(): void;
 }
-/** The only decrypt operation occurs during an explicit terminal launch.
- * The passphrase is entered into age, never accepted by HTTP or persisted.
- * Native PQ identity is used once; the running store retains only the recipient.
+/** Obtain the selected key only at explicit launch or maintenance. No key
+ * or passphrase is accepted over HTTP. Retain only the public recipient.
  */
 export function openVault(paths: VaultPaths, restoreSource?: string): { store: VaultStore; initial: VaultData | null } {
   // An interrupted terminal prompt must not leave a writer lock behind.
@@ -153,12 +260,9 @@ export function openVault(paths: VaultPaths, restoreSource?: string): { store: V
   let release: (() => void) | undefined;
   let identity: Buffer | undefined;
   try {
-    if (!process.stdin.isTTY) throw new Error('Unlock the age identity from an interactive trusted terminal.');
-    identity = age('age', ['-d', protectedFile(paths.identity, paths.root, 65536)], undefined, true);
-    const lines = identity.toString('utf8').split(/\r?\n/).filter(line => line.trim() && !line.startsWith('#'));
-    if (lines.length !== 1 || !/^AGE-SECRET-KEY-PQ-1[0-9A-Z]+$/.test(lines[0] ?? '')) throw new Error('A single native PQ identity is required.');
-    const recipient = age('age-keygen', ['-y'], identity).toString('utf8').trim();
-    if (!/^age1pq1[0-9a-z]+$/.test(recipient)) throw new Error('Invalid native PQ recipient.');
+    const selected = readIdentity(paths);
+    identity = selected.identity;
+    const recipient = selected.recipient;
     const close = acquire(paths);
     release = close;
     const existing = !absent(paths.file);
@@ -185,7 +289,7 @@ export function openVault(paths: VaultPaths, restoreSource?: string): { store: V
           decodeVault(plaintext);
           const encrypted = age('age', ['-r', recipient], plaintext, false, true);
           if (encrypted.byteLength > maxCiphertext) throw new Error('Vault ciphertext exceeds the limit.');
-          atomicCiphertext(paths.file, encrypted, expected === null);
+          atomicPrivateFile(paths.file, encrypted, expected === null);
           expected = digest(encrypted);
         } finally { plaintext.fill(0); }
       },
@@ -194,13 +298,13 @@ export function openVault(paths: VaultPaths, restoreSource?: string): { store: V
         if (expected === null || !path.isAbsolute(destination) || path.resolve(destination) !== destination || contains(paths.root, destination) || contains(paths.dir, destination) || !absent(destination)) throw new Error('Choose a new absolute backup file outside the checkout and vault.');
         protectedDir(path.dirname(destination), paths.root);
         const encrypted = readFileSync(protectedFile(paths.file, paths.root, maxCiphertext));
-        atomicCiphertext(destination, encrypted, true);
+        atomicPrivateFile(destination, encrypted, true);
       },
       close,
     };
     return { store, initial };
   } catch {
     release?.();
-    throw new Error('Managed vault unlock failed. Check the private paths, age version, passphrase, terminal and writer lock; no replacement was created.');
+    throw new Error('Managed vault unlock failed. Check the selected key provider (passphrase, Secret Service or secret file), private paths, age version and writer lock; no replacement was created.');
   } finally { identity?.fill(0); }
 }

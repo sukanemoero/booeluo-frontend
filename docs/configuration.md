@@ -226,9 +226,11 @@ of the **Server Status** page title. The existing top-bar status link still open
 the system workspace. Offline Mode and legacy YAML Live Mode remain supported;
 the gear shows setup instructions when managed mode is not enabled.
 
-Managed Live Mode is explicit: on a trusted POSIX host, select both
-`BOOELUO_WEB_VAULT_DIR` and `BOOELUO_WEB_VAULT_IDENTITY_FILE` in the shell,
-then launch with `--live`. These are not dotenv or browser settings. The
+Managed Live Mode is explicit: on a trusted POSIX host, select
+`BOOELUO_WEB_VAULT_DIR` and the key provider in the shell, then launch with
+`--live`. `BOOELUO_WEB_VAULT_KEY_PROVIDER` selects `passphrase` (the backward-compatible default),
+`secret-service`, or `secret-file`. The file providers also require
+`BOOELUO_WEB_VAULT_IDENTITY_FILE`. These are not dotenv or browser settings. The
 vault is independent of the backend's own Managed AI credential registry.
 It stores at most 16 named connection profiles (URL, Client Token, optional
 Admin Token), including the next-launch selection, in a versioned encrypted
@@ -236,7 +238,7 @@ file. All profile edits require the observed vault revision. No token is
 returned by the management API. The backend URL remains numeric loopback
 HTTP; this is not remote HTTPS support or multi-user authentication.
 
-### Initialize a disposable vault
+### Initialize a disposable vault (manual unlock)
 
 Use matching age and age-keygen **v1.3.2 or v1.4.0** from a trusted
 installation. Fedora 44's age 1.3.2 package can be installed with
@@ -257,6 +259,7 @@ set -o pipefail
 VAULT_ROOT="$(mktemp -d "$HOME/.booeluo-vault-test.XXXXXX")"
 mkdir -m 700 "$VAULT_ROOT/vault" "$VAULT_ROOT/keys" "$VAULT_ROOT/backups"
 age-keygen -pq | age -p -o "$VAULT_ROOT/keys/identity.age"
+export BOOELUO_WEB_VAULT_KEY_PROVIDER=passphrase
 export BOOELUO_WEB_VAULT_DIR="$VAULT_ROOT/vault"
 export BOOELUO_WEB_VAULT_IDENTITY_FILE="$VAULT_ROOT/keys/identity.age"
 ```
@@ -282,7 +285,7 @@ corepack yarn dev --live
 ```
 
 The managed config check only checks paths and tool versions, not decryption
-or connectivity. At launch, enter the identity passphrase into age in the
+or connectivity. For manual unlock, enter the identity passphrase into age in the
 terminal. Open the printed numeric-loopback URL and go to System → the gear
 at the right of Server Status (or `/system/connection`). Initialize Vault,
 then add a connection with the actual Processing API URL and Client Token.
@@ -310,8 +313,123 @@ to be erased by lock.
 The ordinary client/admin route allowlists and backend authorization still
 apply. The same separate shell admin-write opt-in is required for backend
 admin mutations; adding an Admin Token does not enable it. To return to
-legacy Live Mode, stop and unset both vault variables. Do not delete the vault
+legacy Live Mode, stop and unset all three vault variables (`BOOELUO_WEB_VAULT_DIR`, `BOOELUO_WEB_VAULT_KEY_PROVIDER`, `BOOELUO_WEB_VAULT_IDENTITY_FILE`). Do not delete the vault
 or identity. Offline Mode never opens either private path.
+
+### Automatic Unlock (desktop Secret Service)
+
+Automatic unlock is optional. It stores the native PQ identity in the
+current user's system keyring using libsecret/Secret Service; there is no
+separate vault passphrase to enter on every start. The desktop keyring
+must be available and unlocked, and may itself prompt through its normal
+UI. It is not protection against software running as that logged-in user.
+
+On Fedora, install matching age tools and libsecret:
+
+```bash
+sudo dnf install age libsecret
+command -v secret-tool
+```
+
+Use a fresh private directory; do not point initialization at an existing
+manual vault. In the same logged-in desktop session, run:
+
+```bash
+umask 077
+export BOOELUO_WEB_VAULT_DIR="$HOME/.config/booeluo-frontend/keyring-vault"
+mkdir -p -m 700 "$BOOELUO_WEB_VAULT_DIR"
+unset BOOELUO_WEB_VAULT_IDENTITY_FILE
+export BOOELUO_WEB_VAULT_KEY_PROVIDER=secret-service
+corepack yarn vault:maintenance init-keyring
+corepack yarn config:check --live
+corepack yarn dev --live
+```
+
+Stop on error. The explicit init command generates a native hybrid PQ key
+and stores it under a fresh random item identifier; the private
+keyring.json file contains only the locator and a public recipient digest,
+not a key or password. Initialization refuses an existing locator or vault
+ciphertext. An interrupted setup may leave an unused keyring item; inspect
+the keyring before any manual removal. No startup or lookup failure creates
+or substitutes a key, and no missing desktop service falls back to a raw
+identity file. Keep the selected directory and provider environment for
+later launches; subsequent starts do not run init-keyring again.
+
+In the Connection Settings workspace the selected unlock mode is displayed.
+Use Initialize Vault, add or import profiles, select the next-launch profile,
+and restart normally. The system keyring remains responsible for unlocking
+its own collection.
+
+Before relying on the vault, stop the gateway and create a separate encrypted
+recovery copy of the private identity in a new protected directory outside
+the vault and checkout. Choose a strong unique recovery passphrase when
+age prompts. This passphrase is for recovery, not normal desktop startup.
+
+```bash
+mkdir -p -m 700 "$HOME/.config/booeluo-frontend/recovery"
+corepack yarn vault:maintenance export-identity "$HOME/.config/booeluo-frontend/recovery/identity.age"
+```
+
+Back up the ciphertext independently. If the keyring is lost, select the
+recovery identity with the passphrase provider and restore the ciphertext
+to a fresh directory. A ciphertext backup by itself is not enough.
+
+To migrate an existing manual vault, first initialize a separate fresh
+keyring vault as above (do not initialize its ciphertext through the UI).
+Then select the **old** vault directory and its original key provider and
+identity environment, and run:
+
+```bash
+corepack yarn vault:maintenance rotate-keyring /absolute/new-keyring-vault
+```
+
+The new directory must already have keyring.json and must not contain
+credentials.age. This re-encrypts the original registry for the new native
+PQ key. Stop all vault users first. Verify the new launch and recovery backup
+before retiring the old encrypted identity or vault. Never delete the only
+recoverable key.
+
+### Automatic Unlock (protected secret file / headless preparation)
+
+The separate secret-file provider reads one native PQ identity from an
+operator-supplied file; it does not require a desktop session or TTY. A
+future Docker/Podman live deployment can mount that identity as a read-only
+secret, owned by the process user with mode 0400 or 0600. It must be a
+bounded regular non-symlink file outside the frontend checkout and outside
+the writable vault directory. A public/readable-by-group secret or a
+symbolic-link mount is rejected. Do not put raw identities into environment
+values, the image, repository, Compose YAML, or writable vault volume.
+
+For a new headless vault, provision a fresh native identity in a trusted
+external secret location using restrictive permissions; the operator owns
+the secret distribution and backup:
+
+```bash
+umask 077
+age-keygen -pq -o /absolute/private-secrets/booeluo.identity
+export BOOELUO_WEB_VAULT_KEY_PROVIDER=secret-file
+export BOOELUO_WEB_VAULT_IDENTITY_FILE=/absolute/private-secrets/booeluo.identity
+export BOOELUO_WEB_VAULT_DIR=/absolute/private-vault
+corepack yarn config:check --live
+corepack yarn dev --live
+```
+
+Create the two private directories first, substitute actual canonical paths,
+and stop on error. For a previously populated vault, select the original
+provider and rotate to a fresh directory and a separately provisioned
+native secret file:
+
+```bash
+corepack yarn vault:maintenance rotate-secret-file /absolute/new-vault /absolute/new-secret
+```
+
+This prepares a noninteractive key provider only. The existing static
+Compose/Nginx deployment remains offline; no new container listener, gateway
+exposure, network policy, or live Compose service is introduced here.
+Do not mount the host user's session D-Bus socket into a container. Do not
+share a writable vault across containers, PID namespaces, hosts, or
+concurrent processes. Stale-lock recovery must run in the same PID
+namespace as the original writer after all vault users are stopped.
 
 ### Backup, restore and rotate
 
@@ -324,8 +442,10 @@ corepack yarn vault:maintenance backup "$VAULT_ROOT/backups/credentials.age"
 ```
 
 The backup contains the existing ciphertext, not plaintext. Restore to a
-fresh empty private vault directory using the matching original identity
-and its passphrase; set `BOOELUO_WEB_VAULT_DIR` to the fresh directory first.
+fresh empty private vault directory with a matching identity. Use the
+passphrase provider and matching encrypted recovery identity, or a matching
+protected native secret file; set `BOOELUO_WEB_VAULT_DIR` to the fresh directory
+first. The keyring-backed original locator is not copied automatically.
 
 ```bash
 corepack yarn vault:maintenance restore "$VAULT_ROOT/backups/credentials.age"
@@ -384,13 +504,12 @@ retrying the frontend; never regenerate the identity as a fallback.
 
 The encrypted file is not a signature proving who wrote it: local filesystem
 ownership and protection remain required. Do not use this candidate on an
-untrusted shared host. No Windows, container Live Mode, OS keychain, remote
-listener, or PQ TLS transport is added.
+untrusted shared host. No Windows, container Live Mode, remote listener, or PQ TLS transport is added. Desktop Secret Service and protected secret-file providers are explicit local options.
 
 ### Acceptance status
 
-This implementation has not been built, typechecked, unit-tested, or
-browser/live-tested at delivery. The owner requested local testing rather
+This implementation, including the new key providers, has not been built,
+typechecked, unit-tested, or browser/live-tested at delivery. The owner requested local testing rather
 than test execution in the editing session. Use disposable profiles and
 synthetic data first, and verify lock/restart, wrong-passphrase failure,
 no credential readback, stale-tab rejection, old YAML compatibility,
