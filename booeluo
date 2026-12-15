@@ -90,6 +90,7 @@ fi
 # Never infer that a remote daemon or a VM shares the physical host.
 native_linux_engine() {
   [ "$(uname -s)" = Linux ] || return 1
+  case "$(uname -r)" in *[Mm]icrosoft*|*[Ww][Ss][Ll]*) return 1;; esac
   if [ "$engine" = docker ]; then
     [ -z "${DOCKER_HOST:-}" ] && [ -z "${DOCKER_CONTEXT:-}" ] || return 1
     context=$("$engine" context show 2>/dev/null) || return 1
@@ -133,11 +134,12 @@ if [ "$BOOELUO_DEPLOY_MODE" = live ]; then
   fi
   case "$mode" in
     host)
-      [ "$BOOELUO_BACKEND_NETWORK" = none ] || die 'Host mode cannot attach an external Compose network; set BOOELUO_BACKEND_NETWORK=none.'
+      if [ "$BOOELUO_BACKEND_NETWORK" != none ]; then printf '%s\n' 'Dedicated API network is ignored in host mode; saved bridge configuration is retained.'; fi
       native_linux_engine || die 'Host mode requires a verified local native Linux engine; use bridge otherwise.'
       printf '%s\n' 'Gateway: host networking explicitly selected; host-local services are reachable.'
       files="$files -f compose.host.yaml";;
     bridge)
+      printf '%s\n' 'Gateway: bridge networking; use a reachable HTTPS endpoint or the configured dedicated API alias.'
       files="$files -f compose.bridge.yaml"
       if [ "$BOOELUO_BACKEND_NETWORK" != none ]; then files="$files -f compose.backend.yaml"; fi
       ;;

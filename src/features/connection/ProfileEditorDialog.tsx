@@ -28,29 +28,30 @@ export function ProfileEditorDialog({ profile, networkMode, busy, error, onSave,
   const caMode = secure ? trust : 'system';
   const endpointChanged = !!profile && comparable(url) !== profile.url;
   const changed = !!profile && (endpointChanged || (caMode === 'private') !== profile.privateCA || (caMode === 'private' && !!ca.trim()));
+  const removeStoredAdmin = !changed && removeAdmin;
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const el=form.current;
     if (!el || busy) return;
     const fields=new FormData(el);
     const clientToken=String(fields.get('client')??'').trim() || null;
-    const adminToken=removeAdmin ? null : String(fields.get('admin')??'').trim() || null;
+    const adminToken=removeStoredAdmin ? null : String(fields.get('admin')??'').trim() || null;
     for(const key of ['client','admin']){
       const field=el.elements.namedItem(key);
       if(field instanceof HTMLInputElement) field.value='';
     }
     onSave({action:'save',id:profile?.id??null,name:String(fields.get('name')??''),url:url.trim(),clientToken,adminToken,
-      removeAdmin,caMode,caPem:caMode==='private'?ca.trim()||null:null});
+      removeAdmin:removeStoredAdmin,caMode,caPem:caMode==='private'?ca.trim()||null:null});
   }
   return <WorkspaceDialog title={profile ? '編輯連線' : '新增連線'} description="設定 Backend 位址與認證方式。切換伺服器不必重新部署。" icon="server" wide busy={busy} onDismiss={onCancel}>
     <form ref={form} onSubmit={submit} autoComplete="off" className="connection-editor">
       {error && <div role="alert" className="connection-error">{error}</div>}
-      <label>連線名稱<input name="name" defaultValue={profile?.name??''} maxLength={80} required autoFocus disabled={busy} placeholder="My Backend"/></label>
+      <label>連線名稱<input name="name" defaultValue={profile?.name??''} maxLength={80} required data-dialog-initial-focus disabled={busy} placeholder="My Backend"/></label>
       <div className="connection-presets" aria-label="Endpoint 快速填寫">{presets.map(([label,value])=><button key={label} type="button" className="button small-button" disabled={busy} onClick={()=>{setUrl(value);setRemoveAdmin(false);}}>{label}</button>)}</div>
       <label>Backend URL<input name="url" type="url" value={url} onChange={e=>{setUrl(e.target.value);setRemoveAdmin(false);}} maxLength={512} disabled={busy} required placeholder="https://api.example.com"/></label>
       {networkMode === 'bridge' && /^http:\/\/(?:127\.0\.0\.1|localhost)(?::|\/|$)/i.test(url) ? <p className="connection-diagnostic-hint">容器網路無法直接存取主機 Loopback。原生 Linux 可一次性設定 <code>./booeluo network host</code> 後重新啟動；遠端 HTTPS 不需要此步驟。</p> : <p className="muted small">本機允許 HTTP；內網、VPN 與遠端使用 HTTPS。僅填寫 Endpoint，不含 API 路徑或 Token。</p>}
       <label>Client Token<input name="client" type="password" autoComplete="new-password" maxLength={1024} required={!profile||changed} disabled={busy} placeholder={profile&&!changed?'已配置；留空保留原值':'輸入或貼上 Token'}/></label>
-      <label>Admin Token <span className="muted small">（選填）</span><input name="admin" type="password" autoComplete="new-password" maxLength={1024} disabled={busy||removeAdmin} placeholder={profile?.adminConfigured&&!changed?'已配置；留空保留原值':'尚未配置'}/></label>
+      <label>Admin Token <span className="muted small">（選填）</span><input name="admin" type="password" autoComplete="new-password" maxLength={1024} disabled={busy||removeStoredAdmin} placeholder={profile?.adminConfigured&&!changed?'已配置；留空保留原值':'尚未配置'}/></label>
       {profile?.adminConfigured&&!changed&&<label className="checkbox-label"><input type="checkbox" checked={removeAdmin} disabled={busy} onChange={e=>setRemoveAdmin(e.target.checked)}/>移除 Admin Token</label>}
       <details className="connection-advanced" open={profile?.privateCA ? true : undefined}>
         <summary><Icon name="settings"/>進階連線設定<Icon name="chevron" className="connection-disclosure-chevron"/></summary>

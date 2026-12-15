@@ -25,7 +25,7 @@ export function ActiveConnection({ snapshot, profile, health, checking, checkedA
     {profile&&<div className="connection-active-actions"><button type="button" className="button" disabled={!enabled} onClick={()=>onEdit(profile)}>編輯設定</button>
       <button type="button" className={'button'+(running?' primary':'')} disabled={!enabled} onClick={()=>onTest(profile.id)}><Icon name="refresh"/>測試連線</button>
       {!running&&<button type="button" className="button primary" disabled={!canApply} onClick={()=>onApply(profile.id)}>套用並重新連線</button>}
-      {running&&<button type="button" className="button connection-quiet" disabled={!canApply} onClick={onDisconnect}>中斷連線</button>}
+      {(snapshot.activeId!==null||snapshot.runningId!==null||snapshot.applyRequired)&&<button type="button" className="button connection-quiet" disabled={!canApply} onClick={onDisconnect}>中斷連線</button>}
     </div>}
   </section>;
 }

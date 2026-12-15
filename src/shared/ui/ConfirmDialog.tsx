@@ -17,9 +17,11 @@ export function WorkspaceDialog({ title, description, children, onDismiss, busy 
     if (!node) return;
     const previous = document.activeElement;
     if (!node.open) node.showModal();
+    node.querySelector<HTMLElement>('[data-dialog-initial-focus]')?.focus({ preventScroll: true });
     return () => {
       if (node.open) node.close();
-      if (previous instanceof HTMLElement && previous.isConnected && !previous.matches(':disabled')) previous.focus({ preventScroll: true });
+      if (previous instanceof HTMLElement && previous.isConnected && !previous.matches(':disabled') && previous !== document.body) previous.focus({ preventScroll: true });
+      else document.getElementById('main-content')?.focus({ preventScroll: true });
     };
   }, []);
   return <dialog ref={ref} className={'workspace-dialog' + (wide ? ' workspace-dialog-wide' : '')}
@@ -41,7 +43,7 @@ export function ConfirmDialog({ title, description, target, confirmLabel, danger
   return <WorkspaceDialog title={title} description={description} icon={dangerous ? 'alert' : 'shield'} busy={busy} onDismiss={onDismiss}>
     {target && <div className="workspace-dialog-target">{target}</div>}
     <footer className="workspace-dialog-actions">
-      <button type="button" className="button" autoFocus disabled={busy} onClick={onDismiss}>取消</button>
+      <button type="button" className="button" data-dialog-initial-focus disabled={busy} onClick={onDismiss}>取消</button>
       <button type="button" className={'button primary' + (dangerous ? ' confirm-danger' : '')} disabled={busy} onClick={() => {
         if (submitted.current || busy) return;
         submitted.current = true;

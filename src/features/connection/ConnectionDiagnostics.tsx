@@ -29,7 +29,9 @@ export function ConnectionDiagnostics({ probe }: { probe: NonNullable<Connection
       <dd>{labels[state]}</dd>
     </div>)}</dl>
     {probe.reason && <p className="connection-diagnostic-hint">{reasons[probe.reason] ?? '請確認連線設定後再次測試。'}</p>}
-    {!probe.reason && (probe.client !== 'accepted' || (probe.admin !== 'accepted' && probe.admin !== 'not_configured')) && <p className="connection-diagnostic-hint">Backend 已回應，請確認 Token 與對應的後端權限。</p>}
+    {!probe.reason && (probe.client==='denied'||probe.admin==='denied') && <p className="connection-diagnostic-hint">認證遭拒，請確認 Token 與對應的後端權限。</p>}
+    {!probe.reason && (probe.client==='unavailable'||probe.admin==='unavailable') && <p className="connection-diagnostic-hint">健康檢查已通過，但後續認證請求未能完成；尚不能判斷 Token 是否有效。</p>}
+    {!probe.reason && (probe.client==='invalid_response'||probe.admin==='invalid_response') && <p className="connection-diagnostic-hint">認證端點回應格式不符，請確認 Backend API 版本。</p>}
     {!probe.reason && probe.health === 'accepted' && probe.client === 'accepted' && (probe.admin === 'accepted' || probe.admin === 'not_configured') && <p className="muted small">本次唯讀探測已完成；不代表所有後端功能或寫入權限均已驗證。</p>}
   </div>;
 }

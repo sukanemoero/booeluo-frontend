@@ -86,7 +86,7 @@ export function ConnectionPage({ api,getApplyBlock,health='unknown',checking=fal
       }
     }finally{pending.current=false;if(alive.current&&serial.current===id)setBusy(false);}
   }
-  const enabled=!!snapshot&&!busy&&!applied&&snapshot.state==='unlocked'&&!snapshot.recoveryRequired&&!intent;
+  const enabled=!!snapshot&&!busy&&!applied&&snapshot.state==='unlocked'&&!snapshot.recoveryRequired;
   const canApply=enabled&&snapshot.activeWrites===0&&(!snapshot.uncertainWrites||reconciled)&&editor===null;
   const active=snapshot?.profiles.find(p=>p.id===(snapshot.runningId??snapshot.activeId))??null;
   function ask(action:Command,title:string,description:string,label:string,target:ProfileSummary|null=null,dangerous=false){
@@ -128,14 +128,14 @@ export function ConnectionPage({ api,getApplyBlock,health='unknown',checking=fal
       {snapshot&&<>
         {snapshot.recoveryRequired&&<Notice>儲存結果不明或寫入失敗。已停止後端請求，請停止 Gateway、檢查加密資料庫與備份並從終端重新啟動。</Notice>}
         {snapshot.state==='unlocked'&&<>
-          <ActiveConnection snapshot={snapshot} profile={active} health={health} checking={checking} checkedAt={checkedAt} enabled={enabled} canApply={canApply} onEdit={edit} onTest={test} onApply={apply} onDisconnect={()=>apply(null)}/>
+          <ActiveConnection snapshot={snapshot} profile={active} health={applied?'unknown':health} checking={!applied&&checking} checkedAt={applied?null:checkedAt} enabled={enabled} canApply={canApply} onEdit={edit} onTest={test} onApply={apply} onDisconnect={()=>apply(null)}/>
           {snapshot.applyRequired&&<Notice>設定已保存，尚未套用。請選擇「套用並重新連線」。</Notice>}
           {snapshot.activeWrites>0&&<Notice>仍有進行中的寫入／提交請求。完成後請重新讀取狀態。</Notice>}
           {snapshot.uncertainWrites&&<label className="checkbox-label connection-reconcile"><input type="checkbox" checked={reconciled} disabled={!enabled} onChange={e=>setReconciled(e.target.checked)}/>我已在原伺服器確認所有結果未知的寫入及收據；允許套用連線。</label>}
           <ProfileList snapshot={snapshot} enabled={enabled} canApply={canApply} activeCardId={active?.id??null} onAdd={()=>edit('new')} onEdit={edit} onTest={test} onApply={apply} onRemove={remove}/>
           {!active&&(snapshot.activeId!==null||snapshot.runningId!==null||snapshot.applyRequired)&&<button type="button" className="button" disabled={!canApply} onClick={()=>apply(null)}>中斷連線</button>}
         </>}
-        <VaultPanel snapshot={snapshot} busy={busy||applied||!!intent} onInit={()=>void run({action:'initialize'})} onLock={()=>ask({action:'lock'},'鎖定 Vault','鎖定將阻止新的受保護請求。已送出的請求可能已受理；須從可信任的終端重新啟動才能解鎖。','鎖定 Vault',null,true)}/>
+        <VaultPanel snapshot={snapshot} busy={busy||applied} onInit={()=>void run({action:'initialize'})} onLock={()=>ask({action:'lock'},'鎖定 Vault','鎖定將阻止新的受保護請求。已送出的請求可能已受理；須從可信任的終端重新啟動才能解鎖。','鎖定 Vault',null,true)}/>
         {snapshot.state==='unlocked'&&snapshot.legacyAvailable&&<details className="panel connection-vault"><summary><span className="connection-profile-icon"><Icon name="folder"/></span><span className="connection-vault-label"><strong>匯入既有 YAML 連線</strong><span className="muted small">保留原檔案，不自動啟用</span></span><Icon name="chevron" className="connection-disclosure-chevron"/></summary><div className="connection-vault-body"><p>只讀取啟動時已配置的固定 Token 檔案。</p><label>名稱<input value={importName} maxLength={80} onChange={e=>setImportName(e.target.value)} disabled={!enabled}/></label><button className="button" disabled={!enabled||!importName.trim()||snapshot.profiles.length>=16} onClick={()=>ask({action:'importLegacy',name:importName},'匯入既有連線','將既有連線與憑證匯入加密 Vault，不會修改原始檔案。','匯入')}>匯入</button></div></details>}
         <p className="connection-network-note muted small">Gateway 網路：{snapshot.networkMode==='host'?'主機網路':snapshot.networkMode==='bridge'?'隔離網路':snapshot.networkMode==='native'?'原生主機':'已停用'} · 連線設定不修改容器基礎設施。</p>
         {editor!==null&&snapshot.state==='unlocked'&&<ProfileEditorDialog key={editor==='new'?'new':editor.id} profile={editor==='new'?null:editor} networkMode={snapshot.networkMode} busy={busy} error={editorError} onSave={a=>void run(a)} onCancel={()=>{setEditor(null);setEditorError('');}}/>}
