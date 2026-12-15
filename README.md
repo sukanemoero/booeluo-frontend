@@ -31,8 +31,7 @@ until actual digest-pinned GHCR releases are published.
 For a **new** deployment:
 
 ```bash
-./booeluo vault init
-./booeluo up
+./booeluo vault init && ./booeluo up
 ```
 
 If migrating an existing vault, use [recovery and import](docs/configuration.md#compose-vault-migration-and-recovery)

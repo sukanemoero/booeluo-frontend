@@ -34,8 +34,8 @@ export function useInspectorTabSlide(tab:string,order:readonly string[]){
 
 /** First/last geometry is read once per toggle. The real flex layout changes
  * immediately; only the existing preview is transformed for visual continuity. */
-export function useInspectorCropMotion(expanded:boolean){
-  const cardRef=useRef<HTMLElement>(null);
+export function useInspectorCropMotion<T extends HTMLElement = HTMLElement>(expanded:boolean){
+  const cardRef=useRef<T>(null);
   const first=useRef<DOMRect|null>(null);
   const running=useRef<(()=>void)|undefined>(undefined);
   const capture=()=>{

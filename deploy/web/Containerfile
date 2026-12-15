@@ -15,6 +15,12 @@ COPY deploy/web/Caddyfile /etc/caddy/Caddyfile
 COPY --from=build /app/dist /srv
 ENV XDG_CONFIG_HOME=/tmp/config XDG_DATA_HOME=/tmp/data
 USER root
+# The runtime must not depend on the checkout's file modes.
+RUN chmod 0755 /etc/caddy \
+    && chmod 0444 /etc/caddy/Caddyfile \
+    && chown -R 0:0 /srv \
+    && find /srv -type d -exec chmod 0555 {} + \
+    && find /srv -type f -exec chmod 0444 {} +
 RUN mkdir -p /run/booeluo-gateway && chown 1000:1000 /run/booeluo-gateway && chmod 0700 /run/booeluo-gateway && touch /run/booeluo-gateway/.volume && chown 1000:1000 /run/booeluo-gateway/.volume
 USER 1000:1000
 EXPOSE 8080

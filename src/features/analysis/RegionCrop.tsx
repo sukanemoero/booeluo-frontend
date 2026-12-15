@@ -115,7 +115,7 @@ export function AnnotationCropRow({size,box,source,label,children,annotation,pla
   const valid=!!(size&&box&&validRegionGeometry(size,box));
   const plan=image&&size&&box?planRegionCrop(size,box,image.naturalWidth,image.naturalHeight,REGION_CROP_THUMB_EDGE):null;
   const open=expanded&&!!plan;
-  const {cardRef,capture}=useInspectorCropMotion(open);
+  const {cardRef,capture}=useInspectorCropMotion<HTMLDivElement>(open);
   const preview=size&&box?<CropPreview size={size} box={box} source={source} label={label} expanded={open}/>:null;
   return <div ref={cardRef} className={['annotation-result-row',className].filter(Boolean).join(' ')} data-expanded={open}>
     <div className="annotation-crop-column">

@@ -1,5 +1,18 @@
 # Verification
 
+## Docker initial-build regression (2026-12-15)
+
+The owner reported a successful pinned Gateway image build on Docker, then
+an initialization failure reading /app/package.json as UID 1000, and a
+Web build failure TS2322 at RegionCrop.tsx. These are actual owner-reported
+failures at 657a5a9, not successful runtime acceptance. Normalize shipped
+application/static-file modes during image construction; check Gateway
+entrypoint readability as its runtime UID. Keep secret and database
+volumes private and unchanged. Parameterize the inspector crop motion
+ref with the concrete div element type. The quick-start stops on failed
+initialization. The fixes have not been rebuilt or tested in the editing
+environment; Docker retry, Podman and Live Mode acceptance remain pending.
+
 ## Compose-first gateway and Caddy (candidate)
 
 Independent Caddy and Node gateway images use pinned upstream digests, a

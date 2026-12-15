@@ -13,10 +13,21 @@ COPY packages ./packages
 COPY apps/gateway ./apps/gateway
 COPY src ./src
 COPY conf/frontend.json ./conf/frontend.json
+# Git checkouts and build contexts may inherit a restrictive operator umask.
+# Normalize only shipped application code, not mounted keys or vault data.
+# Runtime UID 1000 can read the sources but cannot modify them.
+RUN chown -R 0:0 /app \
+    && find /app -type d -exec chmod 0555 {} + \
+    && find /app -type f -exec chmod 0444 {} + \
+    && chmod 0555 /usr/local/bin/age /usr/local/bin/age-keygen
 RUN install -d -m 0700 -o 1000 -g 1000 /var/lib/booeluo /run/booeluo-keys /run/booeluo-gateway \
     && touch /var/lib/booeluo/.volume /run/booeluo-keys/.volume /run/booeluo-gateway/.volume \
     && chown 1000:1000 /var/lib/booeluo/.volume /run/booeluo-keys/.volume /run/booeluo-gateway/.volume
 USER 1000:1000
+# Fail at image build rather than at vault initialization if code is unreadable.
+RUN test -r /app/package.json && test -r /app/apps/gateway/init.ts \
+    && test -r /app/apps/gateway/server.ts && test -x /usr/local/bin/age \
+    && test -x /usr/local/bin/age-keygen
 ENV HOME=/tmp BOOELUO_GATEWAY_CONTAINER=1 BOOELUO_WEB_CONFIG_FILE=/app/conf/frontend.json
 ENTRYPOINT ["node"]
 CMD ["apps/gateway/server.ts"]
