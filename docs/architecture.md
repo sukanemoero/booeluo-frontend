@@ -367,3 +367,21 @@ Platform scrollbar behavior can differ.
 Same-identity detail refreshes retain the last confirmed display while
 gating inspector actions; errors and identity invalidation clear it.
 All layout/focus/scroll state is local memory, not persisted.
+
+
+## Managed connection runtime generation (candidate)
+
+The connection feature's narrow local API owns encrypted profile management.
+The launcher owns key selection, vault storage and the fixed upstream
+gateway. A managed apply is a revision-checked synchronous transition: check
+admitted writes and uncertain results, prepare the replacement gateway,
+atomically save the selected profile, publish a new runtime configuration
+and close old read streams. The already-unlocked vault remains in memory;
+the private identity is not reloaded just to change profiles. The runtime
+configuration getter exposes the current non-secret generation identifier.
+Each browser bootstrap binds its API/XHR/SSE/media URLs to that generation
+and never mutates the binding. Only the initiating document reloads, after
+its upload and deletion guards allow it. Other tabs fail closed until
+explicitly reloaded; this is not cross-tab draft persistence, job cancellation
+or multiple concurrent backends. Offline and legacy Live Mode are unchanged.
+No process-management or container-control interface is introduced.

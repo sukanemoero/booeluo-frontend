@@ -6,7 +6,7 @@ import { createRecoveryAPI } from '../features/image-recovery/index.ts';
 import { createHttpClient } from '../infrastructure/http/client.ts';
 import { createConnectionAPI } from '../features/connection/index.ts';
 import { createOfflineLibraryAPI, createLiveLibraryAPI, DeletionController,createFavoritedByAPI } from '../features/library/index.ts';
-import { createOfflineUploadAPI, createLiveUploadAPI, LiveUploadQueue, UploadQueue } from '../features/upload/index.ts';
+import { createOfflineUploadAPI, createLiveUploadAPI, LiveUploadQueue, UploadQueue, reconnectQueueBlock } from '../features/upload/index.ts';
 import { createOfflineSearchAPI, createLiveTextSearch } from '../features/search/index.ts';
 import { createOfflineAnalysisAPI, createLiveAnalysisRead, createAssetViewerRead,createKnowledgeCorrectionAPI } from '../features/analysis/index.ts';
 import { createOfflineJobsAPI, createOfflineJobEvents, createLiveJobsAPI, createLiveJobEvents, createJobMaintenanceAPI } from '../features/jobs/index.ts';
@@ -28,6 +28,9 @@ export function createScope(config: RuntimeConfig) {
   const deletion=http?new DeletionController(http,library,()=>capabilities.resolve(capabilityContext(config.dataSource.mode,status.getSnapshot()))['library.soft-delete']?.canInvoke===true):null;
   return {
     connection: config.dataSource.runtimeId && http ? createConnectionAPI(http) : null,
+    connectionApplyBlock(): string | null {
+      return reconnectQueueBlock(queue.getSnapshot()) ?? (deletion && Object.values(deletion.getSnapshot()).some(r => r.phase === 'pending' || r.phase === 'unknown') ? '目前分頁有尚未確認的刪除操作。請先完成對帳，再套用連線。' : null);
+    },
     config, status, queue, deferred, capabilities,
     adminWrites: async () => { if(!http)return false; const v=await http.get('/v1/frontend/diagnostics'); return !!v && typeof v==='object' && 'admin_writes_enabled' in v && v.admin_writes_enabled===true; },
     recovery: http ? createRecoveryAPI(http) : null,

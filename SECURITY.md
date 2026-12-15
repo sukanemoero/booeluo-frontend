@@ -127,10 +127,17 @@ or token readback endpoint. Management is bounded, same-origin and direct
 loopback only, using a fixed local route; existing backend proxy admission
 and admin-write gates are unchanged. A user may explicitly enter replacement
 tokens; a changed destination cannot inherit its predecessor's tokens.
-The operator can select a different profile for restart only. Managed
-requests use a per-launch namespace. Removing/replacing running credentials
-or locking stops new proxied requests, but does not recall in-flight
-requests, revoke backend tokens, or guarantee JavaScript heap zeroization.
+The operator can apply another saved profile through the bounded local
+management action. The new gateway and namespace are published synchronously
+only after a revision-checked atomic save. No process, shell or Docker socket
+control is exposed. Old namespaces are rejected; read streams close and only
+the initiating document reloads. All admitted non-read proxy requests block
+apply while active; a disconnected or server-error write requires explicit
+reconciliation acknowledgement. Unsent files and unresolved receipts in
+other browser tabs are not observable by the gateway. The operator must
+check them before applying. Removing/replacing running credentials or
+locking stops new proxied requests, but does not recall in-flight writes,
+revoke backend tokens, or guarantee JavaScript heap zeroization.
 
 The trusted local-process assumption remains: an unlocked gateway can use
 the credentials and same-user malware can access memory or invoke local

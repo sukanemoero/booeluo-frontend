@@ -7,7 +7,9 @@ export type ConnectionSnapshot = Readonly<{
   revision: number | null;
   activeId: string | null;
   runningId: string | null;
-  restartRequired: boolean;
+  applyRequired: boolean;
+  activeWrites: number;
+  uncertainWrites: boolean;
   legacyAvailable: boolean;
   recoveryRequired: boolean;
   profiles: readonly ProfileSummary[];
@@ -16,7 +18,7 @@ export type ConnectionSnapshot = Readonly<{
 type Action =
   | { action: 'initialize' | 'lock' }
   | { action: 'save'; id: string | null; name: string; url: string; clientToken: string | null; adminToken: string | null; removeAdmin: boolean }
-  | { action: 'select'; id: string | null }
+  | { action: 'apply'; id: string | null; reconciled: boolean }
   | { action: 'test' | 'remove'; id: string }
   | { action: 'importLegacy'; name: string };
 export type ConnectionAction = Action & { expectedRevision: number | null };

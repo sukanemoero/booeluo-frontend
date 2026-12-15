@@ -553,3 +553,24 @@ in a separate tab remain explicit actions. Analysis still verifies source
 dimensions, and historical/concealed/deleted media cannot gain access.
 The floating viewer does not automatically request original media. Native scrollbars reserve their gutter
 and change visibility without changing the API or layout authority.
+
+
+## Local connection management (candidate)
+
+The managed runtime serves GET and POST /v1/frontend/connection beneath
+its generated /connection-runtime/{runtimeId} namespace. It is a local
+gateway endpoint, not a Go API route. The read response contains bounded
+profile metadata, selected/running IDs, revision, key provider, apply
+state, active write count and uncertain-write flag; no credential values,
+private identity paths or keyring locators are returned.
+
+POST accepts exact action-specific fields and expectedRevision. The apply
+action has id (saved profile UUID or null to disconnect) and reconciled
+(boolean acknowledgement of verified uncertain writes). It is rejected
+while admitted writes or connection tests remain active, when the observed
+revision is stale, or when required reconciliation has not been acknowledged.
+Successful apply atomically persists the selection and changes the runtime
+namespace, even when applying a previously selected profile with changed
+credentials. The response is delivered to the initiating document; its old
+namespace is then unusable for subsequent requests. No backend job is canceled
+or resubmitted by this action.

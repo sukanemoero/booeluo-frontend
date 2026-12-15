@@ -69,11 +69,14 @@ page header, opening a separate Connection Settings workspace. The top-bar
 status link, sidebar and general UI preferences remain unchanged. The
 managed connection implementation adds an explicit, local age v1.3.2/v1.4.0
 hybrid-PQ vault mode for connection profiles; default Offline Mode and
-legacy Live Mode are preserved. It pins one connection per process, requires
-restart to select another, and scopes browser requests to that launch.
+legacy Live Mode are preserved. Each managed runtime generation pins one
+connection. Explicit apply recreates the local gateway and rotates the API/media
+namespace; the initiating document reloads into a new scope. In-flight writes
+block apply and uncertain writes require reconciliation. No process restart
+is required for an unlocked managed vault.
 The private identity is separately passphrase-protected. The vault is not
 an authentication service or part of the backend provider registry.
-Remote direct endpoints, hot switching, public hosting,
+Remote direct endpoints, concurrent active connections, public hosting,
 container Live Mode, and PQ TLS remain outside this delivery. Implementation
 and all acceptance results remain unverified. See Configuration.
 

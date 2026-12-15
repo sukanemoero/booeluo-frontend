@@ -233,7 +233,7 @@ Managed Live Mode is explicit: on a trusted POSIX host, select
 `BOOELUO_WEB_VAULT_IDENTITY_FILE`. These are not dotenv or browser settings. The
 vault is independent of the backend's own Managed AI credential registry.
 It stores at most 16 named connection profiles (URL, Client Token, optional
-Admin Token), including the next-launch selection, in a versioned encrypted
+Admin Token), including the selected profile, in a versioned encrypted
 file. All profile edits require the observed vault revision. No token is
 returned by the management API. The backend URL remains numeric loopback
 HTTP; this is not remote HTTPS support or multi-user authentication.
@@ -293,22 +293,37 @@ Optionally supply the Admin Token. If the launcher already has the legacy
 backend URL and external Client Token file, the explicit import action can
 copy that fixed configuration instead; it never deletes the original files.
 
-Save the profile, explicitly test its connection if desired, then select it
-for the next launch. The probe uses only the fixed liveness/jobs/workers
+Save the profile, explicitly test its connection if desired, then choose
+**Apply & reconnect**. The probe uses only the fixed liveness/jobs/workers
 read endpoints and returns bounded status observations. It does not verify
 inference or grant permission. No provider calls or uploads are made.
 
-Stop the frontend and restart with the same environment and `--live`.
-Close the old browser tabs and use a fresh load of the printed URL. Ensure
-any pending uploads were reconciled before restarting: unsent file bytes
-are not durable. A random per-launch API/media namespace rejects stale
-managed tabs after restart. There is no in-place backend switch. Replacing
-or removing the running profile's credentials stops new proxied requests
-until restart; it cannot recall already dispatched requests or revoke tokens
-at the backend. Locking clears the manager's references to the unlocked
-registry and stops new proxied requests; restart in a trusted terminal to
-unlock again. In-flight requests and JavaScript heap copies are not guaranteed
-to be erased by lock.
+The Apply & reconnect action is a controlled in-process gateway reload,
+not a process restart. The already-unlocked registry is used; no private
+identity or passphrase is requested again. The manager validates the new
+fixed upstream and saves the selected profile atomically before publishing
+a new public runtime namespace. A full reload of the initiating browser
+document creates a fresh app scope. Other tabs remain on the old namespace,
+which rejects API, upload, media and event requests. Old read streams close.
+
+The initiating tab must settle its upload queue and uncertain deletion
+operations before applying. The gateway rejects apply while any admitted
+write request (including uploads or POST queries) or connection probe is in
+flight. If a write was disconnected before completion or returned a server
+error, explicitly reconcile it against the original backend before
+acknowledging the uncertainty. The gateway cannot observe unsent files or
+unresolved business state in other tabs; the operator must check those
+before confirming. Never reload another tab automatically or replay an
+old request on the new target. If apply has an uncertain result, inspect the
+saved state in a fresh document instead of blindly submitting again.
+
+Replacing or removing the running profile's credentials stops new proxied
+requests until an explicit apply; it cannot recall already dispatched
+requests or revoke tokens at the backend. Disconnect uses the same guarded
+apply action with no active profile. Locking clears the manager's references
+to the unlocked registry and stops new proxied requests; restart in a trusted
+environment to unlock again. In-flight writes and JavaScript heap copies
+are not guaranteed to be erased by lock.
 
 The ordinary client/admin route allowlists and backend authorization still
 apply. The same separate shell admin-write opt-in is required for backend
@@ -356,8 +371,8 @@ identity file. Keep the selected directory and provider environment for
 later launches; subsequent starts do not run init-keyring again.
 
 In the Connection Settings workspace the selected unlock mode is displayed.
-Use Initialize Vault, add or import profiles, select the next-launch profile,
-and restart normally. The system keyring remains responsible for unlocking
+Use Initialize Vault, add or import profiles, and choose Apply & reconnect.
+The current page reloads on a successful apply. The system keyring remains responsible for unlocking
 its own collection.
 
 Before relying on the vault, stop the gateway and create a separate encrypted
@@ -511,6 +526,6 @@ untrusted shared host. No Windows, container Live Mode, remote listener, or PQ T
 This implementation, including the new key providers, has not been built,
 typechecked, unit-tested, or browser/live-tested at delivery. The owner requested local testing rather
 than test execution in the editing session. Use disposable profiles and
-synthetic data first, and verify lock/restart, wrong-passphrase failure,
+synthetic data first, and verify guarded apply, active/uncertain-write refusal, lock/restart, wrong-passphrase failure,
 no credential readback, stale-tab rejection, old YAML compatibility,
 backup/restore and actual backend health before relying on it.

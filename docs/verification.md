@@ -1,5 +1,12 @@
 # Verification
 
+## Managed connection runtime reload (candidate)
+
+The feature branch adds controlled in-process gateway apply, generation
+fencing, local upload/deletion guards and an encrypted-vault quick start.
+The owner requested local validation instead of running tests during editing.
+Build, typecheck, unit, browser and live/container acceptance are pending.
+
 ## Media quality and Processing thumbnails - 2026-12-15
 
 Based on `e242519f012f`. The selected floating viewer now consumes advertised

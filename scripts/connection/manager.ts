@@ -6,6 +6,8 @@ import { randomUUID } from 'node:crypto';
 import type { VaultStore } from './age-vault.ts';
 import type { KeyProvider } from './identity-source.ts';
 import { testConnection } from './probe.ts';
+import { RequestFence } from './request-fence.ts';
+import { classifyGatewayRoute } from '../gateway-policy.ts';
 
 const route = '/v1/frontend/connection';
 export function connectionResponse(res: ServerResponse, status: number, body: unknown): void {
@@ -36,13 +38,14 @@ async function readBody(req: IncomingMessage): Promise<unknown> {
     finally { body.fill(0); }
   } finally { clearTimeout(deadline); for (const chunk of chunks) chunk.fill(0); }
 }
-export function createConnectionManager(port: number, root: string, legacyEnv: NodeJS.ProcessEnv, store: VaultStore, initial: VaultData | null, keyProvider: KeyProvider = 'passphrase') {
+export function createConnectionManager(port: number, root: string, legacyEnv: NodeJS.ProcessEnv, store: VaultStore, initial: VaultData | null, keyProvider: KeyProvider = 'passphrase', prepareReload?: () => () => void) {
   let data = initial;
   let locked = false;
   let failed = false;
   let testing = false;
-  const runningId = data?.activeId ?? null;
-  const runningRevision = data?.revision ?? null;
+  let runningId = data?.activeId ?? null;
+  let epoch = 0;
+  const fence = new RequestFence();
   const startup = data?.profiles.find(p => p.id === runningId);
   let gateway: ReturnType<typeof createLocalGateway> | null = startup ? createLocalGateway(port, root, legacyEnv, startup) : null;
   // Do not retain a second reference to the decrypted startup registry.
@@ -53,12 +56,14 @@ export function createConnectionManager(port: number, root: string, legacyEnv: N
     revision: data?.revision ?? null,
     activeId: data?.activeId ?? null,
     runningId: gateway ? runningId : null,
-    restartRequired: locked || (data?.revision ?? null) !== runningRevision,
+    applyRequired: !locked && !!data && (data.activeId !== runningId || (data.activeId !== null && gateway === null)),
+    activeWrites: fence.activeWrites,
+    uncertainWrites: fence.uncertainWrites,
     legacyAvailable: !!legacyEnv.BOOELUO_API_URL && !!legacyEnv.BOOELUO_API_CLIENT_TOKEN_FILE,
     recoveryRequired: failed,
     profiles: data?.profiles.map(p => ({ id: p.id, name: p.name, url: p.url, clientConfigured: true, adminConfigured: p.adminToken !== null })) ?? [],
   });
-  function lock(): void { locked = true; data = null; gateway = null; }
+  function lock(): void { locked = true; data = null; gateway = null; fence.closeReads(); }
   function commit(next: VaultData): void {
     try {
       store.save(next);
@@ -66,13 +71,14 @@ export function createConnectionManager(port: number, root: string, legacyEnv: N
       // deleting its running profile. Other profile edits cannot retarget it.
       const current = next.profiles.find(p => p.id === runningId);
       const previous = data?.profiles.find(p => p.id === runningId);
-      if (gateway && (!current || !previous || current.url !== previous.url || current.clientToken !== previous.clientToken || current.adminToken !== previous.adminToken)) gateway = null;
+      if (gateway && (!current || !previous || current.url !== previous.url || current.clientToken !== previous.clientToken || current.adminToken !== previous.adminToken)) { gateway = null; fence.closeReads(); }
       data = next;
     }
     catch { failed = true; lock(); throw new ConnectionError('connection_vault_write_failed', 503); }
   }
-  async function mutate(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  async function mutate(req: IncomingMessage, res: ServerResponse, admittedEpoch: number): Promise<void> {
     const raw = await readBody(req);
+    if (res.destroyed || admittedEpoch !== epoch) throw new ConnectionError('connection_runtime_changed', 409);
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new ConnectionError('invalid_connection_input');
     const body = raw as Record<string, unknown>;
     if (locked) throw new ConnectionError('connection_vault_locked', 409);
@@ -101,10 +107,23 @@ export function createConnectionManager(port: number, root: string, legacyEnv: N
         const profile = editedProfile(data, body, port);
         const profiles = data.profiles.some(p => p.id === profile.id) ? data.profiles.map(p => p.id === profile.id ? profile : p) : [...data.profiles, profile];
         commit({ ...data, revision: nextRevision(data), profiles });
-      } else if (body.action === 'select') {
-        exact(body, ['action', 'expectedRevision', 'id']);
-        const id = body.id === null ? null : findProfile(data, body.id).id;
-        commit({ ...data, activeId: id, revision: nextRevision(data) });
+      } else if (body.action === 'apply') {
+        exact(body, ['action', 'expectedRevision', 'id', 'reconciled']);
+        if (typeof body.reconciled !== 'boolean') throw new ConnectionError('invalid_connection_input');
+        if (!prepareReload) throw new ConnectionError('connection_reload_unavailable', 409);
+        if (testing || fence.activeWrites > 0) throw new ConnectionError('connection_writes_in_progress', 409);
+        if (fence.uncertainWrites && !body.reconciled) throw new ConnectionError('connection_reconciliation_required', 409);
+        const selected = body.id === null ? null : findProfile(data, body.id);
+        // Validate everything before persisting. No await between the fence
+        // check, atomic save, namespace rotation and gateway replacement.
+        const replacement = selected ? createLocalGateway(port, root, legacyEnv, selected) : null;
+        const publishGeneration = prepareReload();
+        commit({ ...data, activeId: selected?.id ?? null, revision: nextRevision(data) });
+        gateway = replacement;
+        runningId = selected?.id ?? null;
+        epoch++;
+        publishGeneration();
+        fence.advance();
       } else if (body.action === 'remove') {
         exact(body, ['action', 'expectedRevision', 'id']);
         const id = findProfile(data, body.id).id;
@@ -128,12 +147,28 @@ export function createConnectionManager(port: number, root: string, legacyEnv: N
         const method = req.method ?? '';
         if (!['127.0.0.1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '') || !isLocalRequest(req.headers, port, method)) { connectionFailure(res, 403, 'origin_not_allowed'); return true; }
         if (method === 'GET') connectionResponse(res, 200, summary());
-        else if (method === 'POST') void mutate(req, res).catch(error => connectionFailure(res, error instanceof ConnectionError ? error.status : 503, error instanceof ConnectionError ? error.code : 'connection_operation_failed'));
+        else if (method === 'POST') void mutate(req, res, epoch).catch(error => connectionFailure(res, error instanceof ConnectionError ? error.status : 503, error instanceof ConnectionError ? error.code : 'connection_operation_failed'));
         else connectionFailure(res, 405, 'connection_method_not_allowed');
         return true;
       }
       if (raw.startsWith(route + '?') || raw.startsWith(route + '/')) { connectionFailure(res, 404, 'connection_route_not_allowed'); return true; }
-      if (gateway?.(req, res)) return true;
+      if (gateway && /^\/(?:v1|health)(?:\/|\?|$)/.test(raw)) {
+        const method = req.method ?? '';
+        const pathname = raw.split('?')[0] ?? '';
+        // Count admitted mutating routes across all browser tabs; rejected
+        // origins/unknown paths cannot make the reconciliation latch sticky.
+        const route = classifyGatewayRoute(method, pathname);
+        const admitted = !!route && isLocalRequest(req.headers, port, method);
+        const undo = admitted ? fence.track(res, method !== 'GET' && method !== 'HEAD') : undefined;
+        try {
+          if (gateway(req, res)) return true;
+        } catch (error) {
+          if (admitted && !res.headersSent) connectionFailure(res, 503, 'connection_operation_failed');
+          else res.destroy();
+          return true;
+        }
+        undo?.();
+      }
       if (/^\/(?:v1|health)(?:\/|\?|$)/.test(raw)) { connectionFailure(res, 503, locked ? 'connection_vault_locked' : 'connection_backend_not_selected'); return true; }
       return false;
     },

@@ -1,14 +1,169 @@
 # booeluo frontend
 
-A standalone browser interface for [booeluo](https://github.com/sukanemoero/booeluo)
-and its Moebooru image collection. Browse images, organize native metadata,
-follow processing jobs, and explore AI-assisted search through the Go API.
+Standalone browser workspace for [booeluo](https://github.com/sukanemoero/booeluo)
+and its Moebooru image collection. Browse, upload, organize and search images;
+follow processing jobs and manage supported backend capabilities.
 
-> **Status: Alpha.** Use `main` for normal installation and integrated
-> alpha evaluation. `dev` is for development and integration testing only.
-> Features and launch commands depend on the checked-out revision. A merge
-> does not imply full live, browser or container acceptance, or a new release.
-> See [Verification](docs/verification.md) for reviewed commits and test limits.
+> **Alpha.** Use main for normal installation; dev and feature branches are
+> integration candidates. Follow the instructions for your checked-out
+> revision. See [verification](docs/verification.md) for acceptance limits.
+
+## Quick start
+
+**Requirements:** Git, Node.js 24.18.0, Corepack and Yarn 4.19.0.
+Use the pinned toolchain in [.node-version](.node-version) and
+[package.json](package.json).
+
+```bash
+git clone -b main https://github.com/sukanemoero/booeluo-frontend.git
+cd booeluo-frontend
+node --version
+corepack yarn --version
+corepack yarn install --immutable
+corepack yarn dev
+```
+
+For an existing checkout, keep your local settings, check the branch and use
+git pull --ff-only instead of cloning again. For development, use dev or the
+intended feature branch; the README on main may describe an earlier version.
+
+Open the printed URL (default http://127.0.0.1:5173). This starts **Offline
+Mode**: no backend, credentials, model account or network probes are needed.
+
+| Mode | Command | Purpose |
+|---|---|---|
+| Offline | `corepack yarn dev` | Browse the independent UI |
+| Live | `corepack yarn dev --live` | Connect to a local Processing API |
+| Configuration check | `corepack yarn config:check --live` | Validate launch settings (not connectivity) |
+| Built preview | `corepack yarn build && corepack yarn preview --live` | Run the built UI with the local gateway |
+
+## Connect to a backend
+
+Install the [backend](https://github.com/sukanemoero/booeluo/blob/main/docs/installation.md)
+separately. Use its actual API address and Client Token; an Admin Token is
+optional for additional monitoring.
+
+Choose one connection configuration method. **Encrypted Vault** is recommended
+for desktop use. Legacy YAML remains available for existing installations.
+
+### Encrypted Vault (Fedora / Linux desktop)
+
+The vault encrypts connection profiles and both tokens using age's hybrid
+ML-KEM-768 + X25519 recipient. Use matching age and age-keygen 1.3.2 or 1.4.0.
+The system keyring holds the private key; no separate password is required
+after the keyring is unlocked.
+
+**1. Install tools and configure the key source**
+
+```bash
+sudo dnf install age libsecret
+umask 077
+export BOOELUO_WEB_VAULT_DIR="$HOME/.config/booeluo-frontend/keyring-vault"
+export BOOELUO_WEB_VAULT_KEY_PROVIDER=secret-service
+unset BOOELUO_WEB_VAULT_IDENTITY_FILE
+mkdir -p -m 700 "$BOOELUO_WEB_VAULT_DIR"
+```
+
+**2. Initialize once**
+
+For a fresh directory only:
+
+```bash
+corepack yarn vault:maintenance init-keyring
+```
+
+Skip this command if the vault already exists. Never replace an existing key
+or delete the ciphertext to recover from a startup error.
+
+**3. Start Live Mode**
+
+```bash
+export BOOELUO_WEB_ADMIN_WRITES=0
+corepack yarn dev --live
+```
+
+In **Server Status → gear → Connection Settings**, initialize the vault if
+needed, add a named profile with the Backend URL and Client Token (optional
+Admin Token), save it, test the connection, then choose **Apply & reconnect**.
+The current browser page reloads automatically after a successful apply;
+there is no need to stop and restart the server.
+
+Finish or cancel pending uploads and reconcile uncertain writes before
+switching. Other tabs are not reloaded automatically and cannot send stale
+requests to the new backend.
+
+For later starts, keep the same vault environment and run only the Live
+command. You may save the non-secret directory and provider exports in your
+local shell configuration. Do not store private keys, passwords or tokens
+there. On Zsh, use `nocorrect corepack yarn ...` if spelling correction
+interferes.
+
+Before relying on the vault, back up both the encrypted ciphertext and an
+independent passphrase-encrypted recovery identity. See
+[Automatic Unlock and recovery](docs/configuration.md#automatic-unlock-desktop-secret-service).
+
+| Key provider | Unlock | Use |
+|---|---|---|
+| `secret-service` | Automatic, desktop keyring | Linux desktop |
+| `passphrase` | Manual, age-encrypted identity | Interactive terminal |
+| `secret-file` | Automatic, protected native identity file | Headless / future container |
+
+See [Configuration](docs/configuration.md#managed-connection-vault-unverified-candidate)
+for manual encryption, migration, backup, key rotation and secret-file setup.
+Do not expose the frontend listener or mount the desktop session bus into a
+container. The static Compose deployment is still offline only.
+
+### Legacy Live Mode (YAML + token files)
+
+Create local configuration only if missing:
+
+```bash
+if [ ! -e conf/frontend.local.yaml ] && [ ! -L conf/frontend.local.yaml ]; then
+  cp conf/frontend.yaml conf/frontend.local.yaml
+fi
+corepack yarn init:env
+```
+
+In the existing local .env, set
+`BOOELUO_WEB_CONFIG_FILE=./conf/frontend.local.yaml`. Keep the loopback bind
+host and choose unused frontend ports. In the local YAML, retain all module
+settings and add the backend mapping, for example:
+
+```yaml
+backend:
+  url: http://127.0.0.1:46273
+  clientTokenFile: ../booeluo/deploy/secrets/api_client_token
+  # adminTokenFile: ../booeluo/deploy/secrets/api_admin_token
+```
+
+Use your actual API address and external regular token files. Do not put
+token values in YAML or dotenv. Clear inherited overrides when selecting
+the YAML and keep administrator writes disabled unless explicitly needed:
+
+```bash
+unset BOOELUO_WEB_VAULT_DIR BOOELUO_WEB_VAULT_KEY_PROVIDER BOOELUO_WEB_VAULT_IDENTITY_FILE
+unset BOOELUO_WEB_CONFIG_FILE BOOELUO_API_URL BOOELUO_API_CLIENT_TOKEN_FILE BOOELUO_API_ADMIN_TOKEN_FILE
+export BOOELUO_WEB_ADMIN_WRITES=0
+corepack yarn config:check --live
+corepack yarn dev --live
+```
+
+Restart to change legacy launch settings or switch Offline/Live Mode.
+For more details, see [Configuration](docs/configuration.md) and
+[Backend integration](docs/backend-integration.md).
+
+## Security and limits
+
+- Local single-operator, numeric-loopback HTTP gateway only. Remote direct
+  endpoints and public deployment are not supported.
+- Backend authorization, upload scanning and storage verification remain
+  mandatory. Optional admin writes still need the shell-only opt-in.
+- Credentials stay server-side; neither provider keys nor tokens are
+  returned by the connection manager. PQC protects encrypted data at rest,
+  not an already compromised desktop session or network transport.
+- Use synthetic images until live acceptance is complete. A transfer
+  percentage is not proof of safety or storage. Reconcile receipts before
+  retrying uncertain uploads.
 
 ## Features
 
@@ -40,194 +195,6 @@ External model requests require the applicable explicit approval and backend
 policy. Graph/Atlas and knowledge review are integrated in the parity candidate, pending acceptance. Personal accounts and favorites, raw-image query upload,
 selective Vision reprocessing and public deployment remain deferred.
 
-## Getting started
-
-Start in Offline Mode. It does not require a backend, an account, credentials
-or a model subscription. The following commands use a POSIX-compatible shell
-on a local development machine.
-
-Requirements: Git, Node.js `24.18.0` (see [.node-version](.node-version)),
-and Corepack with Yarn `4.19.0` (see [package.json](package.json)). The
-package declares Node.js `>=22.12.0 <27`; use the pinned version for
-reproducible acceptance. Corepack must already be available. If it is missing,
-provision it through your trusted Node/toolchain installation before continuing.
-The first immutable install needs access to the pinned package distributions
-or a populated local cache. Do not use another package manager or change the
-lockfile to work around a failed install.
-
-### 1. Clone the repository
-
-For a new installation:
-
-```bash
-git clone -b main https://github.com/sukanemoero/booeluo-frontend.git
-cd booeluo-frontend
-```
-
-For development only, choose `dev` instead of `main` in the clone command.
-If you already have a checkout, do not clone over it. Run `git status` and
-check the branch, preserve local edits, then use `git pull --ff-only` on
-the intended branch. Follow the README and pinned toolchain **from that
-checkout**.
-
-This guide describes the launcher with the `--live` option. If you are
-reading it on `dev` while installing a `main` revision that does not yet
-contain this launcher, follow the
-[README on main](https://github.com/sukanemoero/booeluo-frontend/blob/main/README.md)
-instead. Do not mix commands from different revisions.
-
-### 2. Install dependencies
-
-Check the versions before installing:
-
-```bash
-node --version
-corepack yarn --version
-```
-
-Expect `v24.18.0` and `4.19.0` for the pinned setup. Stop if either
-command fails or the versions do not match.
-
-```bash
-corepack yarn install --immutable
-```
-
-### 3. Create and edit local configuration
-
-From the frontend repository root, copy the tracked template only if the
-local configuration does not already exist, and initialize the local dotenv:
-
-```bash
-if [ ! -e conf/frontend.local.yaml ] && [ ! -L conf/frontend.local.yaml ]; then
-  cp conf/frontend.yaml conf/frontend.local.yaml
-fi
-corepack yarn init:env
-```
-
-Stop if either creation fails. Confirm both `.env` and
-`conf/frontend.local.yaml` are regular, non-symlink files. Existing local
-files must not be overwritten. Edit the local files:
-
-```bash
-vi .env
-vi conf/frontend.local.yaml
-```
-
-In `.env`, set the following existing keys (do not add duplicate keys):
-
-```dotenv
-BOOELUO_WEB_CONFIG_FILE=./conf/frontend.local.yaml
-BOOELUO_WEB_BIND_HOST=127.0.0.1
-BOOELUO_WEB_DEV_PORT=5173
-BOOELUO_WEB_HOST_PORT=3000
-```
-
-Preserve the other existing launch settings and select unused ports. In
-`conf/frontend.local.yaml`, review the app and module settings. For Offline
-Mode, the backend mapping can remain absent or commented out. See
-[Configuration](docs/configuration.md) for the schema and Live Mode setup.
-Never edit the tracked `conf/frontend.yaml` or `.env.example` for a local
-installation, and never put token values in either local file. Both local
-files are ignored by Git.
-
-Shell variables override `.env`. In a shell intended to use these local
-files, clear an old configuration-file override (if present) and keep admin
-writes disabled:
-
-```bash
-unset BOOELUO_WEB_CONFIG_FILE
-export BOOELUO_WEB_ADMIN_WRITES=0
-corepack yarn config:check
-```
-
-### 4. Start Offline Mode
-
-Continue only after a successful install and a configuration check reporting
-`mode=offline`. For development changes, complete the
-[full repository checks](docs/testing.md#full-repository-checks) before
-relying on the build. Start the server:
-
-```bash
-corepack yarn dev
-```
-
-Open the loopback URL printed by the server (default `http://127.0.0.1:5173`).
-The interface should show Offline Mode; it must not make backend probes or
-upload requests. Stop the server with Ctrl+C. If the port is occupied, select
-another unused loopback port with `BOOELUO_WEB_DEV_PORT` and use that URL.
-Do not stop an unrelated service.
-
-If validation fails, review the selected local file and launch variables using
-[Configuration](docs/configuration.md), rather than deleting settings or
-bypassing validation. Keep the same local configuration for both modes.
-
-### Local Live Mode
-
-Install and verify the backend separately. Use its
-[installation guide on main](https://github.com/sukanemoero/booeluo/blob/main/docs/installation.md)
-and [Backend integration](docs/backend-integration.md) for compatibility and
-upgrade requirements. Stop the Offline Mode server. Complete step 3 above if
-you have not yet created local files.
-
-Edit the existing local configuration:
-
-```bash
-vi conf/frontend.local.yaml
-```
-
-Uncomment or add the `backend` mapping at the top level, retaining all other
-app and module settings. Use your actual numeric-loopback Processing API
-address and existing token files. For example, with sibling frontend/backend
-checkouts:
-
-```yaml
-backend:
-  url: http://127.0.0.1:46273
-  clientTokenFile: ../booeluo/deploy/secrets/api_client_token
-  # Optional admin monitoring credential:
-  # adminTokenFile: ../booeluo/deploy/secrets/api_admin_token
-```
-
-The address and paths are examples, not discovered installation settings.
-Absolute paths also work. The paths must resolve outside the frontend
-checkout. Do not copy tokens into the frontend or regenerate existing keys.
-Remove the old `dataSource` block if present; the launch flag selects the
-mode. Confirm that `.env` still selects `./conf/frontend.local.yaml`.
-
-```bash
-unset BOOELUO_WEB_CONFIG_FILE BOOELUO_API_URL BOOELUO_API_CLIENT_TOKEN_FILE BOOELUO_API_ADMIN_TOKEN_FILE
-export BOOELUO_WEB_ADMIN_WRITES=0
-corepack yarn config:check --live
-```
-
-These commands use the local YAML rather than inherited shell overrides.
-After successful validation reporting `mode=live`, run:
-
-```bash
-corepack yarn dev --live
-```
-
-Without `--live`, the same local file starts in Offline Mode and no backend
-credentials are read. Restart to change modes.
-
-Use the loopback URL printed by Vite. If validation or startup fails, stop
-and correct the reported problem. Configuration validation is not a
-connectivity or model-inference test. The optional admin token enables allowlisted monitoring
-reads. A separate shell-only opt-in enables
-allowlisted operational and managed AI mutations; see [Configuration](docs/configuration.md#explicit-local-admin-writes-optional).
-This is a trusted, single-operator, loopback-only workspace, not a remotely
-accessible administration console. Restart after configuration or credential
-changes. For a built local preview, stop the dev server and run
-`corepack yarn build && corepack yarn preview --live` with the intended launch settings
-(default preview port 3000). The build is not a backend connectivity check.
-
-Use approved synthetic fixtures until live upload-security acceptance completes.
-Only byte transfer has a measured percentage. A preview requires an observed
-passed security verdict and verified storage, plus backend media authorization.
-Reload discards transient file references; recover accepted work through History
-and Jobs. Clearing a queue row does not delete a stored image. See
-[Live acceptance](docs/live-stabilization.md) for the complete workflow checks.
-
 ## Containers
 
 Static Nginx/Compose is Offline Mode only. A local Docker or Podman installation
@@ -236,7 +203,7 @@ toolchain above. The wrapper validates the configuration and generates a
 public JSON snapshot for the read-only, non-root, loopback-bound container.
 Never mount private YAML or credentials into this static web server.
 
-Complete the local configuration setup in step 3 first. For a separate
+Complete the local configuration setup in the Legacy Live Mode section first. For a separate
 evaluation, choose an unused frontend project name, local
 image tag and host port. The example uses `booeluo-frontend-eval`,
 `0.3.0-ui-eval` and port 3000. Check that these are unused before running it;
