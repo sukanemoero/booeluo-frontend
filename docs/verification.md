@@ -1,5 +1,13 @@
 # Verification
 
+## Managed runtime media path regression (candidate)
+
+Correct the authorized-original check and region crop artifact links to use
+the same generation-scoped API path as the media adapter. Retain current
+revision, active lifecycle, stored-original and geometry checks. Added a
+focused managed-namespace regression test; execution and live validation
+remain pending at the owner's request.
+
 ## Managed connection runtime reload (candidate)
 
 The feature branch adds controlled in-process gateway apply, generation
