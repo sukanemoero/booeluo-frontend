@@ -1,6 +1,7 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { WorkspaceDialog } from '../../shared/ui/ConfirmDialog.tsx';
 import { Notice } from '../../shared/ui/common.tsx';
+import { Icon } from '../../shared/ui/Icon.tsx';
 import type { ConnectionAction, NetworkMode, ProfileSummary } from './contract.ts';
 
 type Save = Omit<Extract<ConnectionAction, { action: 'save' }>, 'expectedRevision'>;

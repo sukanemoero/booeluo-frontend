@@ -1,5 +1,14 @@
 # Verification
 
+## Connection workspace build regression (2026-12-15)
+
+The owner reported a failed Web image TypeScript build at b0d2799: the
+pinned Node type definitions reject autoSelectFamily in HTTP RequestOptions,
+and ProfileEditorDialog omitted its Icon import. Remove the redundant
+option (explicit family 4 and the checked IPv4 lookup remain), and add the
+missing import. No dependency, trust policy, vault or Compose changes are
+needed. The fixes are source-only; rebuild and tests have not been run here.
+
 ## Connection workspace redesign (candidate)
 
 The global live banner is concise and links directly to connection settings.

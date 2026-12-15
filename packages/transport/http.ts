@@ -36,7 +36,9 @@ export function requestBackend(target: URL, caPem: string | null, options: http.
   };
   const requestOptions: https.RequestOptions = {
     ...options, hostname: target.hostname, port: target.port || (secure ? 443 : 80),
-    protocol: target.protocol, agent: false, family: 4, autoSelectFamily: false, lookup,
+    // Explicit family 4 disables family autoselection; the pinned lookup
+    // independently rejects non-IPv4 and prohibited destinations.
+    protocol: target.protocol, agent: false, family: 4, lookup,
     ...(secure ? { rejectUnauthorized: true, ...(caPem ? { ca: caPem } : {}) } : {}),
   };
   const request = (secure ? https : http).request(requestOptions, onResponse);
