@@ -45,12 +45,12 @@ export function Shell({ config, status, location, children, uploadPanel }: { con
       <div className="sidebar-bottom"><span className="workspace-avatar">L</span><span>Local workspace<small>{offlineMode ? 'Offline / no account' : 'Live / local gateway'}</small></span><span className="subtle-dot" /></div>
     </>;
   }
-  const banner = offlineMode ? { text: t.offlineBanner, label: 'OFFLINE MODE' }
-    : snapshot.state === 'offline' ? { text: snapshot.checking ? '正在重新確認後端連線。' : '目前無法連接後端 API；將定期重新檢查。', label: 'BACKEND OFFLINE' }
-    : snapshot.state === 'degraded' ? { text: '後端已回應，但部分功能受限或尚未確認。', label: 'DEGRADED' }
-    : snapshot.state === 'unknown' ? { text: snapshot.checking ? '正在檢查後端服務。' : '尚未確認後端狀態，請查看系統診斷。', label: 'CHECKING / UNKNOWN' }
-    : null;
   const routePage=parseRoute(location).page;
+  const banner = offlineMode ? '離線模式'
+    : snapshot.state === 'offline' ? '後端未連線'
+    : snapshot.state === 'degraded' ? '後端部分功能受限'
+    : snapshot.state === 'unknown' ? (snapshot.checking ? '正在檢查後端' : '尚未確認後端狀態')
+    : null;
   return <div className="app-shell" data-information-density={density} data-image-workspace={routePage==='post'||routePage==='asset'}>
     <a className="skip-link" href="#main-content">{t.skip}</a>
     <aside className="sidebar">{nav()}</aside>
@@ -61,7 +61,7 @@ export function Shell({ config, status, location, children, uploadPanel }: { con
         <form className="header-search" onSubmit={search}><Icon name="search" /><label className="sr-only" htmlFor="header-search">{t.nativeSearch}</label><input id="header-search" type="search" maxLength={1024} value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t.searchPlaceholder} /><button className="icon-button" aria-label={t.submitSearch}><Icon name="arrow" /></button></form>
         <Link className="header-status-link" href="/system"><ServerStatus status={status} compact /></Link>
       </header>
-      {banner && <div className={`offline-banner connection-banner banner-${offlineMode ? 'offline' : snapshot.state}`} role="status"><Icon name={offlineMode || snapshot.state === 'offline' ? 'offline' : 'server'} /><span>{banner.text}</span><span className="banner-label">{banner.label}</span></div>}
+      {banner && <div className={`offline-banner connection-banner banner-${offlineMode ? 'offline' : snapshot.state}`}><Icon name={offlineMode || snapshot.state === 'offline' ? 'offline' : 'server'} /><span role="status">{banner}</span>{!offlineMode && routePage !== 'connection' && <Link className="button small-button connection-banner-action" href="/system/connection"><Icon name="gear" />連線設定<Icon name="arrow" /></Link>}</div>}
       <main id="main-content" tabIndex={-1} className="main-content">{children}</main>{uploadPanel}
     </div>
   </div>;

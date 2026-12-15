@@ -107,7 +107,7 @@ export function App({ scope }: { scope: AppScope }) {
       case 'atlas': return <AtlasPage adminWrites={scope.adminWrites} api={scope.deferred.atlas.kind==='implemented'?scope.deferred.atlas.port:null}/>;
       case 'review': return <ReviewPage api={scope.deferred.review.kind==='implemented'?scope.deferred.review.port:null} adminWrites={scope.adminWrites} graph={scope.deferred.graph.kind==='implemented'?scope.deferred.graph.port:null} assetViewer={scope.assetViewer} ratingDisplay={ratingDisplay} deletion={scope.deletion}/>;
       case 'system': return <SystemPage status={scope.status} operations={scope.operations} maintenance={scope.operationsMaintenance} managedAI={scope.managedAI} capabilityCatalog={scope.capabilities} />;
-      case 'connection': return <ConnectionPage api={scope.connection} getApplyBlock={scope.connectionApplyBlock} />;
+      case 'connection': return <ConnectionPage api={scope.connection} getApplyBlock={scope.connectionApplyBlock} health={health.state} checking={health.checking} checkedAt={health.checkedAt} />;
       case 'settings': return <SettingsPage config={config} theme={theme} onTheme={changeTheme} {...ratingDisplayProps} onReset={() => { resetTheme(browserStorage()); setTheme(config.app.theme); }} />;
       case 'not-found': return <NotFound />;
     }

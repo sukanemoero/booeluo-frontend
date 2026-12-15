@@ -1,5 +1,16 @@
 # Verification
 
+## Connection workspace redesign (candidate)
+
+The global live banner is concise and links directly to connection settings.
+The workspace places the selected/active profile above saved profiles and
+collapsible vault/recovery panels. Native blocking confirm calls are removed
+from this feature; shared styled native dialogs preserve keyboard focus,
+explicit consent, mutation deduplication and generation/revision checks.
+Observed transport stages are displayed separately from untested stages and
+configured credentials. Browser, accessibility, motion and build checks are
+pending at the owner's request.
+
 ## Endpoint transport and network selection (candidate)
 
 Managed profiles accept canonical HTTP loopback or HTTPS origins; the old

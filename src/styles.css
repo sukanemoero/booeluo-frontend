@@ -1426,3 +1426,9 @@
     }
   }
 }
+
+/* Compact connection action: use existing theme and shared button focus rules. */
+.connection-banner { padding-block: 5px; }
+.connection-banner > [role="status"] { font-weight: 550; }
+.connection-banner .connection-banner-action { margin-inline-start: auto; background: var(--surface); border-color: var(--amber-line); color: var(--text); white-space: nowrap; }
+.connection-banner .connection-banner-action:hover { background: var(--soft); }
