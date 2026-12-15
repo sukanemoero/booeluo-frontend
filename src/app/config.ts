@@ -9,7 +9,8 @@ export function parseConfig(value: unknown) {
   const r = object(value, 'root', ['schemaVersion', 'app', 'dataSource', 'modules']);
   integer(r.schemaVersion, 'schemaVersion', 1, 1);
   const a = object(r.app, 'app', ['name', 'locale', 'theme', 'initialRoute']);
-  const d = object(r.dataSource, 'dataSource', ['mode', 'runtimeId']);
+  const hasRuntime = !!r.dataSource && typeof r.dataSource === 'object' && Object.hasOwn(r.dataSource, 'runtimeId');
+  const d = object(r.dataSource, 'dataSource', hasRuntime ? ['mode', 'runtimeId'] : ['mode']);
   const runtimeId = d.runtimeId;
   if (runtimeId !== undefined && (typeof runtimeId !== 'string' || !/^[0-9a-f]{32}$/.test(runtimeId) || d.mode !== 'live')) throw new ConfigError('dataSource.runtimeId', 'invalid managed runtime namespace');
   const m = object(r.modules, 'modules', ['library', 'upload', 'search', 'analysis', 'jobs', 'system']);

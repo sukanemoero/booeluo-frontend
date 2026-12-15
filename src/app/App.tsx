@@ -28,6 +28,7 @@ const AnalysisPanel = lazy(() => import('../features/analysis/ui.ts').then((m) =
 const JobsPage = lazy(() => import('../features/jobs/ui.ts').then((m) => ({ default: m.JobsPage })));
 const ProcessingAdvancedControls = lazy(()=>import('../features/analysis/ui.ts').then(m=>({default:m.ProcessingAdvancedControls})));
 const JobDetailPage = lazy(() => import('../features/jobs/ui.ts').then((m) => ({ default: m.JobDetailPage })));
+const ConnectionPage = lazy(() => import('../features/connection/ui.ts').then(m => ({ default: m.ConnectionPage })));
 const SystemPage = lazy(() => import('../features/system/ui.ts').then((m) => ({ default: m.SystemWorkspace })));
 const GraphPage = lazy(()=>import('../features/graph/ui.ts').then(m=>({default:m.GraphPage})));
 const AtlasPage = lazy(()=>import('../features/atlas/ui.ts').then(m=>({default:m.AtlasPage})));
@@ -106,6 +107,7 @@ export function App({ scope }: { scope: AppScope }) {
       case 'atlas': return <AtlasPage adminWrites={scope.adminWrites} api={scope.deferred.atlas.kind==='implemented'?scope.deferred.atlas.port:null}/>;
       case 'review': return <ReviewPage api={scope.deferred.review.kind==='implemented'?scope.deferred.review.port:null} adminWrites={scope.adminWrites} graph={scope.deferred.graph.kind==='implemented'?scope.deferred.graph.port:null} assetViewer={scope.assetViewer} ratingDisplay={ratingDisplay} deletion={scope.deletion}/>;
       case 'system': return <SystemPage status={scope.status} operations={scope.operations} maintenance={scope.operationsMaintenance} managedAI={scope.managedAI} capabilityCatalog={scope.capabilities} />;
+      case 'connection': return <ConnectionPage api={scope.connection} />;
       case 'settings': return <SettingsPage config={config} theme={theme} onTheme={changeTheme} {...ratingDisplayProps} onReset={() => { resetTheme(browserStorage()); setTheme(config.app.theme); }} />;
       case 'not-found': return <NotFound />;
     }

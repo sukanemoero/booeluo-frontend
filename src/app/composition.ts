@@ -4,6 +4,7 @@ import { createUploadTransport } from '../infrastructure/http/upload.ts';
 import { createEventStreamTransport } from '../infrastructure/http/events.ts';
 import { createRecoveryAPI } from '../features/image-recovery/index.ts';
 import { createHttpClient } from '../infrastructure/http/client.ts';
+import { createConnectionAPI } from '../features/connection/index.ts';
 import { createOfflineLibraryAPI, createLiveLibraryAPI, DeletionController,createFavoritedByAPI } from '../features/library/index.ts';
 import { createOfflineUploadAPI, createLiveUploadAPI, LiveUploadQueue, UploadQueue } from '../features/upload/index.ts';
 import { createOfflineSearchAPI, createLiveTextSearch } from '../features/search/index.ts';
@@ -26,6 +27,7 @@ export function createScope(config: RuntimeConfig) {
   const library=http?createLiveLibraryAPI(http):createOfflineLibraryAPI();
   const deletion=http?new DeletionController(http,library,()=>capabilities.resolve(capabilityContext(config.dataSource.mode,status.getSnapshot()))['library.soft-delete']?.canInvoke===true):null;
   return {
+    connection: config.dataSource.runtimeId && http ? createConnectionAPI(http) : null,
     config, status, queue, deferred, capabilities,
     adminWrites: async () => { if(!http)return false; const v=await http.get('/v1/frontend/diagnostics'); return !!v && typeof v==='object' && 'admin_writes_enabled' in v && v.admin_writes_enabled===true; },
     recovery: http ? createRecoveryAPI(http) : null,

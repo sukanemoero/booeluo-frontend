@@ -6,6 +6,9 @@ import { LifecyclePanel } from './LifecyclePanel.tsx';
 import { WritebackExecution } from './WritebackExecution.tsx';
 import type { OperationsMaintenanceAPI } from './maintenance.ts';
 import { useState } from 'react';
+import { Link } from '../../shared/navigation.tsx';
+import { Icon } from '../../shared/ui/Icon.tsx';
+import '../connection/connection.css';
 import { Notice, PageHeader } from '../../shared/ui/common.tsx';
 import { WrappingTabs } from '../../shared/ui/Information.tsx';
 import { SystemPage } from './pages.tsx';
@@ -25,6 +28,7 @@ export function SystemWorkspace({status,operations,maintenance=null,managedAI=nu
   const [tab,setTab]=useState<typeof monitorTabs[number]['id']>('ping');
   const [manage,setManage]=useState<typeof managementTabs[number]['id']>('ai-management');
   return <div className="operations-workspace system-workspace">
+    <PageHeader eyebrow="SYSTEM" title="Server Status" description="伺服器健康、資源及管理工作區。" action={<Link href="/system/connection" className="icon-button system-connection-gear" title="Connection Settings" aria-label="連線設定"><Icon name="gear" /></Link>} />
     <WrappingTabs label="系統工作區" items={sections} selected={section} onSelect={setSection}/>
     {section==='monitor'?<>
       <WrappingTabs label="System Monitor" items={monitorTabs} selected={tab} onSelect={setTab}/>

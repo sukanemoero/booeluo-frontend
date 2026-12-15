@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from './app/App.tsx';
 import { parseConfig } from './app/config.ts';
 import { createScope, type AppScope } from './app/composition.ts';
+import { bindRuntimeNamespace } from './infrastructure/http/client.ts';
 import { loadRuntimeConfig } from './infrastructure/config/load.ts';
 import { ErrorBoundary } from './shared/ui/ErrorBoundary.tsx';
 import { Loading } from './shared/ui/common.tsx';
@@ -31,6 +32,7 @@ let scope: AppScope | undefined;
 let active = true;
 void loadRuntimeConfig(parseConfig).then((config) => {
   if (!active) return;
+  bindRuntimeNamespace(config.dataSource.runtimeId);
   scope = createScope(config);
   root.render(<StrictMode><ErrorBoundary><NavigationProvider navigation={navigation}><App scope={scope} /></NavigationProvider></ErrorBoundary></StrictMode>);
 }, () => {

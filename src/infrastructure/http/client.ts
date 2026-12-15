@@ -32,12 +32,20 @@ export function uuid(value: unknown): string {
   return id;
 }
 export function unsupported(): never { throw new AppError('unsupported', '目前版本不支援此操作。'); }
+let runtimeNamespace: string | null = null;
+/** Bound once per document. Never rebind existing requests to another server. */
+export function bindRuntimeNamespace(id: string | undefined): void {
+  const prefix = id === undefined ? '' : '/connection-runtime/' + id;
+  if (id !== undefined && !/^[0-9a-f]{32}$/.test(id)) throw new Error('Invalid runtime namespace.');
+  if (runtimeNamespace !== null && runtimeNamespace !== prefix) throw new Error('Runtime changed; reload the document.');
+  runtimeNamespace = prefix;
+}
 export function apiPath(path: string, query?: Query): string {
   if (!/^(?:\/v1\/[A-Za-z0-9/._-]+|\/health\/(?:live|ready))$/.test(path) || path.includes('//') || path.split('/').some(s=>s==='.'||s==='..'))
     throw new AppError('validation', '無效的 API 路徑。');
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query ?? {})) if (value !== undefined) params.set(key, String(value));
-  return path + (params.size ? '?' + params.toString() : '');
+  return (runtimeNamespace ?? '') + path + (params.size ? '?' + params.toString() : '');
 }
 const backendMessages: Readonly<Record<string, string>> = Object.freeze({
   plan_unavailable: '後端未開放此處理方案。請重新查詢可用方案。',

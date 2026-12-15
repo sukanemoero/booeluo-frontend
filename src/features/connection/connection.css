@@ -1,0 +1,11 @@
+.connection-workspace { display: grid; gap: 1rem; }
+.connection-section-heading { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.75rem; }
+.connection-section-heading h2,.connection-section-heading h3 { display:flex; align-items:center; gap:.5rem; margin:0; }
+.connection-profile { padding:1rem 0; border-top:1px solid currentColor; border-color:var(--border); }
+.connection-profile p { overflow-wrap:anywhere; }
+.connection-editor { display:grid; gap:.85rem; }
+.connection-editor label:not(.checkbox-label),.connection-workspace section > label { display:grid; gap:.35rem; }
+.connection-editor input:not([type=checkbox]),.connection-workspace section > label input { width:100%; box-sizing:border-box; }
+.connection-probe { display:grid; grid-template-columns:max-content 1fr; gap:.25rem .75rem; }
+.connection-probe dd { margin:0; }
+.system-connection-gear { display:inline-flex; align-items:center; justify-content:center; flex:none; width:2.5rem; height:2.5rem; }

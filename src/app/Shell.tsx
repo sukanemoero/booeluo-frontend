@@ -38,7 +38,7 @@ export function Shell({ config, status, location, children, uploadPanel }: { con
       <Link className="brand" href="/posts" onClick={close}><span className="brand-mark">b</span><span>{config.app.name}<small>PRIVATE COLLECTION</small></span></Link>
       <nav aria-label="Main navigation">{groups.map((group) => <section className="nav-group" key={group.label}>
         <h2>{group.label}</h2>
-        {group.items.map((item) => <Link key={item.path} href={item.path} onClick={close} className={`nav-item ${location.split('?')[0] === item.path || (item.path === '/posts' && (location.startsWith('/posts/') || location.startsWith('/asset/'))) || (item.path === '/jobs' && location.startsWith('/jobs/')) || (item.path === '/pools' && location.startsWith('/pools/')) ? 'active' : ''}`} aria-current={location.split('?')[0] === item.path ? 'page' : undefined}>
+        {group.items.map((item) => <Link key={item.path} href={item.path} onClick={close} className={`nav-item ${location.split('?')[0] === item.path || (item.path === '/system' && location.split('?')[0] === '/system/connection') || (item.path === '/posts' && (location.startsWith('/posts/') || location.startsWith('/asset/'))) || (item.path === '/jobs' && location.startsWith('/jobs/')) || (item.path === '/pools' && location.startsWith('/pools/')) ? 'active' : ''}`} aria-current={location.split('?')[0] === item.path ? 'page' : undefined}>
           <Icon name={item.icon} /><span>{item.label}</span>{item.path === '/upload' && <span className="nav-plus">+</span>}
         </Link>)}
       </section>)}</nav>

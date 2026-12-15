@@ -1,6 +1,6 @@
 import type { AssetRef, Page, PostRef } from '../../core/contracts.ts';
 import { AppError } from '../../core/errors.ts';
-import { array, bool, integer, invalidResponse, record, string, unsupported, uuid } from '../../infrastructure/http/client.ts';
+import { apiPath, array, bool, integer, invalidResponse, record, string, unsupported, uuid } from '../../infrastructure/http/client.ts';
 import type { HttpClient, WritableJsonClient } from '../../infrastructure/http/client.ts';
 import type { ContentRatingSummary, EditOperation, LibraryAPI, MetadataEdit, Post, PostSort, Pool, Tag } from './contract.ts';
 import { readContentRating } from './content-rating.ts';
@@ -59,7 +59,7 @@ export function mapBooruPost(value: unknown): Post {
   const media = record(p.media ?? {});
   const mediaPath = (variant: 'preview' | 'sample' | 'original'): string | null => {
     const expected = '/v1/booru/posts/' + ref.postId + '/media/' + variant;
-    return !p.media_restricted && media[variant] === expected ? expected : null;
+    return !p.media_restricted && media[variant] === expected ? apiPath(expected) : null;
   };
   return { ref, asset, tags: array(p.tags).map(string), rating, nsfw,
     source: optionalText(p.source), width: integer(p.width), height: integer(p.height),

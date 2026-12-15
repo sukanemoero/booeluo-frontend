@@ -1,4 +1,4 @@
-import { array, integer, invalidResponse, record, string, uuid } from '../../infrastructure/http/client.ts';
+import { apiPath, array, integer, invalidResponse, record, string, uuid } from '../../infrastructure/http/client.ts';
 import type { PostRef } from '../../core/contracts.ts';
 export const obj=(v:unknown):Record<string,unknown>=>v==null?{}:record(v);
 export const list=(v:unknown):unknown[]=>v==null?[]:array(v);
@@ -22,7 +22,7 @@ export function mapAsset(raw:unknown,id:string):AssetSummary {
   const revisions=list(a.revisions).map(v=>{const r=record(v);return {revision:integer(r.revision),lifecycle:string(r.lifecycle),storageState:text(obj(r.storage).state),sizeBytes:num(r.size_bytes)};});
   const links=obj(a.links);const current=list(a.revisions).map(record).find(r=>r.revision===currentRevision);const storage=obj(current?.storage);const postId=storage.external_post_id;
   const post=typeof postId==='number'&&Number.isSafeInteger(postId)&&postId>0&&typeof storage.booru_instance_id==='string'&&links.booru_post===`/v1/booru/posts/${postId}`?{instanceId:storage.booru_instance_id,postId:String(postId)}:null;
-  const media=(kind:'preview'|'sample'|'original')=>{const path=`/v1/assets/${id}/media/${kind}`;return a.lifecycle==='active'&&current?.lifecycle==='active'&&storage.state==='stored'&&links[`media_${kind}`]===path?path:null;};
+  const media=(kind:'preview'|'sample'|'original')=>{const path=`/v1/assets/${id}/media/${kind}`;return a.lifecycle==='active'&&current?.lifecycle==='active'&&storage.state==='stored'&&links[`media_${kind}`]===path?apiPath(path):null;};
   const tags=obj(a.tags);const integrity=obj(a.integrity);
   return {id,currentRevision,generation:integer(a.generation),lifecycle:string(a.lifecycle),revisions,post,media:{preview:media('preview'),sample:media('sample'),original:media('original')},integrity:text(integrity.status),measurements:list(obj(a.attributes).measurements).map(v=>{const m=record(v);return {revision:integer(m.revision),algorithm:text(m.algorithm_version),width:num(m.oriented_width),height:num(m.oriented_height),aspect:text(m.aspect),orientation:text(m.orientation),technicalTags:list(m.classifications).flatMap(v=>words(record(v).technical_tags))};}),booruTags:tags.booru_withheld===true||tags.booru==null?null:words(record(tags.booru).tags),technicalTags:list(tags.technical).map(v=>{const t=record(v);return {tag:string(t.tag),policy:text(t.policy_version),adopted:typeof t.adopted==='boolean'?t.adopted:null};}),writebackTags:list(tags.writeback).map(v=>{const t=record(v);return {tag:string(t.tag),state:text(t.state),domain:text(t.domain)};}),jobs:list(a.jobs).map(v=>{const j=record(v);return {id:uuid(j.id),plan:string(j.plan_version),state:string(j.state),revision:integer(j.asset_revision),createdAt:text(j.created_at)};})};
 }
