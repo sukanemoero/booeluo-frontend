@@ -6,5 +6,5 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const directory = path.join(root, 'tests/unit');
 const files = readdirSync(directory).filter((file) => file.endsWith('.test.ts')).sort().map((file) => path.join(directory, file));
 if (!files.length) throw new Error('No tests discovered.');
-const result = spawnSync(process.execPath, ['--experimental-strip-types', '--test', ...files], { cwd: root, stdio: 'inherit' });
+const result = spawnSync(process.execPath, ['--test', ...files], { cwd: root, stdio: 'inherit' });
 process.exitCode = result.status ?? 1;

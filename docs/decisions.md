@@ -98,3 +98,19 @@ explicit verified maintenance command with a fresh destination; no automatic
 migration or key replacement occurs. README keeps the pinned toolchain,
 optional encryption dependencies and quick-start commands; detailed platform
 and recovery instructions live in Configuration.
+
+### Compose-first deployment and local storage (2026-12-15)
+
+The owner selected the existing feature branch, default Live Mode for
+Compose, Caddy rather than Nginx, separate Web and Gateway images, and a
+replaceable SQLite adapter with independent age PQ encryption. The .env
+launcher selects Docker or Podman, source/registry images, mode, storage
+and the dedicated Backend API network. Source build is the default until
+verified release digests exist. Native development remains explicit Live
+Mode or offline. Gateway uses an owner-private Unix socket instead of a
+TCP listener. Private key and ciphertext storage are separate volumes;
+legacy ciphertext migration and encrypted recovery import are add-only.
+The existing root package and generated yarn.lock are retained because
+registry access was unavailable. Major dependency upgrades, a physical
+Yarn workspace move and async remote adapter support remain pending.
+No release, container or live acceptance is implied.

@@ -96,7 +96,7 @@ and verification distinct.
 
 ## Safety and truthful state
 
-- Default to offline. Explicit Live Mode selects the same-origin, loopback-only gateway. No silent fallback to fake successful data.
+- Compose defaults to Live Mode with an explicitly provisioned encrypted vault, private Unix socket gateway, dedicated optional API network and loopback-only Web port. Native development defaults to offline; --live selects its local gateway. No silent fallback to fake successful data.
 - Browser connectivity is not backend health. Distinguish disabled, unavailable, unobserved and healthy states. Missing admin permission is not a stopped backend.
 - No direct fetch/XHR/SSE/WebSocket in features or UI. Only the fixed public config reader and reviewed infrastructure transports may make same-origin requests. Never expand the gateway to generic forwarding or pass browser credentials upstream.
 - Do not read, decode, preview, hash or persist unverified user file bytes. Offline selection is metadata-only. Live raw JPEG/PNG transport is permitted only through the approved upload path. Preserve the backend security gate, bounded transfer, idempotency, receipt reconciliation and verified media authorization. Client validation is not antivirus.
@@ -151,9 +151,7 @@ changes rather than instructing users of older main revisions to run them.
 Before first launch, show how to copy tracked templates to ignored local
 files without overwriting existing settings, edit both `.env` and local YAML,
 select the local YAML and validate. Keep tracked templates unchanged for
-local use; use a separate copied local fixture for deterministic manual tests. Explicitly select
-Offline Mode for first-run and fixture tests; make Live Mode and admin writes
-separate opt-ins. Preserve existing local files, credentials, volumes and
+local use; use a separate copied local fixture for deterministic manual tests. Use Compose Live Mode for normal deployment with explicit vault provisioning; select Offline Mode for fixture tests. Native Live Mode and admin writes remain separate opt-ins. Preserve existing local files, credentials, volumes and
 lockfiles. Never suggest destructive cleanup, automatic secret regeneration,
 forced upgrades or an insecure fallback. Separate commands that require user
 choices, and stop on failure rather than proceeding to startup or mutation.

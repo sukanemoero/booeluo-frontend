@@ -1,0 +1,6 @@
+services:
+  gateway:
+    environment:
+      BOOELUO_WEB_CONFIG_FILE: /app/conf/selected.${BOOELUO_COMPOSE_CONFIG_FORMAT:?Select config format}
+    volumes:
+      - ${BOOELUO_COMPOSE_CONFIG_FILE:?Select public config}:/app/conf/selected.${BOOELUO_COMPOSE_CONFIG_FORMAT}:ro,Z

@@ -14,8 +14,8 @@ COPY apps/gateway ./apps/gateway
 COPY src ./src
 COPY conf/frontend.json ./conf/frontend.json
 RUN install -d -m 0700 -o 1000 -g 1000 /var/lib/booeluo /run/booeluo-keys /run/booeluo-gateway \
-    && touch /var/lib/booeluo/.volume /run/booeluo-keys/.volume \
-    && chown 1000:1000 /var/lib/booeluo/.volume /run/booeluo-keys/.volume
+    && touch /var/lib/booeluo/.volume /run/booeluo-keys/.volume /run/booeluo-gateway/.volume \
+    && chown 1000:1000 /var/lib/booeluo/.volume /run/booeluo-keys/.volume /run/booeluo-gateway/.volume
 USER 1000:1000
 ENV HOME=/tmp BOOELUO_GATEWAY_CONTAINER=1 BOOELUO_WEB_CONFIG_FILE=/app/conf/frontend.json
 ENTRYPOINT ["node"]

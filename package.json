@@ -9,10 +9,10 @@
     "node": ">=24.18.0 <27"
   },
   "scripts": {
-    "dev": "node --experimental-strip-types scripts/dev.ts",
+    "dev": "node scripts/dev.ts",
     "build": "yarn typecheck && vite build",
-    "preview": "node --experimental-strip-types scripts/serve.ts",
-    "config:check": "node --experimental-strip-types scripts/config-check.ts",
+    "preview": "node scripts/serve.ts",
+    "config:check": "node scripts/config-check.ts",
     "typecheck": "tsc --noEmit",
     "test": "node scripts/test.mjs",
     "boundaries": "node scripts/check-boundaries.mjs",
@@ -27,7 +27,7 @@
     "typecheck:core": "tsc --project tsconfig.core.json",
     "test:build-privacy": "node scripts/build-privacy.mjs",
     "init:env": "node scripts/init.mjs",
-    "vault:maintenance": "node --experimental-strip-types scripts/connection/maintenance.ts"
+    "vault:maintenance": "node scripts/connection/maintenance.ts"
   },
   "dependencies": {
     "react": "19.2.8",

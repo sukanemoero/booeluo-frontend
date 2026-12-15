@@ -122,7 +122,7 @@ only permitted in-checkout vault location; an explicit external directory is
 also supported. The private identity remains outside the checkout or in the
 system keyring. The local directory is Git-ignored, excluded from the Docker
 build context, and denied by the development and static HTTP policies. Never
-force-add it, put it in public or dist, or mount it into static Nginx. Profile content,
+force-add it, put it in public or dist, or mount it into the Web container. Profile content,
 including destination and both tokens, is encrypted together with the native
 hybrid ML-KEM-768 + X25519 recipient. Matching age/age-keygen 1.3.2 and 1.4.0
 are admitted; explicit native PQ identity and recipient checks remain required.
@@ -169,7 +169,21 @@ it separate from writable ciphertext. No host D-Bus mount is required.
 The operator must maintain an independent encrypted identity backup and
 ciphertext backup outside the checkout. The explicit copy-to-repo command
 verifies the source and copies ciphertext and locator only to a new directory;
-it retains the original and never copies a key or lock. Keep a single writer on a single host/PID namespace;
-never infer a writer is dead from a different container namespace. No
-container live networking, external listener or new backend permission is
-authorized by these providers. All provider acceptance remains pending.
+it retains the original and never copies a key or lock. SQLite now provides an exclusive OS-backed session; legacy PID recovery is only for pre-migration files. No public listener or new backend permission is authorized. All provider acceptance remains pending.
+
+## Compose-first security boundary (candidate)
+
+The public port binds to 127.0.0.1. Caddy runs non-root, with its admin API
+disabled and a fixed Unix socket upstream; Gateway has no TCP listener.
+Only Gateway joins the optional dedicated Backend API network and can use
+the fixed booeluo-api alias. The Caddy process, the local operator and the
+container engine remain trusted; this is not multi-user authentication.
+The proxy does not authorize requests using forwarded peer headers. Preserve
+Host/Origin checks, route allowlists, upload limits, SSE cancellation and
+backend authorization. The encrypted SQLite BLOB and key are separate;
+metadata and filesystem characteristics are not hidden. The key volume is
+read-only during normal use, and no key is generated on missing-key startup.
+Use local storage, one Gateway instance, independent recovery backups and
+verified container UID/SELinux mappings. No runtime engine socket is mounted.
+Unverified image CVE/compatibility and runtime acceptance remain release
+blockers, not claims of completed hardening.

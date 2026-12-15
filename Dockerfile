@@ -15,7 +15,7 @@ COPY deploy/web/Caddyfile /etc/caddy/Caddyfile
 COPY --from=build /app/dist /srv
 ENV XDG_CONFIG_HOME=/tmp/config XDG_DATA_HOME=/tmp/data
 USER root
-RUN mkdir -p /run/booeluo-gateway && chown 1000:1000 /run/booeluo-gateway && chmod 0700 /run/booeluo-gateway
+RUN mkdir -p /run/booeluo-gateway && chown 1000:1000 /run/booeluo-gateway && chmod 0700 /run/booeluo-gateway && touch /run/booeluo-gateway/.volume && chown 1000:1000 /run/booeluo-gateway/.volume
 USER 1000:1000
 EXPOSE 8080
 ENTRYPOINT ["caddy","run","--config","/etc/caddy/Caddyfile","--adapter","caddyfile"]

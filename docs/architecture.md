@@ -385,3 +385,18 @@ its upload and deletion guards allow it. Other tabs fail closed until
 explicitly reloaded; this is not cross-tab draft persistence, job cancellation
 or multiple concurrent backends. Offline and legacy Live Mode are unchanged.
 No process-management or container-control interface is introduced.
+
+## Compose-first service boundary (candidate)
+
+Caddy serves only built Web assets and the fixed application routes. It
+proxies the public runtime configuration and allowlisted API namespace
+through an owner-private Unix socket. Only Gateway attaches to the optional
+dedicated Backend API network; no TCP Gateway port is published or listened
+on. The trusted local deployment boundary includes the Caddy process and
+container-engine operator. The application configuration is validated in
+Gateway. The SQLite record adapter and age cipher have separate interfaces;
+existing Connection Manager logic retains the revision and runtime-generation
+fence. A distinct key volume is read-only in the runtime. Storage uses an
+exclusive SQLite session and short CAS transactions with no PID lock. The
+Backend stays authoritative. See Configuration for deployment, migration,
+recovery, and unverified engine-specific limitations.

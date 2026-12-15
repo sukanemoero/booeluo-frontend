@@ -1,126 +1,85 @@
 # booeluo frontend
 
-Standalone browser workspace for [booeluo](https://github.com/sukanemoero/booeluo)
-and Moebooru. Browse, upload, organize and search images; follow processing
-jobs and manage backend capabilities.
+A standalone local browser workspace for [booeluo](https://github.com/sukanemoero/booeluo)
+and Moebooru. This Compose-first architecture is an **unverified integration
+candidate**. Use the instructions for the checked-out revision.
 
-> **Alpha.** Use main for normal installation; dev and feature branches are
-> integration candidates. Follow the instructions for your checked-out revision.
+## Requirements
 
-## Requirements and installation
+- [Podman](https://podman.io/docs/installation) with `podman-compose` (or
+  standalone `docker-compose` as the provider), or
+  [Docker Engine/Desktop with Compose](https://docs.docker.com/compose/install/).
+- A POSIX shell (Linux, macOS or WSL with a working container engine).
+- A compatible booeluo Backend for Live Mode.
 
-- [Node.js 24.18.0](https://nodejs.org/download/release/v24.18.0/) (pinned).
-- [Corepack](https://github.com/nodejs/corepack) and Yarn 4.19.0 (project-pinned).
-- A compatible [booeluo backend](https://github.com/sukanemoero/booeluo) for Live Mode only.
-- Optional: age, Secret Service, or Docker/Podman with Compose.
-
-If Corepack is missing, install it with npm from your selected Node toolchain:
-
-```bash
-npm install --global corepack
-```
-
-Then enable its shim and install the project dependencies from the repository root:
-
-```bash
-corepack enable
-corepack yarn --version
-corepack yarn install --immutable
-```
-
-Expect Yarn 4.19.0. Do not install a separate global Yarn or change the lockfile.
-React, Vite and TypeScript are installed automatically.
-
-### Install encryption tools (optional)
-
-Encrypted Vault requires matching **age and age-keygen 1.3.2 or 1.4.0**.
-For Linux desktop automatic unlock, install the Secret Service CLI too.
-
-| System | Install |
-|---|---|
-| Fedora | `sudo dnf install age libsecret` |
-| Debian / Ubuntu | `sudo apt install age libsecret-tools` |
-| Arch | `sudo pacman -S age libsecret` |
-| macOS | `brew install age` (manual unlock) |
-
-Check `age --version` and `age-keygen --version`. If the packaged version is
-not supported, use the matching [upstream release](https://github.com/FiloSottile/age/releases).
-A working, unlocked Secret Service keyring is required for automatic desktop
-unlock; the CLI alone is not enough. Native Windows vault support is absent.
-See [platform notes](docs/configuration.md#toolchain-and-platform-installation).
+For example, on Fedora: `sudo dnf install podman podman-compose`.
+No host Node.js, Yarn, SQLite or age installation is needed for Compose.
 
 ## Quick start
 
-```bash
-corepack yarn dev
-```
-
-Open the printed URL (default http://127.0.0.1:5173).
-Offline Mode does not require a backend, token or encryption tools.
-
-## Live Mode: encrypted connections
-
-### Linux desktop (automatic unlock)
-
-Run once for a **new** vault from the repository root:
+From the repository root, choose one engine:
 
 ```bash
-umask 077
-mkdir -m 700 .vault
-unset BOOELUO_WEB_VAULT_DIR BOOELUO_WEB_VAULT_IDENTITY_FILE
-export BOOELUO_WEB_VAULT_KEY_PROVIDER=secret-service
-corepack yarn vault:maintenance init-keyring
+./booeluo init podman
+# Or: ./booeluo init docker
 ```
 
-Stop if any command fails. If a vault already exists, do not initialize it
-again; see [migration and recovery](docs/configuration.md#copy-an-existing-vault-to-the-repository).
+Review the generated, ignored `.env` (see `.env.example`). Live Mode, a
+local named volume, SQLite and age are the defaults. Build from source
+until actual digest-pinned GHCR releases are published.
 
-For this and later launches:
+For a **new** deployment:
 
 ```bash
-export BOOELUO_WEB_VAULT_KEY_PROVIDER=secret-service
-corepack yarn dev --live
+./booeluo vault init
+./booeluo up
 ```
 
-Open **Server Status → gear → Connection Settings**, initialize the vault if
-needed, add your backend URL and Client Token (optional Admin Token), test,
-and select **Apply & reconnect**. The current page reloads without restarting
-the server. Finish pending uploads and reconcile uncertain writes first.
+If migrating an existing vault, use [recovery and import](docs/configuration.md#compose-vault-migration-and-recovery)
+instead of initializing a new identity. Stop if any command fails.
 
-The default `.vault/credentials.age` and `.vault/keyring.json` are local,
-Git-ignored files excluded from the static server and container build.
-The private key stays in the system keyring. An explicit
-`BOOELUO_WEB_VAULT_DIR` still overrides the default directory.
-Keep an independent encrypted identity backup and ciphertext backup.
+Open **http://127.0.0.1:3000/system/connection**. Initialize the encrypted
+registry, add the Backend URL and token, test and Apply & reconnect.
+Connect the dedicated Backend API network first to enable actual Backend
+requests; see [Backend connection](docs/configuration.md#compose-backend-network).
+For offline use, set `BOOELUO_DEPLOY_MODE=offline` and skip vault initialization.
 
-Other modes: [manual unlock](docs/configuration.md#initialize-a-disposable-vault-manual-unlock),
-[headless secret file](docs/configuration.md#automatic-unlock-protected-secret-file--headless-preparation),
-or [legacy YAML + external token files](docs/configuration.md#configure-live-mode).
-The vault uses hybrid ML-KEM-768 + X25519 encryption at rest.
-
-## Other commands
+## Operations
 
 | Command | Purpose |
 |---|---|
-| `corepack yarn config:check --live` | Validate configuration |
-| `corepack yarn build && corepack yarn preview --live` | Built local preview |
-| `corepack yarn up` / `corepack yarn down` | Static offline container |
-| `corepack yarn check` | Development checks |
+| `./booeluo config` | Validate/render Compose settings |
+| `./booeluo up` | Build or pull and start |
+| `./booeluo status` | Show containers |
+| `./booeluo logs` | Follow service logs |
+| `./booeluo down` | Stop, retaining volumes |
+| `./booeluo update` | Rebuild or pull selected immutable images and recreate |
+| `./booeluo vault backup /absolute/private-dir` | Save encrypted registry |
+| `./booeluo vault export-identity /absolute/private-dir` | Export independently passphrase-protected recovery identity |
 
-The static Docker/Podman deployment is offline only; see
-[container setup](docs/configuration.md#serving-and-container-behavior).
-The live gateway is local and loopback-only. Never expose it publicly or
-commit credentials. Admin writes require a separate explicit shell opt-in.
+Stop all services before backup, import or key maintenance. Never delete
+the only key or volume, or place credentials in `.env`.
+Direct Compose invocations, rootless volume permissions and installation
+alternatives are documented in [Configuration](docs/configuration.md).
 
-## Documentation
+## Development
 
-[Configuration](docs/configuration.md) ·
-[Backend integration](docs/backend-integration.md) ·
-[Architecture](docs/architecture.md) ·
-[API contracts](docs/api-contracts.md) ·
-[Security](SECURITY.md) ·
-[Testing](docs/testing.md) ·
-[Verification](docs/verification.md) ·
-[Decisions](docs/decisions.md)
+Use Node.js **26.15.0**, Corepack **0.37.0**, Yarn **4.19.0** and the
+committed lockfile:
+
+```bash
+npm install --global corepack@0.37.0
+corepack yarn install --immutable
+corepack yarn dev
+```
+
+Native development defaults to offline; use `dev --live` for the original
+local gateway with an explicitly configured key provider. See
+[Configuration](docs/configuration.md). Upgrade existing host vaults with
+`corepack yarn vault:maintenance migrate-sqlite` before reopening.
+
+[Architecture](docs/architecture.md) · [Security](SECURITY.md) ·
+[API contracts](docs/api-contracts.md) · [Verification](docs/verification.md) ·
+[Versions](versions.lock.json)
 
 The package is private and marked UNLICENSED.

@@ -1,5 +1,188 @@
 # Configuration
 
+## Compose-first deployment (candidate)
+
+Use the checked-out revision's `.env.example` and `./booeluo init podman`
+or `./booeluo init docker`. Existing `.env` is never overwritten.
+The launcher accepts an explicit list of literal keys and does not source
+the file. Set the deployment direction in `.env`; tokens, passphrases and
+private identities are not allowed there. The native developer launcher
+still selects Live Mode explicitly with `--live`.
+
+| Setting | Default | Supported choices |
+|---|---|---|
+| BOOELUO_CONTAINER_ENGINE | podman | podman, docker |
+| BOOELUO_PODMAN_PROVIDER | podman-compose | podman-compose, docker-compose |
+| BOOELUO_DEPLOY_MODE | live | live, offline |
+| BOOELUO_IMAGE_SOURCE | build | build, registry |
+| BOOELUO_STORAGE_DRIVER | sqlite | sqlite |
+| BOOELUO_STORAGE_TYPE | volume | volume, bind |
+| BOOELUO_CRYPTO_PROVIDER | age | age |
+| BOOELUO_KEY_PROVIDER | secret-file | secret-file |
+| BOOELUO_BACKEND_NETWORK | none | dedicated external network name |
+| BOOELUO_WEB_HOST_PORT | 3000 | 1024..65535 |
+| BOOELUO_WEB_BIND_HOST | 127.0.0.1 | loopback only |
+| BOOELUO_WEB_ADMIN_WRITES | 0 | 0, 1 |
+| BOOELUO_COMPOSE_CONFIG_FILE | builtin | existing public YAML/JSON path |
+
+Use a distinct `booeluo-frontend-*` project name for independent
+deployments. Do not change the project or storage selection casually; that
+selects different persistent data. Source builds use the committed
+dependency lockfile and image pins. Registry mode requires published
+`BOOELUO_WEB_IMAGE` and `BOOELUO_GATEWAY_IMAGE` refs under
+`ghcr.io/sukanemoero/` with manifest-list digests. No release image is
+claimed to exist yet. Update refs deliberately. No registry fallback,
+automatic key regeneration or volume deletion occurs.
+
+### Installation alternatives
+
+```bash
+./booeluo init podman
+# or ./booeluo init docker
+./booeluo config
+./booeluo vault init
+./booeluo up
+```
+
+Only run vault init for new Live Mode. Offline Mode mounts neither vault
+nor key and does not contact the Backend. Both images are used in offline
+mode to serve the validated public runtime config. Source mode builds two
+images; registry mode pulls the two pinned images. The Podman provider is
+explicitly selected; provider, engine, OS, UID mapping and SELinux support
+remain acceptance requirements.
+
+Advanced direct Compose example (source build, Live Mode, named volumes;
+set the same literal environment values and project name, and use one
+engine consistently):
+
+```bash
+podman compose -f compose.yaml -f compose.build.yaml -f compose.live.yaml build web gateway
+podman compose -f compose.yaml -f compose.build.yaml -f compose.live.yaml run --rm --no-deps vault-init
+podman compose -f compose.yaml -f compose.build.yaml -f compose.live.yaml up -d web gateway
+```
+
+Replace podman with docker to use Docker Compose. With the direct commands,
+manually add compose.backend.yaml, compose.bind.yaml or compose.config.yaml
+when needed; the launcher selects these files from .env instead.
+For offline use, omit the live overlay and explicitly set
+BOOELUO_DEPLOY_MODE=offline. Do not run vault-init. The default UI host is
+127.0.0.1:3000; do not use a public bind or an external reverse proxy.
+
+### Compose backend network
+
+Only the Backend's API container may join a dedicated trusted network
+with the exact DNS alias `booeluo-api` and its existing container port
+8080. Gateway has no TCP listener; Caddy reaches it over a private
+owner-only Unix socket volume. Web is not attached to the backend network.
+Do not connect the frontend to the Backend's database/NATS network.
+
+For a running Backend managed by the same container engine, create a
+dedicated network once (choose a unique name), then attach the actual
+Backend API container by its verified name or ID:
+
+```bash
+podman network create booeluo-frontend-api
+podman network connect --alias booeluo-api booeluo-frontend-api ACTUAL_BACKEND_API_CONTAINER
+```
+
+Use docker in place of podman if both stacks use Docker. Set
+BOOELUO_BACKEND_NETWORK=booeluo-frontend-api in .env, recreate frontend,
+then enter `http://booeluo-api:8080` and the appropriate Backend Client
+Token (optional Admin Token). A durable Backend Compose overlay can attach
+only its api service to that external network with the same alias. A
+container replaced by Backend Compose must be reattached or configured
+with that overlay. The Backend repository and its existing Compose
+topology are not modified here. No arbitrary browser-selected hostname,
+remote URL, host networking, public listener or direct DB access is
+supported. Plain HTTP on this trusted local network is not PQ TLS.
+
+### Compose vault migration and recovery
+
+The live stack mounts two independent volumes: encrypted SQLite storage
+and a private native age identity. Only Gateway gets the key volume, read
+only; the one-shot maintenance service can provision or restore it. This
+is a private volume-based secret provider, not the Docker Swarm secret
+store. Named volumes are the recommended default. With bind storage,
+directories are .vault/container-data and .vault/container-key; provision
+them as 0700 owned by the mapped UID 1000 in the chosen container engine.
+Rootless Podman may require `podman unshare chown 1000:1000` on these
+specific directories. Never change the ownership of the existing desktop
+vault or disable SELinux. Both engines' UID mapping and volume copy-up
+must be verified locally. Stop all vault users before maintenance.
+
+For a new vault, `./booeluo vault init` creates an identity only in a fresh
+key location; it never overwrites an identity or recovers a missing key by
+regeneration. Then `./booeluo up` and initialize the registry in the UI.
+
+For a previous host-based age vault, keep its original environment and
+key provider, stop every old gateway, and run:
+
+```bash
+corepack yarn vault:maintenance migrate-sqlite
+```
+
+If a legacy PID lock remains, inspect the old process and run
+`corepack yarn vault:maintenance recover-lock` only after verifying it
+is dead, then rerun migration. New SQLite sessions do not create that
+file. The original credentials.age and keyring locator are retained.
+Do not start an older program against the migrated source.
+
+To transfer the old registry into a fresh Compose deployment, first
+create a private external recovery directory (not inside the repository)
+and export both files with the original host key environment:
+
+```bash
+umask 077
+mkdir -m 700 "$HOME/booeluo-recovery"
+corepack yarn vault:maintenance backup "$HOME/booeluo-recovery/credentials.age"
+corepack yarn vault:maintenance export-identity "$HOME/booeluo-recovery/identity.age"
+```
+
+Do not initialize a new Compose identity first. Stop the Compose stack and
+run `./booeluo vault import /absolute/private-recovery-dir`. Both files
+must be readable only by the mapped maintenance UID. Import decrypts and
+validates the registry before storing the exact original encrypted bytes
+and native key in separate volumes. A retry with the same identity is
+allowed only while the destination database is empty. Existing data is
+never replaced. A migrated numeric loopback profile cannot be contacted
+inside Compose; explicitly edit the destination and re-enter its token.
+Keep the old vault and independent backups until the new deployment is
+verified.
+
+For a Compose backup, stop the stack, provide a fresh owner-private
+external directory, run `./booeluo vault backup DIR` and
+`./booeluo vault export-identity DIR`. The second prompts for an
+independent recovery passphrase. Restore into a fresh deployment using
+`./booeluo vault import DIR`. Never copy a live SQLite file or its
+journal as a backup. Keep a copy of both encrypted recovery files outside
+the deployment host. Commands do not remove volumes.
+
+### Storage and version policy
+
+The Connection Manager uses a VaultStore port. The encrypted-record
+adapter manages schema version, compare-and-swap and an exclusive
+database connection; age implements a separate cipher interface. SQLite
+holds an OS-backed exclusive session and short transactions rather than
+PID files. New sessions write only encrypted BLOBs, plus schema/revision
+metadata; database and journal are not whole-file encrypted. Use a local
+filesystem, one active Gateway, no shared network filesystem or multi-host
+replicas. Remote asynchronous database adapters require a service-level
+async/session-fencing adaptation; PostgreSQL is not implemented. Backend
+PostgreSQL/pgvector remains independent.
+
+See versions.lock.json for verified base-image index digests and age
+archive hashes. Node 26.15.0, Corepack 0.37.0, Caddy 2.11.9, age 1.4.0
+and Yarn 4.19.0 are selected. Existing React/Vite/TypeScript/Playwright
+versions and yarn.lock are retained pending registry access and
+compatibility review. The root Yarn package remains the lockfile authority;
+physical Web workspace migration is deferred. No build or engine
+acceptance has been recorded.
+
+## Native development and previous host vaults
+
+The following native workflow remains useful for local development. Host
+launches default to offline, even though Compose defaults to live.
+
 ## Launch mode
 
 Use the same local configuration for both modes. Commands in this guide
@@ -196,7 +379,7 @@ browser preference.
 
 `/runtime-config.json` remains a fixed same-origin JSON API with no-store; the browser never parses YAML or sees `backend` configuration or token paths. Private config directories, YAML files, local JSON and generated snapshot directories are denied as static paths. Vite dotenv discovery remains disabled. The built bundle does not require a selected runtime config at build time.
 
-Use the provided Compose wrapper (`corepack yarn up`); it validates Offline Mode, writes a unique public JSON snapshot beneath ignored `.artifacts/runtime-config-*`, and mounts that snapshot read-only in the static Nginx container. Do not mount the source YAML directly. Recreate the container after changes. Generated snapshots contain public data only; remove obsolete ones manually only after their containers are down. Live Mode requires the loopback host gateway; static container mode is not a substitute. `/healthz` indicates frontend HTTP liveness only.
+For Compose, use the deployment launcher and Caddy/Gateway configuration above. Native preview continues to serve only validated public runtime configuration and allowlisted routes. /healthz is HTTP liveness, not backend readiness.
 
 Never place credential values, private provider endpoints or token-file paths in browser configuration, logs, browser storage, screenshots, or build artifacts.
 
@@ -236,8 +419,7 @@ paths, symlink aliases and private identity files remain prohibited. `BOOELUO_WE
 `BOOELUO_WEB_VAULT_IDENTITY_FILE`. These are not dotenv or browser settings. The
 vault is independent of the backend's own Managed AI credential registry.
 It stores at most 16 named connection profiles (URL, Client Token, optional
-Admin Token), including the selected profile, in a versioned encrypted
-file. All profile edits require the observed vault revision. No token is
+Admin Token), including the selected profile, as an encrypted record in the versioned SQLite database. All profile edits require the observed vault revision. No token is
 returned by the management API. The backend URL remains numeric loopback
 HTTP; this is not remote HTTPS support or multi-user authentication.
 
@@ -275,7 +457,7 @@ recoverable independently of the encrypted files. No plaintext identity file
 is intentionally written. The generated identity must stay outside the checkout and the vault. All vault
 and identity paths must be canonical, operator-owned, non-symlink and private
 (files 0600, directories 0700). Only the designated `.vault` directory and its
-approved ciphertext/locator/lock files may reside inside the checkout. Do not overwrite an existing identity
+approved SQLite database, locator and retained legacy ciphertext files may reside inside the checkout. Do not overwrite an existing identity
 or regenerate one to recover an existing vault. Record the two private paths
 locally so the same vault can be reopened. Keep a protected, independent
 backup of the identity. The passphrase-encrypted identity is protected by
@@ -407,7 +589,7 @@ identity environment, and run:
 corepack yarn vault:maintenance rotate-keyring /absolute/new-keyring-vault
 ```
 
-The new directory must already have keyring.json and must not contain
+The new directory must already have keyring.json and must not contain an initialized database or legacy
 credentials.age. This re-encrypts the original registry for the new native
 PQ key. Stop all vault users first. Verify the new launch and recovery backup
 before retiring the old encrypted identity or vault. Never delete the only
@@ -426,7 +608,7 @@ corepack yarn dev --live
 
 Run the last two commands only after a successful copy. The destination
 `.vault` must not exist. This verifies the original encrypted registry and
-copies only ciphertext and, for Secret Service, its locator metadata. It does
+copies the verified ciphertext record into a fresh SQLite database and, for Secret Service, its locator metadata. It does
 not copy a private key or the writer lock, generate a replacement identity,
 or delete the original. Preserve the original until the new location is
 verified, and keep an independent recovery backup. If the copy fails or leaves
@@ -435,8 +617,7 @@ is automatically replaced.
 
 The repository directory is ignored by Git, excluded from the Docker build
 context, and denied by the static HTTP policies and Vite filesystem rules.
-Do not force-add it, copy it into public or dist, or mount it into static
-Nginx. The explicit external directory override remains supported. Offline and
+Do not force-add it, copy it into public or dist, or mount it into the Web container. The explicit external directory override remains supported. Offline and
 legacy launches do not automatically opt in just because the directory exists.
 
 ### Automatic Unlock (protected secret file / headless preparation)
@@ -473,13 +654,8 @@ native secret file:
 corepack yarn vault:maintenance rotate-secret-file /absolute/new-vault /absolute/new-secret
 ```
 
-This prepares a noninteractive key provider only. The existing static
-Compose/Nginx deployment remains offline; no new container listener, gateway
-exposure, network policy, or live Compose service is introduced here.
-Do not mount the host user's session D-Bus socket into a container. Do not
-share a writable vault across containers, PID namespaces, hosts, or
-concurrent processes. Stale-lock recovery must run in the same PID
-namespace as the original writer after all vault users are stopped.
+This prepares a noninteractive key provider only. For container deployment use the independent Compose gateway and key volume described above.
+Do not mount the host user's session D-Bus socket into a container. Do not share a writable vault across hosts or network filesystems. Legacy PID-lock recovery is only for pre-SQLite migration in the original PID namespace.
 
 ### Backup, restore and rotate
 
@@ -514,47 +690,12 @@ writes new ciphertext using the new identity; neither old file is removed.
 Verify the restored/rotated launch before changing the selected paths or
 retiring old backups.
 
-### Interrupted terminal or writer lock
+### Legacy writer lock during migration
 
-An interrupted passphrase prompt should not create a new writer lock:
-the launcher acquires it only after validating the decrypted identity,
-before reading the vault. A process interrupted after acquisition can still
-leave a stale lock. Stop all frontend and maintenance processes using this
-vault, inspect the recorded PID, and explicitly recover only a dead writer:
-
-```bash
-cat "${BOOELUO_WEB_VAULT_DIR:-$PWD/.vault}/.writer.lock"
-ps -p "$(cat "${BOOELUO_WEB_VAULT_DIR:-$PWD/.vault}/.writer.lock")" -o pid,stat,comm
-corepack yarn vault:maintenance recover-lock
-```
-
-The recovery command refuses a live/reused PID or ambiguous metadata. It
-never decrypts, deletes or replaces the vault or identity. Do not run
-recovery concurrently with other launches or recovery processes.
-
-If the password prompt exits unexpectedly when launched through Yarn,
-try a direct terminal invocation from the repository root (after installing
-the pinned dependencies). First check identity decryption without exposing
-the plaintext:
-
-```bash
-age -d "$BOOELUO_WEB_VAULT_IDENTITY_FILE" > /dev/null
-```
-
-If that succeeds, run the same development entrypoint directly to avoid
-the package-script shell while troubleshooting terminal job control:
-
-```bash
-node --experimental-strip-types scripts/dev.ts --live
-```
-
-Do not use an environment variable, shell argument, log or clipboard to
-supply the passphrase. If direct age decryption fails, fix that issue before
-retrying the frontend; never regenerate the identity as a fallback.
-
-The encrypted file is not a signature proving who wrote it: local filesystem
-ownership and protection remain required. Do not use this candidate on an
-untrusted shared host. No Windows, container Live Mode, remote listener, or PQ TLS transport is added. Desktop Secret Service and protected secret-file providers are explicit local options.
+New SQLite sessions do not use PID lock files. For a retained old lock, stop
+all old processes, inspect the stored PID in the original PID namespace,
+and use the legacy recover-lock maintenance command only after confirming
+the writer is dead. Then run migrate-sqlite. Never delete a live lock.
 
 ### Acceptance status
 
@@ -569,7 +710,7 @@ backup/restore and actual backend health before relying on it.
 ## Toolchain and platform installation
 
 Install Node.js **24.18.0** using the
-[official versioned downloads](https://nodejs.org/download/release/v24.18.0/)
+[official versioned downloads](https://nodejs.org/download/release/v26.15.0/)
 for your OS/CPU, or a version manager such as [nvm](https://github.com/nvm-sh/nvm)
 on Linux/macOS/WSL. If nvm is already installed:
 
@@ -588,7 +729,7 @@ packages omit it. If `corepack --version` fails, install it using npm from
 your selected Node installation (prefer a user-owned toolchain):
 
 ```bash
-npm install --global corepack
+npm install --global corepack@0.37.0
 ```
 
 See [Corepack installation](https://github.com/nodejs/corepack#how-to-install)

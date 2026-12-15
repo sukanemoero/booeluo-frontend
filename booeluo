@@ -1,0 +1,146 @@
+#!/bin/sh
+# POSIX launcher: .env is parsed as data, never sourced as shell.
+set -eu
+cd "$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
+root=$(pwd -P)
+die() { printf '%s\n' "$*" >&2; exit 1; }
+usage() { printf '%s\n' 'Usage: ./booeluo init [podman|docker] | config | up | down | update | status | logs | vault init | vault backup DIR | vault export-identity DIR | vault import DIR'; }
+action="${1:-help}"
+if [ "$action" = init ]; then
+  [ "$#" -le 2 ] || die 'Use init [podman|docker].'
+  engine="${2:-podman}"
+  case "$engine" in podman|docker) ;; *) die 'Choose podman or docker.';; esac
+  if [ -e .env ] || [ -L .env ]; then printf '%s\n' 'Existing .env preserved; edit it directly.'; exit 0; fi
+  (umask 077; set -C; sed "s/^BOOELUO_CONTAINER_ENGINE=podman$/BOOELUO_CONTAINER_ENGINE=$engine/" .env.example > .env)
+  printf '%s\n' 'Created .env. Review it, then run vault init for Live Mode (or vault import for existing data), and up.'
+  exit 0
+fi
+case "$action" in help|-h|--help) usage; exit 0;; esac
+[ -f .env ] && [ ! -L .env ] || die 'Run ./booeluo init first.'
+[ "$(wc -c < .env)" -le 16384 ] || die '.env exceeds 16 KiB.'
+# Reset deployment keys; the file is the sole deployment input. Keep engine
+# connectivity settings (e.g. DOCKER_HOST), but never ambient Compose routing.
+unset COMPOSE_FILE COMPOSE_PROFILES COMPOSE_PROJECT_NAME COMPOSE_ENV_FILES COMPOSE_PATH_SEPARATOR COMPOSE_PROJECT_DIRECTORY COMPOSE_COMPATIBILITY
+unset BOOELUO_CONTAINER_ENGINE BOOELUO_PODMAN_PROVIDER BOOELUO_DEPLOY_MODE BOOELUO_IMAGE_SOURCE BOOELUO_WEB_IMAGE BOOELUO_GATEWAY_IMAGE BOOELUO_WEB_BIND_HOST BOOELUO_WEB_HOST_PORT BOOELUO_STORAGE_DRIVER BOOELUO_STORAGE_TYPE BOOELUO_CRYPTO_PROVIDER BOOELUO_KEY_PROVIDER BOOELUO_BACKEND_NETWORK BOOELUO_WEB_ADMIN_WRITES BOOELUO_COMPOSE_CONFIG_FILE
+seen=' '
+while IFS= read -r line || [ -n "$line" ]; do
+  # Accept Windows CRLF but no shell syntax.
+  line=$(printf '%s' "$line" | tr -d '\r')
+  case "$line" in ''|\#*) continue;; *=*) ;; *) die 'Invalid .env line; use KEY=value.';; esac
+  key="${line%%=*}"; value="${line#*=}"
+  case "$key" in
+    COMPOSE_PROJECT_NAME|BOOELUO_CONTAINER_ENGINE|BOOELUO_PODMAN_PROVIDER|BOOELUO_DEPLOY_MODE|BOOELUO_IMAGE_SOURCE|BOOELUO_WEB_IMAGE|BOOELUO_GATEWAY_IMAGE|BOOELUO_WEB_BIND_HOST|BOOELUO_WEB_HOST_PORT|BOOELUO_STORAGE_DRIVER|BOOELUO_STORAGE_TYPE|BOOELUO_CRYPTO_PROVIDER|BOOELUO_KEY_PROVIDER|BOOELUO_BACKEND_NETWORK|BOOELUO_WEB_ADMIN_WRITES|BOOELUO_COMPOSE_CONFIG_FILE|BOOELUO_WEB_DEV_PORT|BOOELUO_WEB_CONFIG_FILE|BOOELUO_WEB_IMAGE_TAG) ;;
+    *) die "Unknown .env setting: $key";;
+  esac
+  case "$seen" in *" $key "*) die "Duplicate .env setting: $key";; esac
+  case "$value" in ''|*[!A-Za-z0-9_./:@+-]*) die "Invalid literal value for $key";; esac
+  seen="$seen$key "
+  export "$key=$value"
+done < .env
+export COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-booeluo-frontend}"
+export BOOELUO_CONTAINER_ENGINE="${BOOELUO_CONTAINER_ENGINE:-podman}"
+export BOOELUO_PODMAN_PROVIDER="${BOOELUO_PODMAN_PROVIDER:-podman-compose}"
+export BOOELUO_DEPLOY_MODE="${BOOELUO_DEPLOY_MODE:-live}"
+export BOOELUO_IMAGE_SOURCE="${BOOELUO_IMAGE_SOURCE:-build}"
+export BOOELUO_WEB_BIND_HOST="${BOOELUO_WEB_BIND_HOST:-127.0.0.1}"
+export BOOELUO_WEB_HOST_PORT="${BOOELUO_WEB_HOST_PORT:-3000}"
+export BOOELUO_STORAGE_DRIVER="${BOOELUO_STORAGE_DRIVER:-sqlite}"
+export BOOELUO_STORAGE_TYPE="${BOOELUO_STORAGE_TYPE:-volume}"
+export BOOELUO_CRYPTO_PROVIDER="${BOOELUO_CRYPTO_PROVIDER:-age}"
+export BOOELUO_KEY_PROVIDER="${BOOELUO_KEY_PROVIDER:-secret-file}"
+export BOOELUO_BACKEND_NETWORK="${BOOELUO_BACKEND_NETWORK:-none}"
+export BOOELUO_WEB_ADMIN_WRITES="${BOOELUO_WEB_ADMIN_WRITES:-0}"
+export BOOELUO_COMPOSE_CONFIG_FILE="${BOOELUO_COMPOSE_CONFIG_FILE:-builtin}"
+export COMPOSE_DISABLE_ENV_FILE=1
+case "$COMPOSE_PROJECT_NAME" in booeluo-frontend|booeluo-frontend-?*) ;; *) die 'Use an isolated booeluo-frontend project name.';; esac
+case "$COMPOSE_PROJECT_NAME" in *[!a-z0-9_-]*) die 'Invalid project name.';; esac
+case "$BOOELUO_CONTAINER_ENGINE" in docker|podman) ;; *) die 'Unsupported engine.';; esac
+case "$BOOELUO_DEPLOY_MODE" in live|offline) ;; *) die 'Unsupported deployment mode.';; esac
+case "$BOOELUO_STORAGE_TYPE" in volume|bind) ;; *) die 'Unsupported storage type.';; esac
+[ "$BOOELUO_STORAGE_DRIVER" = sqlite ] && [ "$BOOELUO_CRYPTO_PROVIDER" = age ] && [ "$BOOELUO_KEY_PROVIDER" = secret-file ] || die 'Selected adapter is not implemented.'
+[ "$BOOELUO_WEB_BIND_HOST" = 127.0.0.1 ] || die 'Only numeric loopback is supported.'
+case "$BOOELUO_WEB_HOST_PORT" in ''|0*|*[!0-9]*) die 'Invalid web port.';; esac
+[ "${#BOOELUO_WEB_HOST_PORT}" -le 5 ] && [ "$BOOELUO_WEB_HOST_PORT" -ge 1024 ] && [ "$BOOELUO_WEB_HOST_PORT" -le 65535 ] || die 'Use a port in 1024..65535.'
+case "$BOOELUO_WEB_ADMIN_WRITES" in 0|1) ;; *) die 'Admin writes must be 0 or 1.';; esac
+case "$BOOELUO_BACKEND_NETWORK" in *[!A-Za-z0-9_.-]*|-*|.*) die 'Invalid backend network.';; esac
+engine=$BOOELUO_CONTAINER_ENGINE
+command -v "$engine" >/dev/null 2>&1 || die "$engine is not installed."
+if [ "$engine" = podman ]; then
+  case "$BOOELUO_PODMAN_PROVIDER" in podman-compose|docker-compose) ;; *) die 'Select a supported Podman Compose provider.';; esac
+  command -v "$BOOELUO_PODMAN_PROVIDER" >/dev/null 2>&1 || die 'Selected Podman Compose provider is not installed.'
+  export PODMAN_COMPOSE_PROVIDER="$BOOELUO_PODMAN_PROVIDER"
+fi
+files='-f compose.yaml'
+# The list contains only fixed filenames, not user inputs.
+case "$BOOELUO_IMAGE_SOURCE" in
+  build)
+    export BOOELUO_WEB_IMAGE=localhost/booeluo/frontend-web:0.3.0-compose
+    export BOOELUO_GATEWAY_IMAGE=localhost/booeluo/frontend-gateway:0.3.0-compose
+    files="$files -f compose.build.yaml";;
+  registry)
+    for ref in "${BOOELUO_WEB_IMAGE:-}" "${BOOELUO_GATEWAY_IMAGE:-}"; do
+      printf '%s\n' "$ref" | grep -Eq '^ghcr\.io/sukanemoero/[a-z0-9_.-]+(:[A-Za-z0-9_.-]+)?@sha256:[0-9a-f]{64}$' || die 'Registry mode requires actual published, digest-pinned GHCR references in .env.'
+    done;;
+  *) die 'Select build or registry.';;
+esac
+if [ "$BOOELUO_DEPLOY_MODE" = live ]; then
+  files="$files -f compose.live.yaml"
+  if [ "$BOOELUO_STORAGE_TYPE" = bind ]; then
+    files="$files -f compose.bind.yaml"
+    for dir in .vault .vault/container-data .vault/container-key; do
+      if [ ! -e "$dir" ]; then (umask 077; mkdir "$dir"); fi
+      [ -d "$dir" ] && [ ! -L "$dir" ] || die "Unsafe bind directory: $dir"
+    done
+  fi
+  if [ "$BOOELUO_BACKEND_NETWORK" != none ]; then files="$files -f compose.backend.yaml"; fi
+fi
+if [ "$BOOELUO_COMPOSE_CONFIG_FILE" != builtin ]; then
+  [ -f "$BOOELUO_COMPOSE_CONFIG_FILE" ] && [ ! -L "$BOOELUO_COMPOSE_CONFIG_FILE" ] || die 'Select an existing regular public config.'
+  case "$BOOELUO_COMPOSE_CONFIG_FILE" in *.yaml|*.yml) export BOOELUO_COMPOSE_CONFIG_FORMAT=yaml;; *.json) export BOOELUO_COMPOSE_CONFIG_FORMAT=json;; *) die 'Use YAML or JSON.';; esac
+  files="$files -f compose.config.yaml"
+fi
+compose() {
+  # Intentional word splitting of the internally constructed fixed file list.
+  "$engine" compose --project-name "$COMPOSE_PROJECT_NAME" --env-file deploy/empty.env $files "$@"
+}
+prepare_images() {
+  if [ "$BOOELUO_IMAGE_SOURCE" = build ]; then compose build "$@"; else compose pull "$@"; fi
+}
+case "$action" in
+  config) [ "$#" -eq 1 ] || die 'Unexpected arguments.'; compose config >/dev/null; printf '%s\n' 'Compose configuration rendered.';;
+  up|update)
+    [ "$#" -eq 1 ] || die 'Unexpected arguments.'
+    prepare_images web gateway
+    if [ "$action" = update ]; then compose up -d --force-recreate --remove-orphans web gateway; else compose up -d --remove-orphans web gateway; fi
+    ;;
+  down) [ "$#" -eq 1 ] || die 'Unexpected arguments.'; compose down --remove-orphans;;
+  status) [ "$#" -eq 1 ] || die 'Unexpected arguments.'; compose ps;;
+  logs) [ "$#" -eq 1 ] || die 'Unexpected arguments.'; compose logs -f web gateway;;
+  vault)
+    [ "$BOOELUO_DEPLOY_MODE" = live ] || die 'Vault maintenance requires live mode.'
+    sub="${2:-}"
+    case "$sub" in
+      init)
+        [ "$#" -eq 2 ] || die 'Use vault init.'
+        prepare_images gateway
+        compose run --rm --no-deps vault-init
+        ;;
+      backup|export-identity|import)
+        [ "$#" -eq 3 ] || die 'Supply a new or existing private external recovery directory.'
+        dir=$3
+        case "$dir" in /*) ;; *) die 'Use an absolute directory.';; esac
+        case "$dir" in *:*) die 'Invalid recovery path.';; esac
+        [ -d "$dir" ] && [ ! -L "$dir" ] && [ "$(CDPATH='' cd -- "$dir" && pwd -P)" = "$dir" ] || die 'Use an existing canonical non-symlink directory.'
+        case "$dir/" in "$root/"*) die 'Recovery directory must be outside the checkout.';; esac
+        prepare_images gateway
+        if [ "$sub" = import ]; then
+          compose run --rm --no-deps -v "$dir:/recovery:ro,Z" vault-init apps/gateway/import.ts
+        elif [ "$sub" = backup ]; then
+          compose run --rm --no-deps -v "$dir:/backup:Z" vault-init scripts/connection/maintenance.ts backup /backup/credentials.age
+        else
+          compose run --rm --no-deps -v "$dir:/backup:Z" vault-init scripts/connection/maintenance.ts export-identity /backup/identity.age
+        fi;;
+      *) usage; exit 1;;
+    esac;;
+  *) usage; exit 1;;
+esac

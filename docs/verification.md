@@ -521,3 +521,10 @@ Unit fixtures cover center projection and edge constraints; browser
 fixtures cover ordinary tabs, pane motion, analysis locks and navigation.
 No dependency, installation or backend change. Full build, typecheck and
 browser acceptance remain pending owner execution.
+
+The POSIX deployment launcher and add-only Compose import/backup operations
+are source changes only. The default source build is intentional because no
+published release digests were supplied. Node 26, Corepack, Caddy and age
+pins are verified upstream, but not built locally. React, Vite, TypeScript
+and Playwright upgrades and a physical Yarn workspace move are deferred
+rather than fabricating a lockfile. No checks were executed.
