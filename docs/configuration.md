@@ -238,10 +238,15 @@ HTTP; this is not remote HTTPS support or multi-user authentication.
 
 ### Initialize a disposable vault
 
-Use age and age-keygen **v1.4.0** from a trusted installation; verify both
-versions. The native key generation default is hybrid ML-KEM-768 + X25519.
-See the [age release](https://github.com/FiloSottile/age/releases/tag/v1.4.0).
-The launcher requires exactly this version and refuses incompatible keys.
+Use matching age and age-keygen **v1.3.2 or v1.4.0** from a trusted
+installation. Fedora 44's age 1.3.2 package can be installed with
+`sudo dnf install age`; verify both reported versions before continuing.
+Upstream age 1.3 introduced native hybrid ML-KEM-768 + X25519 keys, but
+requires explicit `-pq` at key generation; 1.4 defaults to PQ. Use `-pq`
+on both versions. See the [upstream releases](https://github.com/FiloSottile/age/releases).
+The launcher rejects other tool versions, mismatched versions, and non-PQ
+identities/recipients. In 1.4 it also requests the upstream PQ-only policy;
+that environment setting was not available in 1.3.2.
 Use a fresh isolated directory outside the checkout. In Bash, run:
 
 ```bash
@@ -251,7 +256,7 @@ umask 077
 set -o pipefail
 VAULT_ROOT="$(mktemp -d "$HOME/.booeluo-vault-test.XXXXXX")"
 mkdir -m 700 "$VAULT_ROOT/vault" "$VAULT_ROOT/keys" "$VAULT_ROOT/backups"
-age-keygen | age -p -o "$VAULT_ROOT/keys/identity.age"
+age-keygen -pq | age -p -o "$VAULT_ROOT/keys/identity.age"
 export BOOELUO_WEB_VAULT_DIR="$VAULT_ROOT/vault"
 export BOOELUO_WEB_VAULT_IDENTITY_FILE="$VAULT_ROOT/keys/identity.age"
 ```

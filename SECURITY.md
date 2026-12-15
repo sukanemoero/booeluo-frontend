@@ -119,7 +119,10 @@ do not expose it remotely or use it with production data.
 Explicit managed Live Mode requires a separately passphrase-protected age
 native PQ identity and private external vault directory. Profile content,
 including destination and both tokens, is encrypted together with the native
-hybrid ML-KEM-768 + X25519 recipient. The process does not expose an identity
+hybrid ML-KEM-768 + X25519 recipient. Matching age/age-keygen 1.3.2 and 1.4.0
+are admitted; explicit native PQ identity and recipient checks remain required.
+The additional upstream PQ-only environment policy applies to 1.4.0.
+The process does not expose an identity
 or token readback endpoint. Management is bounded, same-origin and direct
 loopback only, using a fixed local route; existing backend proxy admission
 and admin-write gates are unchanged. A user may explicitly enter replacement

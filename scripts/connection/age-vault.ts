@@ -6,7 +6,7 @@ import path from 'node:path';
 import { decodeVault, type VaultData } from './model.ts';
 
 const maxCiphertext = 131072;
-const supportedAge = 'v1.4.0';
+const supportedAge = new Set(['1.3.2', '1.4.0']);
 type VaultPaths = { dir: string; file: string; identity: string; root: string };
 
 function absent(file: string): boolean {
@@ -39,6 +39,9 @@ function protectedFile(file: string, root: string, max: number): string {
 function age(tool: 'age' | 'age-keygen', args: string[], input?: Buffer, interactive = false, pq = false): Buffer {
   const env: NodeJS.ProcessEnv = {};
   for (const key of ['PATH', 'HOME', 'TERM', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TMPDIR']) if (process.env[key] !== undefined) env[key] = process.env[key];
+  // age 1.4 also enforces PQ-only mode via this flag. In 1.3.2 the
+  // explicit native PQ identity and single native PQ recipient below are
+  // required; no legacy recipient or classic-key fallback is permitted.
   if (pq) env.AGE_PQC_REQUIRED = 'YES';
   const result = spawnSync(tool, args, {
     ...(input === undefined ? {} : { input }),
@@ -49,9 +52,9 @@ function age(tool: 'age' | 'age-keygen', args: string[], input?: Buffer, interac
   return result.stdout;
 }
 function verifyTools(): void {
-  for (const tool of ['age', 'age-keygen'] as const) {
-    const version = age(tool, ['--version']).toString('utf8').trim();
-    if (version !== supportedAge && version !== supportedAge.slice(1)) throw new Error('Managed vault requires age and age-keygen v1.4.0 from a trusted installation.');
+  const versions = (['age', 'age-keygen'] as const).map(tool => age(tool, ['--version']).toString('utf8').trim().replace(/^v/, ''));
+  if (!versions[0] || !supportedAge.has(versions[0]) || versions[0] !== versions[1]) {
+    throw new Error('Managed vault requires matching age and age-keygen versions 1.3.2 or 1.4.0 from a trusted installation.');
   }
 }
 /** Explicit shell-only selection. Offline callers must not resolve these paths. */

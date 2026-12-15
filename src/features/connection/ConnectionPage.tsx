@@ -89,7 +89,7 @@ export function ConnectionPage({ api }: { api: ConnectionAPI | null }) {
   return <div className="connection-workspace">
     <Link href="/system" className="text-link">← Server Status</Link>
     <PageHeader eyebrow="SYSTEM / CONNECTION" title="Connection Settings" description="管理本機 Backend 連線、憑證及加密儲存。" action={<button className="button" type="button" disabled={!api || busy} onClick={()=>void refresh()}><Icon name="refresh" />重新讀取</button>} />
-    {!api ? <Notice>目前未啟用 Managed Vault。可在可信任的本機終端依 docs/configuration.md 配置 age v1.4.0 與兩個 Vault 路徑，再使用 --live 啟動。原本 Offline Mode 與 YAML 連線不受影響。</Notice> : <>
+    {!api ? <Notice>目前未啟用 Managed Vault。可在可信任的本機終端依 docs/configuration.md 配置相同版本的 age 與 age-keygen（1.3.2 或 1.4.0）及兩個 Vault 路徑，再使用 --live 啟動。原本 Offline Mode 與 YAML 連線不受影響。</Notice> : <>
       {error && <p role="alert" className="notice">{error}</p>}
       {message && <p role="status">{message}</p>}
       {!snapshot && !error && <p role="status">正在讀取本機加密儲存狀態…</p>}

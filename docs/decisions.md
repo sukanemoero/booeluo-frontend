@@ -67,7 +67,7 @@ The parity candidate extends reviewed administrator operations with explicit lif
 The owner selected an icon-only gear at the far right of the Server Status
 page header, opening a separate Connection Settings workspace. The top-bar
 status link, sidebar and general UI preferences remain unchanged. The
-managed connection implementation adds an explicit, local age v1.4.0
+managed connection implementation adds an explicit, local age v1.3.2/v1.4.0
 hybrid-PQ vault mode for connection profiles; default Offline Mode and
 legacy Live Mode are preserved. It pins one connection per process, requires
 restart to select another, and scopes browser requests to that launch.
