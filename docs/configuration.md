@@ -241,8 +241,10 @@ HTTP; this is not remote HTTPS support or multi-user authentication.
 ### Initialize a disposable vault (manual unlock)
 
 Use matching age and age-keygen **v1.3.2 or v1.4.0** from a trusted
-installation. Fedora 44's age 1.3.2 package can be installed with
-`sudo dnf install age`; verify both reported versions before continuing.
+installation. See [Requirements and installation](../README.md#requirements-and-installation)
+for Linux distribution and macOS installation options, pinned upstream
+binaries, and platform limitations. Verify both reported versions before
+continuing.
 Upstream age 1.3 introduced native hybrid ML-KEM-768 + X25519 keys, but
 requires explicit `-pq` at key generation; 1.4 defaults to PQ. Use `-pq`
 on both versions. See the [upstream releases](https://github.com/FiloSottile/age/releases).
@@ -339,12 +341,13 @@ separate vault passphrase to enter on every start. The desktop keyring
 must be available and unlocked, and may itself prompt through its normal
 UI. It is not protection against software running as that logged-in user.
 
-On Fedora, install matching age tools and libsecret:
-
-```bash
-sudo dnf install age libsecret
-command -v secret-tool
-```
+Install matching age tools and the Secret Service CLI for your distribution
+using [Requirements and installation](../README.md#install-encryption-tools-optional).
+For example, Fedora packages the CLI in libsecret, Debian/Ubuntu in
+libsecret-tools, and Arch in libsecret. Verify `command -v secret-tool` and
+that your logged-in desktop session has a working Secret Service provider.
+Use manual unlock if no desktop keyring is available; native macOS Keychain
+and Windows Credential Manager are not implemented.
 
 Use a fresh private directory; do not point initialization at an existing
 manual vault. In the same logged-in desktop session, run:

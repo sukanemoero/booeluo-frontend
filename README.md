@@ -8,11 +8,133 @@ follow processing jobs and manage supported backend capabilities.
 > integration candidates. Follow the instructions for your checked-out
 > revision. See [verification](docs/verification.md) for acceptance limits.
 
+## Requirements and installation
+
+Install only the tools required for the mode you intend to use.
+
+| Dependency | Required for | Version / purpose |
+|---|---|---|
+| Git | All modes (source checkout) | Clone and update the repository |
+| Node.js | All modes (local launcher/build) | 24.18.0 pinned; package engine >=22.12.0 and <27 |
+| Corepack | All modes | Runs the project-pinned Yarn 4.19.0 |
+| booeluo backend | Live Mode only | Compatible Processing API and existing Client Token |
+| age + age-keygen | Encrypted Vault only | Matching 1.3.2 or 1.4.0; native hybrid PQ keys |
+| secret-tool + Secret Service | Linux desktop automatic unlock only | libsecret CLI and a working user-session keyring |
+| Docker or Podman + Compose | Optional static container deployment | Offline Mode only |
+
+React, TypeScript, Vite and other JavaScript dependencies are installed by
+Yarn from the committed lockfile. You do not need Go, a database, a model
+account, age or Docker just to run the offline frontend.
+
+### Install Git and Node.js
+
+Choose the row for your system. Install Git if it is not already available.
+
+| System | Git installation |
+|---|---|
+| Fedora | `sudo dnf install git` |
+| Debian / Ubuntu / Linux Mint | `sudo apt update && sudo apt install git` |
+| Arch / Manjaro | `sudo pacman -S git` (keep your system updated normally) |
+| macOS | `xcode-select --install` or `brew install git` with [Homebrew](https://brew.sh/) |
+| Windows | [Git for Windows](https://git-scm.com/install/windows) or use WSL 2 below |
+
+For other distributions, see [Git installation](https://git-scm.com/install/).
+
+Install Node.js **24.18.0** using the
+[official versioned downloads](https://nodejs.org/download/release/v24.18.0/)
+for your OS/CPU, or a version manager such as [nvm](https://github.com/nvm-sh/nvm)
+on Linux/macOS/WSL. If nvm is already installed:
+
+```bash
+nvm install 24.18.0
+nvm use 24.18.0
+```
+
+On macOS the official .pkg installer is available; on Windows use the
+matching .msi installer. On Linux the official archive or a version manager
+avoids relying on a distribution's potentially different Node.js version.
+Verify downloaded distributions using the upstream checksums/signatures.
+
+Node.js 24's official distribution includes Corepack, but some distribution
+packages omit it. If `corepack --version` fails, install it using npm from
+your selected Node installation (prefer a user-owned toolchain):
+
+```bash
+npm install --global corepack
+```
+
+See [Corepack installation](https://github.com/nodejs/corepack#how-to-install)
+for installation-specific conflicts. Enable its Yarn shim, used by nested
+project scripts:
+
+```bash
+corepack enable
+git --version
+node --version
+corepack --version
+```
+
+After cloning, `corepack yarn --version` should report 4.19.0; Corepack
+obtains the pinned Yarn version from package.json. Do not install a separate
+global Yarn or replace the lockfile. Stop on failed commands or unexpected
+versions.
+
+### Install encryption tools (optional)
+
+Skip this section for Offline Mode or legacy YAML Live Mode.
+
+| System | age + age-keygen | Desktop automatic unlock |
+|---|---|---|
+| Fedora | `sudo dnf install age` | `sudo dnf install libsecret` |
+| Debian / Ubuntu / Linux Mint | `sudo apt update && sudo apt install age` | `sudo apt install libsecret-tools` |
+| Arch / Manjaro | `sudo pacman -S age` | `sudo pacman -S libsecret` |
+| macOS | `brew install age` or upstream binaries | Not implemented for macOS Keychain; use manual unlock |
+| Windows | Use Linux under WSL 2 for Managed Vault | Native Windows vault/keyring is not implemented |
+
+A Linux desktop must also have an active Secret Service implementation,
+such as GNOME Keyring or a compatible KDE/KWallet or KeePassXC setup.
+Installing the CLI alone does not provide an unlocked keyring. If the
+session has no working Secret Service, select manual unlock instead.
+
+**Check age versions before configuring the vault:**
+
+```bash
+age --version
+age-keygen --version
+```
+
+Both must report the same admitted version (1.3.2 or 1.4.0). A distro
+package can be older or newer than the admitted versions; do not bypass
+the check. If unavailable, download a matching OS/CPU archive from
+[age 1.3.2](https://github.com/FiloSottile/age/releases/tag/v1.3.2) or
+[age 1.4.0](https://github.com/FiloSottile/age/releases/tag/v1.4.0).
+Verify the archive against the upstream release checksum/proof, extract it,
+and place the included age and age-keygen executables in a trusted directory
+on PATH (for example ~/.local/bin on Linux/macOS). Ensure both resolve to
+the intended installation, not a mixed pair of binaries. For automatic
+unlock, also run `command -v secret-tool`.
+
+### Windows and platform limits
+
+Offline/legacy use on native Windows is not covered by current acceptance.
+The Managed Vault launcher explicitly requires POSIX filesystem ownership
+and permissions; native Windows vault support is absent. For a Linux-based
+evaluation on Windows, install [WSL 2](https://learn.microsoft.com/en-us/windows/wsl/install)
+from an administrator PowerShell with `wsl --install`, then follow the
+chosen Linux distribution's instructions inside WSL. Keep the repository
+and vault on the Linux filesystem, not a Windows-mounted drive. The
+backend must be reachable at numeric loopback from the actual launcher
+environment. WSL and macOS vault integration have not been acceptance-tested;
+the provider table describes intended modes, not verified platform support.
+
+For optional container evaluation, install
+[Docker Engine/Desktop with Compose](https://docs.docker.com/compose/install/)
+or [Podman](https://podman.io/docs/installation) with a working Compose
+provider. See [Containers](#containers).
+
 ## Quick start
 
-**Requirements:** Git, Node.js 24.18.0, Corepack and Yarn 4.19.0.
-Use the pinned toolchain in [.node-version](.node-version) and
-[package.json](package.json).
+After installing the required tools:
 
 ```bash
 git clone -b main https://github.com/sukanemoero/booeluo-frontend.git
@@ -46,17 +168,20 @@ optional for additional monitoring.
 Choose one connection configuration method. **Encrypted Vault** is recommended
 for desktop use. Legacy YAML remains available for existing installations.
 
-### Encrypted Vault (Fedora / Linux desktop)
+### Encrypted Vault (Linux desktop automatic unlock)
 
 The vault encrypts connection profiles and both tokens using age's hybrid
 ML-KEM-768 + X25519 recipient. Use matching age and age-keygen 1.3.2 or 1.4.0.
 The system keyring holds the private key; no separate password is required
 after the keyring is unlocked.
 
-**1. Install tools and configure the key source**
+**1. Configure the key source**
+
+Install the age and Secret Service tools for your distribution as described
+in [Requirements and installation](#requirements-and-installation), then run
+these commands from a trusted logged-in desktop terminal:
 
 ```bash
-sudo dnf install age libsecret
 umask 077
 export BOOELUO_WEB_VAULT_DIR="$HOME/.config/booeluo-frontend/keyring-vault"
 export BOOELUO_WEB_VAULT_KEY_PROVIDER=secret-service
@@ -112,6 +237,38 @@ See [Configuration](docs/configuration.md#managed-connection-vault-unverified-ca
 for manual encryption, migration, backup, key rotation and secret-file setup.
 Do not expose the frontend listener or mount the desktop session bus into a
 container. The static Compose deployment is still offline only.
+
+### Encrypted Vault (manual unlock)
+
+For Linux without Secret Service, macOS evaluation, or a terminal-only
+installation, use the passphrase provider. Install matching age tools first.
+In Bash or Zsh, create a fresh private directory and a password-encrypted
+native PQ identity:
+
+```bash
+umask 077
+set -o pipefail
+VAULT_ROOT="$(mktemp -d "$HOME/.booeluo-vault.XXXXXX")"
+mkdir -m 700 "$VAULT_ROOT/vault" "$VAULT_ROOT/keys"
+age-keygen -pq | age -p -o "$VAULT_ROOT/keys/identity.age"
+```
+
+Choose and securely record a strong passphrase. Stop on any failure; never
+overwrite an existing identity or reuse a new key for existing ciphertext.
+
+```bash
+export BOOELUO_WEB_VAULT_DIR="$VAULT_ROOT/vault"
+export BOOELUO_WEB_VAULT_KEY_PROVIDER=passphrase
+export BOOELUO_WEB_VAULT_IDENTITY_FILE="$VAULT_ROOT/keys/identity.age"
+export BOOELUO_WEB_ADMIN_WRITES=0
+corepack yarn dev --live
+```
+
+Enter the passphrase in the terminal, then follow the same Connection
+Settings workflow. Save the non-secret directory and identity paths for
+later starts. Do not regenerate the key. The protected secret-file provider
+is also available for noninteractive use; see
+[headless setup](docs/configuration.md#automatic-unlock-protected-secret-file--headless-preparation).
 
 ### Legacy Live Mode (YAML + token files)
 
@@ -203,7 +360,7 @@ toolchain above. The wrapper validates the configuration and generates a
 public JSON snapshot for the read-only, non-root, loopback-bound container.
 Never mount private YAML or credentials into this static web server.
 
-Complete the local configuration setup in the Legacy Live Mode section first. For a separate
+Complete the local configuration-file setup in the Legacy Live Mode section first; no backend mapping or token files are required for the offline container. For a separate
 evaluation, choose an unused frontend project name, local
 image tag and host port. The example uses `booeluo-frontend-eval`,
 `0.3.0-ui-eval` and port 3000. Check that these are unused before running it;
