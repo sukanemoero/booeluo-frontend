@@ -28,6 +28,8 @@
   "include": [
     "src",
     "scripts/**/*.ts",
+    "packages/**/*.ts",
+    "apps/**/*.ts",
     "tests/**/*.ts",
     "vite.config.ts"
   ]

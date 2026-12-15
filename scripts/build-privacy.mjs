@@ -12,7 +12,7 @@ const temp = mkdtempSync(path.join(os.tmpdir(), 'booeluo-build-privacy-'));
 const sentinel = 'BOOELUO_SENTINEL_NOT_A_REAL_SECRET_71dd9a';
 try {
   // Isolated build: do not overwrite a checkout .env or user overrides.
-  for (const item of ['src', 'scripts', 'public', 'conf/frontend.json', 'package.json', 'tsconfig.json', 'vite.config.ts', 'index.html']) {
+  for (const item of ['src', 'scripts', 'packages', 'public', 'conf/frontend.json', 'package.json', 'tsconfig.json', 'vite.config.ts', 'index.html']) {
     mkdirSync(path.dirname(path.join(temp, item)), { recursive: true });
     cpSync(path.join(root, item), path.join(temp, item), { recursive: true });
   }
@@ -21,6 +21,7 @@ try {
   writeFileSync(path.join(temp, '.env.production.local'), `VITE_TOKEN=${sentinel}\n`);
   mkdirSync(path.join(temp, '.vault'), { mode: 0o700 });
   writeFileSync(path.join(temp, '.vault/credentials.age'), sentinel, { mode: 0o600 });
+  writeFileSync(path.join(temp, '.vault/frontend.sqlite3'), sentinel, { mode: 0o600 });
   writeFileSync(path.join(temp, '.vault/keyring.json'), sentinel, { mode: 0o600 });
   const result = spawnSync(process.execPath, [path.join(root, 'node_modules/vite/bin/vite.js'), 'build'], {
     cwd: temp, stdio: 'inherit', env: { ...process.env, VITE_ADMIN_TOKEN: sentinel, BACKEND_PASSWORD: sentinel, BOOELUO_WEB_CONFIG_FILE: 'missing-on-purpose.json' },

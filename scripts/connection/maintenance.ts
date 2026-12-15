@@ -2,7 +2,7 @@ import { ROOT } from '../launch.ts';
 import { exportRecoveryIdentity, initializeKeyring, openVault, recoverWriterLock, resolveVaultPaths } from './age-vault.ts';
 
 function usage(): never {
-  throw new Error('Usage: vault:maintenance init-keyring | recover-lock | copy-to-repo | export-identity <new-encrypted-file> | backup <new-file> | restore <backup-file> | rotate <new-directory> <new-encrypted-identity> | rotate-keyring <initialized-new-directory> | rotate-secret-file <new-directory> <new-secret-file>. Stop all vault users first.');
+  throw new Error('Usage: vault:maintenance init-keyring | migrate-sqlite | recover-lock (legacy only) | copy-to-repo | export-identity <new-encrypted-file> | backup <new-file> | restore <backup-file> | rotate <new-directory> <new-encrypted-identity> | rotate-keyring <initialized-new-directory> | rotate-secret-file <new-directory> <new-secret-file>. Stop all vault users first.');
 }
 function main(): void {
   const [action, argument, newIdentity, ...extra] = process.argv.slice(2);
@@ -15,6 +15,14 @@ function main(): void {
   }
   if (action === 'recover-lock' && argument === undefined) {
     console.log(recoverWriterLock(paths) ? 'Removed a dead writer lock; vault and identity were not changed.' : 'No writer lock exists.');
+    return;
+  }
+  if (action === 'migrate-sqlite' && argument === undefined) {
+    const opened = openVault(paths, undefined, true);
+    try {
+      if (!opened.initial) throw new Error('No existing legacy or SQLite vault.');
+      console.log('SQLite vault verified. Original ciphertext and identity retained.');
+    } finally { opened.store.close(); }
     return;
   }
   if (action === 'copy-to-repo' && argument === undefined) {

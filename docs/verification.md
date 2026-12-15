@@ -1,5 +1,13 @@
 # Verification
 
+## SQLite vault and persistence port (candidate)
+
+The encrypted registry now uses the SQLite adapter with a schema version,
+transactional revision CAS and an exclusive database session. The original
+age ciphertext is retained during explicit migration. Native OS locks replace
+PID files for new sessions. Build, typecheck, migration, contention and crash
+recovery checks are pending at the owner's request.
+
 ## Managed runtime media path regression (candidate)
 
 Correct the authorized-original check and region crop artifact links to use

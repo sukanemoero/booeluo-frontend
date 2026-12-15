@@ -1,13 +1,14 @@
-import { spawnSync } from 'node:child_process';
+import { age, ageCipher, verifyTools } from '../../packages/crypto/age.ts';
+import { openSqliteStore } from '../../packages/storage/sqlite.ts';
+import type { EncryptedRecord, EncryptedStore } from '../../packages/storage/contract.ts';
 import { createHash, randomUUID } from 'node:crypto';
-import { closeSync, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import type { Stats } from 'node:fs';
 import path from 'node:path';
 import { decodeVault, type VaultData } from './model.ts';
 import { lookupKeyringIdentity, storeNewKeyringIdentity, type IdentitySource } from './identity-source.ts';
 
 const maxCiphertext = 131072;
-const supportedAge = new Set(['1.3.2', '1.4.0']);
 type VaultPaths = { dir: string; file: string; source: IdentitySource; root: string };
 
 function absent(file: string): boolean {
@@ -38,27 +39,6 @@ function protectedFile(file: string, root: string, max: number, vault = false): 
   const stat = lstatSync(file);
   if (!stat.isFile() || !privateMode(stat) || stat.nlink !== 1 || stat.size <= 0 || stat.size > max) throw new Error('Vault and identity files must be private, bounded, regular files (0600).');
   return file;
-}
-function age(tool: 'age' | 'age-keygen', args: string[], input?: Buffer, interactive = false, pq = false): Buffer {
-  const env: NodeJS.ProcessEnv = {};
-  for (const key of ['PATH', 'HOME', 'TERM', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TMPDIR']) if (process.env[key] !== undefined) env[key] = process.env[key];
-  // age 1.4 also enforces PQ-only mode via this flag. In 1.3.2 the
-  // explicit native PQ identity and single native PQ recipient below are
-  // required; no legacy recipient or classic-key fallback is permitted.
-  if (pq) env.AGE_PQC_REQUIRED = 'YES';
-  const result = spawnSync(tool, args, {
-    ...(input === undefined ? {} : { input }),
-    stdio: [input !== undefined ? 'pipe' : interactive ? 'inherit' : 'ignore', 'pipe', interactive ? 'inherit' : 'pipe'],
-    env, timeout: interactive ? 120000 : 15000, maxBuffer: 262144, windowsHide: true,
-  });
-  if (result.status !== 0 || !Buffer.isBuffer(result.stdout)) throw new Error('age operation failed; check the pinned tools, identity and passphrase.');
-  return result.stdout;
-}
-function verifyTools(): void {
-  const versions = (['age', 'age-keygen'] as const).map(tool => age(tool, ['--version']).toString('utf8').trim().replace(/^v/, ''));
-  if (!versions[0] || !supportedAge.has(versions[0]) || versions[0] !== versions[1]) {
-    throw new Error('Managed vault requires matching age and age-keygen versions 1.3.2 or 1.4.0 from a trusted installation.');
-  }
 }
 type KeyringLocator = { version: 1; id: string; recipientHash: string };
 function readLocator(file: string, root: string): KeyringLocator {
@@ -141,29 +121,6 @@ export function recoverWriterLock(paths: VaultPaths): boolean {
   syncDir(paths.dir);
   return true;
 }
-function acquire(paths: VaultPaths): () => void {
-  protectedDir(paths.dir, paths.root, true);
-  const lock = path.join(paths.dir, '.writer.lock');
-  let fd: number;
-  try { fd = openSync(lock, 'wx', 0o600); }
-  catch { throw new Error('Vault is already locked by a process or an interrupted writer; inspect it before recovery.'); }
-  try { writeFileSync(fd, String(process.pid) + '\n'); fsyncSync(fd); }
-  catch (error) { closeSync(fd); unlinkSync(lock); throw error; }
-  let closed = false;
-  const close = () => {
-    if (closed) return;
-    closed = true;
-    process.removeListener('exit', close);
-    try {
-      const original = fstatSync(fd);
-      const current = lstatSync(lock);
-      if (original.ino === current.ino && original.dev === current.dev) unlinkSync(lock);
-    } catch { /* Never remove an unrelated lock. */ }
-    finally { closeSync(fd); }
-  };
-  process.once('exit', close);
-  return close;
-}
 /** Validate exactly one native hybrid key. The compact canonical identity is
  * passed only to the age subprocess or Secret Service, never printed.
  */
@@ -207,12 +164,12 @@ function readIdentity(paths: VaultPaths): { identity: Buffer; recipient: string 
 export function initializeKeyring(paths: VaultPaths): void {
   if (paths.source.kind !== 'secret-service') throw new Error('Select BOOELUO_WEB_VAULT_KEY_PROVIDER=secret-service before provisioning.');
   const locator = paths.source.locator;
-  const close = acquire(paths);
+  const storage = openSqliteStore(paths.dir);
   let raw: Buffer | undefined;
   let identity: Buffer | undefined;
   let stored: Buffer | undefined;
   try {
-    if (!absent(paths.file) || !absent(locator)) throw new Error('Keyring setup requires a fresh vault directory without credentials.age or keyring.json. Use rotation to preserve an existing vault.');
+    if (storage.read() || !absent(paths.file) || !absent(locator)) throw new Error('Keyring setup requires a fresh vault directory without credentials.age or keyring.json. Use rotation to preserve an existing vault.');
     raw = age('age-keygen', ['-pq']);
     const generated = nativeIdentity(raw);
     identity = generated.identity;
@@ -227,7 +184,7 @@ export function initializeKeyring(paths: VaultPaths): void {
       if (!verified.identity.equals(identity) || verified.recipient !== generated.recipient) throw new Error('Secret Service readback did not match the new identity.');
     } finally { verified.identity.fill(0); }
     atomicPrivateFile(locator, Buffer.from(JSON.stringify(metadata) + '\n', 'utf8'), true);
-  } finally { raw?.fill(0); identity?.fill(0); stored?.fill(0); close(); }
+  } finally { raw?.fill(0); identity?.fill(0); stored?.fill(0); storage.close(); }
 }
 /** An independently passphrase-encrypted copy of the identity for recovery.
  * Export never writes a raw private key or prints it to the terminal.
@@ -237,97 +194,92 @@ export function exportRecoveryIdentity(paths: VaultPaths, destination: string): 
   if (!path.isAbsolute(destination) || destination !== path.resolve(destination) || contains(paths.root, destination) || contains(paths.dir, destination) || !absent(destination)) throw new Error('Choose a new absolute recovery identity file outside the checkout and vault.');
   protectedDir(path.dirname(destination), paths.root);
   const selected = readIdentity(paths);
-  let close: (() => void) | undefined;
+  let storage: EncryptedStore | undefined;
   try {
-    close = acquire(paths);
-    if (!absent(paths.file)) {
-      const plaintext = age('age', ['-d', '-i', '-', protectedFile(paths.file, paths.root, maxCiphertext, true)], selected.identity, false, true);
-      try { decodeVault(plaintext); } finally { plaintext.fill(0); }
-    }
+    storage = openSqliteStore(paths.dir);
+    const record = storage.read();
+    if (record) {
+      const plaintext = ageCipher(paths.dir).open(record.ciphertext, selected.identity);
+      try { if (decodeVault(plaintext).revision !== record.revision) throw new Error('Vault revision mismatch.'); } finally { plaintext.fill(0); }
+    } else if (!absent(paths.file)) throw new Error('Migrate the legacy vault before exporting.');
     const encrypted = age('age', ['-p'], selected.identity, true);
     if (!encrypted.length || encrypted.length > 65536) throw new Error('Invalid encrypted recovery identity.');
     atomicPrivateFile(destination, encrypted, true);
-  } finally { selected.identity.fill(0); close?.(); }
+  } finally { selected.identity.fill(0); storage?.close(); }
 }
-export interface VaultStore {
-  save(data: VaultData): void;
-  backup(destination: string): void;
-  close(): void;
-}
-/** Obtain the selected key only at explicit launch or maintenance. No key
- * or passphrase is accepted over HTTP. Retain only the public recipient.
- */
+export type { VaultStore } from './vault-store.ts';
+import type { VaultStore } from './vault-store.ts';
 type OpenVaultStore = VaultStore & { copyToRepository(): void };
-export function openVault(paths: VaultPaths, restoreSource?: string): { store: OpenVaultStore; initial: VaultData | null } {
-  // An interrupted terminal prompt must not leave a writer lock behind.
-  // Check an existing lock before prompting; acquire atomically only after
-  // successful identity decryption and validation, before reading the vault.
-  if (!absent(path.join(paths.dir, '.writer.lock'))) throw new Error('Vault is already locked. Stop other vault users and inspect the lock; use vault:maintenance recover-lock only for a dead writer.');
-  let release: (() => void) | undefined;
+/** SQLite owns the session; age owns encryption. The legacy file is never
+ * deleted, and is imported only by the explicit migration command. */
+export function openVault(paths: VaultPaths, restoreSource?: string, migrateLegacy = false): { store: OpenVaultStore; initial: VaultData | null } {
+  let storage: EncryptedStore | undefined;
   let identity: Buffer | undefined;
   try {
     const selected = readIdentity(paths);
     identity = selected.identity;
     const recipient = selected.recipient;
-    const close = acquire(paths);
-    release = close;
-    const existing = !absent(paths.file);
-    if (restoreSource !== undefined && existing) throw new Error('Restore requires a fresh vault directory; existing vault is not overwritten.');
-    let expected: string | null = null;
+    const cipher = ageCipher(paths.dir);
+    const db = openSqliteStore(paths.dir);
+    storage = db;
+    let expected = db.read();
     let initial: VaultData | null = null;
-    const source = restoreSource ?? (existing ? paths.file : undefined);
-    if (source !== undefined) {
-      const safe = protectedFile(source, paths.root, maxCiphertext, restoreSource === undefined && source === paths.file);
-      const ciphertext = readFileSync(safe);
-      if (existing) expected = digest(ciphertext);
-      const plaintext = age('age', ['-d', '-i', '-', safe], identity, false, true);
+    const legacy = !absent(paths.file);
+    if (restoreSource !== undefined && (expected || legacy)) throw new Error('Restore requires a fresh vault.');
+    if (!expected && legacy && !migrateLegacy) throw new Error('Legacy vault found; run vault:maintenance migrate-sqlite first.');
+    if (!expected && legacy && !absent(path.join(paths.dir, '.writer.lock'))) throw new Error('Stop old vault users and recover the legacy writer lock before migration.');
+    const source = restoreSource ?? (!expected && legacy ? paths.file : undefined);
+    const encrypted = expected?.ciphertext ?? (source ? readFileSync(protectedFile(source, paths.root, maxCiphertext, source === paths.file)) : null);
+    if (encrypted) {
+      const plaintext = cipher.open(encrypted, identity);
       try { initial = decodeVault(plaintext); } finally { plaintext.fill(0); }
+      if (expected && initial.revision !== expected.revision) throw new Error('Vault revision mismatch.');
+      if (!expected && legacy) {
+        expected = { revision: initial.revision, ciphertext: encrypted };
+        db.compareAndSwap(null, expected);
+      }
     }
-    function checkDisk(): void {
-      protectedDir(paths.dir, paths.root, true);
-      if (expected === null ? !absent(paths.file) : absent(paths.file) || digest(readFileSync(protectedFile(paths.file, paths.root, maxCiphertext, true))) !== expected) throw new Error('Vault changed outside this writer. Restart and inspect; do not retry blindly.');
-    }
+    const current = (): EncryptedRecord => {
+      const record = db.read();
+      if (!record || !expected || record.revision !== expected.revision || !record.ciphertext.equals(expected.ciphertext)) throw new Error('Vault changed outside this session.');
+      return record;
+    };
     const store: OpenVaultStore = {
       save(data) {
-        checkDisk();
         const plaintext = Buffer.from(JSON.stringify(data), 'utf8');
         try {
           decodeVault(plaintext);
-          const encrypted = age('age', ['-r', recipient], plaintext, false, true);
-          if (encrypted.byteLength > maxCiphertext) throw new Error('Vault ciphertext exceeds the limit.');
-          atomicPrivateFile(paths.file, encrypted, expected === null);
-          expected = digest(encrypted);
+          const next = { revision: data.revision, ciphertext: cipher.seal(plaintext, recipient) };
+          db.compareAndSwap(expected, next);
+          expected = next;
         } finally { plaintext.fill(0); }
       },
       backup(destination) {
-        checkDisk();
-        if (expected === null || !path.isAbsolute(destination) || path.resolve(destination) !== destination || contains(paths.root, destination) || contains(paths.dir, destination) || !absent(destination)) throw new Error('Choose a new absolute backup file outside the checkout and vault.');
+        if (!path.isAbsolute(destination) || path.resolve(destination) !== destination || contains(paths.root, destination) || contains(paths.dir, destination) || !absent(destination)) throw new Error('Choose a new absolute backup file outside the checkout and vault.');
         protectedDir(path.dirname(destination), paths.root);
-        const encrypted = readFileSync(protectedFile(paths.file, paths.root, maxCiphertext, true));
-        atomicPrivateFile(destination, encrypted, true);
+        atomicPrivateFile(destination, current().ciphertext, true);
       },
       copyToRepository() {
-        checkDisk();
-        if (expected === null) throw new Error('No existing vault ciphertext to copy.');
+        const record = current();
         const target = repositoryVaultDir(paths.root);
-        if (paths.dir === target || !absent(target)) throw new Error('Repository .vault must not exist. Existing data is never replaced.');
-        // Preserve the original identity and copy only validated ciphertext
-        // and locator metadata. Never copy an identity or a writer lock.
-        const ciphertext = readFileSync(protectedFile(paths.file, paths.root, maxCiphertext, true));
-        if (digest(ciphertext) !== expected) throw new Error('Source vault changed during copy.');
+        if (paths.dir === target || !absent(target)) throw new Error('Repository .vault must not exist.');
         const locator = paths.source.kind === 'secret-service' ? readLocator(paths.source.locator, paths.root) : null;
-        if (locator && locator.recipientHash !== digest(Buffer.from(recipient, 'utf8'))) throw new Error('Source keyring locator changed during copy.');
+        if (locator && locator.recipientHash !== digest(Buffer.from(recipient, 'utf8'))) throw new Error('Source keyring locator changed.');
         mkdirSync(target, { mode: 0o700 });
-        protectedDir(target, paths.root, true);
-        atomicPrivateFile(path.join(target, 'credentials.age'), ciphertext, true);
-        if (locator) atomicPrivateFile(path.join(target, 'keyring.json'), Buffer.from(JSON.stringify(locator) + '\n', 'utf8'), true);
+        const destination = openSqliteStore(target);
+        try {
+          if (locator) atomicPrivateFile(path.join(target, 'keyring.json'), Buffer.from(JSON.stringify(locator) + '\n'), true);
+          destination.compareAndSwap(null, record);
+        } finally { destination.close(); }
         syncDir(paths.root);
       },
-      close,
+      close: db.close,
     };
     return { store, initial };
-  } catch {
-    release?.();
-    throw new Error('Managed vault unlock failed. Check the selected key provider (passphrase, Secret Service or secret file), private paths, age version and writer lock; no replacement was created.');
+  } catch (error) {
+    storage?.close();
+    // Do not expose subprocess output or secret data.
+    if (error instanceof Error && /^(Legacy vault found|Stop old vault users)/.test(error.message)) throw error;
+    throw new Error('Managed SQLite vault unlock failed. Check the selected identity, private paths, and whether another gateway holds the database. No replacement key was created.');
   } finally { identity?.fill(0); }
 }

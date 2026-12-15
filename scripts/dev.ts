@@ -10,6 +10,10 @@ async function main() {
   try {
     await server.listen();
     server.printUrls();
+    let stopping = false;
+    const stop = () => { if (stopping) return; stopping = true; void server.close().catch(() => { process.exitCode = 1; }); };
+    process.once('SIGINT', stop);
+    process.once('SIGTERM', stop);
   } catch (error) {
     await server.close();
     throw error;

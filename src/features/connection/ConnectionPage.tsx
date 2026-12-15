@@ -124,7 +124,7 @@ export function ConnectionPage({ api, getApplyBlock }: { api: ConnectionAPI | nu
           <p>age / ML-KEM-768 + X25519。Token 不會由 API 讀回，也不會保存於瀏覽器。</p>
           <p><strong>解鎖方式：</strong>{snapshot.keyProvider === 'secret-service' ? 'Automatic Unlock / 系統鑰匙圈' : snapshot.keyProvider === 'secret-file' ? 'Automatic Unlock / Secret File' : 'Manual Unlock / 私鑰密碼'}</p>
           <p className="muted small">金鑰來源由本機啟動設定選擇；首次配置、遷移與金鑰備份須在可信任的本機終端進行。</p>
-          {snapshot.recoveryRequired && <Notice>儲存結果不明或寫入失敗。已停止後端請求，請停止 Gateway、檢查原始加密檔並從終端重新啟動。</Notice>}
+          {snapshot.recoveryRequired && <Notice>儲存結果不明或寫入失敗。已停止後端請求，請停止 Gateway、檢查加密資料庫與備份並從終端重新啟動。</Notice>}
           {snapshot.state === 'uninitialized' && <button className="button primary" disabled={busy} onClick={()=>void run({ action: 'initialize' })}>初始化 Vault</button>}
           {snapshot.state === 'unlocked' && <button className="button" disabled={busy} onClick={()=>confirm('鎖定將阻止新的受保護請求。已送出的請求可能已受理；須從終端重啟才能解鎖。確定？', { action: 'lock' })}>鎖定 Vault</button>}
           {snapshot.state === 'locked' && <Notice>請停止 Gateway 並從可信任的本機環境重新啟動。{snapshot.keyProvider === 'passphrase' ? '輸入 age 私鑰密碼。' : snapshot.keyProvider === 'secret-service' ? '確保系統鑰匙圈已解鎖。' : '確保受保護的 Secret File 已掛載。'}</Notice>}

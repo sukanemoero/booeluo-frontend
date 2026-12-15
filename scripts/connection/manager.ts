@@ -3,7 +3,7 @@ import { createLocalGateway, readLegacyConnection } from '../gateway.ts';
 import { isLocalRequest } from '../gateway-policy.ts';
 import { ConnectionError, editedProfile, emptyVault, exact, findProfile, maxProfiles, nextRevision, profileName, type VaultData } from './model.ts';
 import { randomUUID } from 'node:crypto';
-import type { VaultStore } from './age-vault.ts';
+import type { VaultStore } from './vault-store.ts';
 import type { KeyProvider } from './identity-source.ts';
 import { testConnection } from './probe.ts';
 import { RequestFence } from './request-fence.ts';

@@ -9,6 +9,10 @@
 !src/**
 !scripts/
 !scripts/**
+!packages/
+!packages/**
+!apps/
+!apps/**
 !deploy/
 !deploy/**
 !public/
