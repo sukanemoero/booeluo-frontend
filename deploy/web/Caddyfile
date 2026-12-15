@@ -19,7 +19,8 @@ http://:8080 {
 		}
 		@api path /runtime-config.json /healthz /connection-runtime/* /v1/* /health/*
 		handle @api {
-			reverse_proxy 127.0.0.1:8081 {
+			reverse_proxy unix//run/booeluo-gateway/gateway.sock {
+				header_up Host {http.request.hostport}
 				header_up -Forwarded
 				header_up -X-Forwarded-For
 				header_up -X-Forwarded-Host

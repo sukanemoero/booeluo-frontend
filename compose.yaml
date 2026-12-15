@@ -6,6 +6,8 @@ services:
       BOOELUO_WEB_HOST_PORT: "${BOOELUO_WEB_HOST_PORT:-3000}"
     ports:
       - "127.0.0.1:${BOOELUO_WEB_HOST_PORT:-3000}:8080"
+    volumes:
+      - gateway-socket:/run/booeluo-gateway:ro,z
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=64m,mode=1777
@@ -19,7 +21,9 @@ services:
     restart: "no"
   gateway:
     image: ${BOOELUO_GATEWAY_IMAGE:-localhost/booeluo/frontend-gateway:0.3.0-compose}
-    network_mode: "service:web"
+    networks: [gateway-private]
+    volumes:
+      - gateway-socket:/run/booeluo-gateway:z
     environment:
       BOOELUO_DEPLOY_MODE: "${BOOELUO_DEPLOY_MODE:-offline}"
       BOOELUO_WEB_HOST_PORT: "${BOOELUO_WEB_HOST_PORT:-3000}"
@@ -31,3 +35,8 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     restart: "no"
+networks:
+  gateway-private:
+    internal: true
+volumes:
+  gateway-socket: {}

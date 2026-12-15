@@ -78,6 +78,14 @@ export function classifyGatewayRoute(method: string, pathname: string): GatewayR
   }
   return null;
 }
+/** Host mode only accepts direct loopback. In the container, the server
+ * listens exclusively on an owner-private Unix socket shared with Caddy.
+ * Forwarded peer headers never participate in authorization. */
+export function isTrustedGatewayPeer(req: IncomingMessage): boolean {
+  return process.env.BOOELUO_GATEWAY_CONTAINER === '1'
+    ? req.socket.remoteAddress === undefined && req.socket.remoteFamily === undefined
+    : ['127.0.0.1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '');
+}
 export function isLocalRequest(headers: IncomingMessage['headers'], port: number, method = 'GET'): boolean {
   const host = '127.0.0.1:' + port;
   const origin = 'http://' + host;

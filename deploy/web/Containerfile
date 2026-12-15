@@ -14,6 +14,9 @@ FROM docker.io/library/caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34
 COPY deploy/web/Caddyfile /etc/caddy/Caddyfile
 COPY --from=build /app/dist /srv
 ENV XDG_CONFIG_HOME=/tmp/config XDG_DATA_HOME=/tmp/data
+USER root
+RUN mkdir -p /run/booeluo-gateway && chown 1000:1000 /run/booeluo-gateway && chmod 0700 /run/booeluo-gateway
 USER 1000:1000
 EXPOSE 8080
 ENTRYPOINT ["caddy","run","--config","/etc/caddy/Caddyfile","--adapter","caddyfile"]
+CMD []

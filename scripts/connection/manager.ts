@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createLocalGateway, readLegacyConnection } from '../gateway.ts';
-import { isLocalRequest } from '../gateway-policy.ts';
+import { isLocalRequest, isTrustedGatewayPeer } from '../gateway-policy.ts';
 import { ConnectionError, editedProfile, emptyVault, exact, findProfile, maxProfiles, nextRevision, profileName, type VaultData } from './model.ts';
 import { randomUUID } from 'node:crypto';
 import type { VaultStore } from './vault-store.ts';
@@ -147,7 +147,7 @@ export function createConnectionManager(port: number, root: string, legacyEnv: N
       const raw = req.url ?? '';
       if (raw === route) {
         const method = req.method ?? '';
-        if (!['127.0.0.1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '') || !isLocalRequest(req.headers, port, method)) { connectionFailure(res, 403, 'origin_not_allowed'); return true; }
+        if (!isTrustedGatewayPeer(req) || !isLocalRequest(req.headers, port, method)) { connectionFailure(res, 403, 'origin_not_allowed'); return true; }
         if (method === 'GET') connectionResponse(res, 200, summary());
         else if (method === 'POST') void mutate(req, res, epoch).catch(error => connectionFailure(res, error instanceof ConnectionError ? error.status : 503, error instanceof ConnectionError ? error.code : 'connection_operation_failed'));
         else connectionFailure(res, 405, 'connection_method_not_allowed');
@@ -160,7 +160,7 @@ export function createConnectionManager(port: number, root: string, legacyEnv: N
         // Count admitted mutating routes across all browser tabs; rejected
         // origins/unknown paths cannot make the reconciliation latch sticky.
         const route = classifyGatewayRoute(method, pathname);
-        const admitted = !!route && isLocalRequest(req.headers, port, method);
+        const admitted = !!route && isTrustedGatewayPeer(req) && isLocalRequest(req.headers, port, method);
         const undo = admitted ? fence.track(res, method !== 'GET' && method !== 'HEAD') : undefined;
         try {
           if (gateway(req, res)) return true;

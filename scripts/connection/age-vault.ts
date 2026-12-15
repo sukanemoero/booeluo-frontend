@@ -124,7 +124,7 @@ export function recoverWriterLock(paths: VaultPaths): boolean {
 /** Validate exactly one native hybrid key. The compact canonical identity is
  * passed only to the age subprocess or Secret Service, never printed.
  */
-function nativeIdentity(raw: Buffer): { identity: Buffer; recipient: string } {
+export function nativeIdentity(raw: Buffer): { identity: Buffer; recipient: string } {
   if (!raw.length || raw.length > 65536) throw new Error('Invalid native identity size.');
   const lines = new TextDecoder('utf-8', { fatal: true }).decode(raw).split(/\r?\n/).filter(line => line.trim() && !line.startsWith('#'));
   if (lines.length !== 1 || !/^AGE-SECRET-KEY-PQ-1[0-9A-Z]+$/.test(lines[0] ?? '')) throw new Error('A single native PQ identity is required.');

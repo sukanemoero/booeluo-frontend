@@ -3,7 +3,7 @@
 ## Compose-first gateway and Caddy (candidate)
 
 Independent Caddy and Node gateway images use pinned upstream digests, a
-private shared network namespace and separate data/key volumes. Only the
+private Unix socket and separate data/key volumes. Only the
 explicit dedicated backend API alias is permitted for container requests.
 The Node, Caddy, Corepack and age version pins are recorded in versions.lock.json.
 No container engine or npm registry was available in the editing environment.
