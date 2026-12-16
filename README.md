@@ -51,7 +51,7 @@ For offline use, set `BOOELUO_DEPLOY_MODE=offline` and skip vault initialization
 | `./booeluo status` | Show containers |
 | `./booeluo logs` | Follow service logs |
 | `./booeluo down` | Stop, retaining volumes |
-| `./booeluo update` | Rebuild or pull selected immutable images and recreate |
+| `./booeluo sync` | Rebuild or pull selected immutable images and recreate |
 | `./booeluo vault backup /absolute/private-dir` | Save encrypted registry |
 | `./booeluo vault export-identity /absolute/private-dir` | Export independently passphrase-protected recovery identity |
 

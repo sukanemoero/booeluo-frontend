@@ -4,7 +4,7 @@ set -eu
 cd "$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 root=$(pwd -P)
 die() { printf '%s\n' "$*" >&2; exit 1; }
-usage() { printf '%s\n' 'Usage: ./booeluo init [podman|docker] | network [auto|host|bridge] | config | up | down | update | status | logs | vault init | vault backup DIR | vault export-identity DIR | vault import DIR'; }
+usage() { printf '%s\n' 'Usage: ./booeluo init [podman|docker] | network [auto|host|bridge] | config | up | down | sync | status | logs | vault init | vault backup DIR | vault export-identity DIR | vault import DIR'; }
 action="${1:-help}"
 if [ "$action" = init ]; then
   [ "$#" -le 2 ] || die 'Use init [podman|docker].'
@@ -162,10 +162,10 @@ prepare_images() {
 }
 case "$action" in
   config) [ "$#" -eq 1 ] || die 'Unexpected arguments.'; compose config >/dev/null; printf '%s\n' 'Compose configuration rendered.';;
-  up|update)
+  up|sync)
     [ "$#" -eq 1 ] || die 'Unexpected arguments.'
     prepare_images web gateway
-    if [ "$action" = update ]; then compose up -d --force-recreate --remove-orphans web gateway; else compose up -d --remove-orphans web gateway; fi
+    if [ "$action" = sync ]; then compose up -d --force-recreate --remove-orphans web gateway; else compose up -d --remove-orphans web gateway; fi
     ;;
   down) [ "$#" -eq 1 ] || die 'Unexpected arguments.'; compose down --remove-orphans;;
   status) [ "$#" -eq 1 ] || die 'Unexpected arguments.'; compose ps;;
