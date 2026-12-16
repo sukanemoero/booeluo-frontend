@@ -43,9 +43,17 @@ test('historical job reads are bounded and aborted results are ignored',async()=
 test('exact reuse previews use resolved identity and retain security gates',()=>{
   const row=receiptJobDisplay(receipt,job);assert.ok(row);
   const reused={...row,ingestion:'duplicate' as const,exactReused:true,resolvedAssetId:jobId,resolvedRevision:1,previewAvailable:false};
-  assert.deepEqual(safePreviewSources(reused),['/v1/assets/'+jobId+'/media/preview']);
+  assert.deepEqual(safePreviewSources(reused),['/v1/assets/'+jobId+'/media/preview','/v1/assets/'+jobId+'/media/sample']);
   assert.equal(safePreview({...reused,security:'rejected'}),null);
   assert.equal(safePreview({...reused,storageUncertain:true}),null);
   assert.equal(safePreview({...reused,resolvedRevision:null}),null);
   assert.equal(safePreview({...reused,followState:'unavailable'}),null);
+});
+
+test('stored uploads fall back to authorized samples, never originals',()=>{
+  const row=receiptJobDisplay(receipt,job);assert.ok(row);
+  const stored={...row,post:{instanceId:'fixture',postId:'4'}};
+  assert.deepEqual(safePreviewSources(stored),['/v1/assets/'+assetId+'/media/preview','/v1/booru/posts/4/media/preview','/v1/assets/'+assetId+'/media/sample','/v1/booru/posts/4/media/sample']);
+  assert.deepEqual(safePreviewSources({...stored,security:'pending'}),[]);
+  assert.deepEqual(safePreviewSources({...stored,ingestion:'failed'}),[]);
 });

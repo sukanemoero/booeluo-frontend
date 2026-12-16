@@ -120,7 +120,9 @@ intent and idempotency key. No pre-validation local decoding, hashing, preview
 or file persistence. Transfer, acceptance, security, storage and AI remain
 independent. A preview requires observed passed security and stored status;
 backend media authorization applies to every request. Prefer the reported
-asset preview, with the existing authorized stored-post fallback.
+asset preview, then the authorized stored-post preview. If preview loading fails,
+try authorized asset and stored-post sample variants; never fall back to original.
+The existing security, concealment and lifecycle gates apply to every candidate.
 
 ## Jobs and runtime observations
 
