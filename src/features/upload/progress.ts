@@ -30,10 +30,17 @@ export function processingTracks(item: Pick<QueueItem, 'steps'>): readonly Track
     return { id: s.id ?? `legacy-step-${i}`, label: (names[s.name] ?? s.name) + (capacity ? ' · 等待 Provider 容量' : detail) + (s.errorCode ? ` · ${s.errorCode}` : ''), raw: s.state, state: capacity ? 'waiting' : trackState(s.state) };
   });
 }
-/** Only ask the authorized backend for a preview after an observed safe, stored verdict. */
-export function safePreview(item: Pick<QueueItem, 'security' | 'ingestion' | 'followState' | 'previewAvailable' | 'assetId' | 'post'>): string | null {
-  if (item.security !== 'passed' || item.ingestion !== 'stored' || item.followState !== 'observed') return null;
-  if (item.previewAvailable && item.assetId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(item.assetId)) return `/v1/assets/${item.assetId}/media/preview`;
-  if (item.post && /^[1-9][0-9]{0,15}$/.test(item.post.postId)) return `/v1/booru/posts/${item.post.postId}/media/preview`;
-  return null;
+/** Only request authorized media after observed security and storage evidence. */
+export function safePreviewSources(item: Pick<QueueItem, 'security' | 'ingestion' | 'followState' | 'previewAvailable' | 'assetId' | 'post' | 'exactReused' | 'resolvedAssetId' | 'resolvedRevision' | 'storageUncertain'>): string[] {
+  if (item.security !== 'passed' || item.followState !== 'observed' || item.storageUncertain) return [];
+  const reused = item.exactReused === true && item.ingestion === 'duplicate';
+  if (item.ingestion !== 'stored' && !reused) return [];
+  const sources: string[] = [];
+  const id = reused ? item.resolvedAssetId : item.assetId;
+  if ((item.previewAvailable || reused) && id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) && (!reused || (Number.isSafeInteger(item.resolvedRevision) && (item.resolvedRevision ?? 0) > 0))) sources.push(`/v1/assets/${id}/media/preview`);
+  if (item.post && /^[1-9][0-9]{0,15}$/.test(item.post.postId)) sources.push(`/v1/booru/posts/${item.post.postId}/media/preview`);
+  return sources;
+}
+export function safePreview(item: Parameters<typeof safePreviewSources>[0]): string | null {
+  return safePreviewSources(item)[0] ?? null;
 }

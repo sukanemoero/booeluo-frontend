@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mapReceipt } from '../../src/features/upload/live.ts';
 import { matchingLocalReceipt, readReceiptJobs, receiptDisplay, receiptJobDisplay, receiptJobFinished, type ReadReceiptJob } from '../../src/features/upload/receipt-view.ts';
-import { safePreview, uploadTracks } from '../../src/features/upload/progress.ts';
+import { safePreview, safePreviewSources, uploadTracks } from '../../src/features/upload/progress.ts';
 import type { UploadReceipt } from '../../src/features/upload/contract.ts';
 
 const jobId='11111111-1111-4111-8111-111111111111', assetId='22222222-2222-4222-8222-222222222222';
@@ -38,4 +38,14 @@ test('historical job reads are bounded and aborted results are ignored',async()=
   results=0;reads=0;const canceled=new AbortController();
   await readReceiptJobs(receipts,async()=>{reads++;canceled.abort();return job;},canceled.signal,()=>{results++;});
   assert.equal(reads,1);assert.equal(results,0);
+});
+
+test('exact reuse previews use resolved identity and retain security gates',()=>{
+  const row=receiptJobDisplay(receipt,job);assert.ok(row);
+  const reused={...row,ingestion:'duplicate' as const,exactReused:true,resolvedAssetId:jobId,resolvedRevision:1,previewAvailable:false};
+  assert.deepEqual(safePreviewSources(reused),['/v1/assets/'+jobId+'/media/preview']);
+  assert.equal(safePreview({...reused,security:'rejected'}),null);
+  assert.equal(safePreview({...reused,storageUncertain:true}),null);
+  assert.equal(safePreview({...reused,resolvedRevision:null}),null);
+  assert.equal(safePreview({...reused,followState:'unavailable'}),null);
 });

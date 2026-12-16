@@ -13,7 +13,7 @@ import { canClearQueueItem, queueRemovalReason } from './removal-policy.ts';
 import { matchingLocalReceipt, readReceiptJobs, receiptDisplay, receiptJobFinished, type ReadReceiptJob, type UploadDisplayItem } from './receipt-view.ts';
 import { isUploadPlan, planSelectable, preferredUploadPlan, usesAI, uploadPlanVersions, type UploadPlan, type UploadPlanCatalog } from '../../core/upload-plans.ts';
 import { useRequest } from '../../shared/use-request.ts';
-import { uploadTracks, processingTracks, safePreview, type Track } from './progress.ts';
+import { uploadTracks, processingTracks, safePreviewSources, type Track } from './progress.ts';
 import { CollapsibleSection, CompactToolbar, PropertyList, SummaryStrip, TechnicalDetails, WrappingTabs } from '../../shared/ui/Information.tsx';
 import { useUploadRowMotion } from './row-motion.ts';
 import './submission.css';
@@ -329,10 +329,9 @@ function UploadRowView({ item, live, receipt = false, selection, controls, actio
   const detailsId = useId();
   const deleted=useDeletionRecords(deletion);
   // Upload job projections do not include a trusted content rating.
-  const concealed=ratingDisplay!=='show'||deletionVisibility(deleted,item.post,item.assetId)!=='visible';
-  const preview = concealed?null:safePreview(item);
-  const fallback = !concealed && item.security === 'passed' && item.ingestion === 'stored' && item.followState === 'observed' && item.post && /^[1-9][0-9]{0,15}$/.test(item.post.postId) ? `/v1/booru/posts/${item.post.postId}/media/preview` : null;
-  const {src:visiblePreview,onError:previewError}=useThumbnailSource([preview,fallback],item,item.idempotencyKey+':'+(item.receiptRevision??'unknown'));
+  const concealed=ratingDisplay!=='show'||deletionVisibility(deleted,item.post,item.assetId)!=='visible'||(item.exactReused===true&&deletionVisibility(deleted,null,item.resolvedAssetId)!=='visible');
+  const sources = concealed ? [] : safePreviewSources(item);
+  const {src:visiblePreview,onError:previewError}=useThumbnailSource(sources,item,item.idempotencyKey+':'+(item.receiptRevision??'unknown')+':'+(item.resolvedRevision??''));
   const tone = item.transfer === 'blocked' && !live ? 'offline' : issue(item) ? 'warning' : item.jobState === 'succeeded' ? 'good' : 'neutral';
   const jobLabel = item.jobState ? label(item.jobState) : null;
   const transferLabel = item.acceptance === 'acceptance_unknown' ? label(item.acceptance)
@@ -353,10 +352,10 @@ function UploadRowView({ item, live, receipt = false, selection, controls, actio
   const secondaryImage = existingImageHref && storedImageHref ? <Link className="button small-button" href={storedImageHref}>查看圖片</Link> : null;
   const secondaryLinks = secondaryImage || (fallbackImageAction && jobLink)
     ? <>{secondaryImage}{fallbackImageAction && jobLink}</> : null;
-  const previewTitle = concealed ? '依圖片分級偏好或生命週期遮蔽' : visiblePreview ? '後端授權縮圖' : item.ingestion === 'stored' ? '縮圖尚未取得' : '等待安全檢查及入庫';
+  const previewTitle = concealed ? '依圖片分級偏好或生命週期遮蔽' : visiblePreview ? '後端授權縮圖' : sources.length ? '縮圖載入失敗，等待重新取得' : item.ingestion === 'stored' || item.ingestion === 'duplicate' ? '縮圖尚未取得' : '等待安全檢查及入庫';
   const previewContent = visiblePreview
     ? <MotionImage key={visiblePreview} className="queue-safe-preview" src={visiblePreview} alt="已儲存圖片" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={previewError} />
-    : <Icon name={item.ingestion === 'stored' ? 'check' : 'image'} />;
+    : <Icon name={item.ingestion === 'stored' || item.ingestion === 'duplicate' ? 'check' : 'image'} />;
   const notice = uploadRowNotice(item);
   return <li ref={rowRef} data-motion-row={(receipt?'receipt:':'local:')+item.idempotencyKey} data-motion-phase={phase} className={'upload-item' + (receipt ? ' upload-receipt-item' : '') + (expanded ? ' is-expanded' : '') + (moving ? ' is-transitioning' : '') + (phase === 'collapsing' ? ' is-collapsing' : '')}>
     <div className="upload-row-main">
