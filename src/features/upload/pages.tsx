@@ -13,11 +13,11 @@ import { canClearQueueItem, queueRemovalReason } from './removal-policy.ts';
 import { matchingLocalReceipt, readReceiptJobs, receiptDisplay, receiptJobFinished, type ReadReceiptJob, type UploadDisplayItem } from './receipt-view.ts';
 import { isUploadPlan, planSelectable, preferredUploadPlan, usesAI, uploadPlanVersions, type UploadPlan, type UploadPlanCatalog } from '../../core/upload-plans.ts';
 import { useRequest } from '../../shared/use-request.ts';
-import { uploadTracks, processingTracks, safePreviewSources, type Track } from './progress.ts';
+import { uploadTracks, processingTracks, type Track } from './progress.ts';
 import { CollapsibleSection, CompactToolbar, PropertyList, SummaryStrip, TechnicalDetails, WrappingTabs } from '../../shared/ui/Information.tsx';
 import { useUploadRowMotion } from './row-motion.ts';
 import './submission.css';
-import type { ViewerRatingMode } from '../image-viewer/index.ts';
+import { viewerConcealed, type ReadAssetViewer, type ViewerImage, type ViewerRatingMode } from '../image-viewer/index.ts';
 import { deletionVisibility, type DeletionController } from '../library/index.ts';
 import { useDeletionRecords } from '../library/ui.ts';
 const labels: Record<string, string> = { awaiting_confirmation: '待確認送出', local_queued: '等待上傳', paused: '已暫停', blocked: '受阻', client_rejected: '本機規則拒絕', canceled: '已取消', transferring: '傳輸中', transferred: '已傳送', transfer_failed: '傳輸未確認', unknown: '尚未確認', not_accepted: '未受理', acceptance_unknown: '受理結果未知', staged: '已受理', not_checked: '尚未檢查', pending: '等待處理', scanning: '掃描中', validating: '驗證中', passed: '已通過', rejected: '已拒絕', not_started: '尚未開始', queued: '排隊中', running: '處理中', retry_wait: '等待重試', needs_reconciliation: '待對帳', duplicate: '圖片已存在', stored: '已儲存', failed: '失敗', disabled: '已停用', partial: '部分完成', succeeded: '已完成', superseded: '已取代', cancel_requested: '取消確認中' };
@@ -41,7 +41,7 @@ const planNames: Readonly<Record<UploadPlan, string>> = { 'p1-storage-v2': '僅�
 const cancelReason = (queue: UploadQueuePort, item: QueueItem): string | null => queue.cancellationReason ? queue.cancellationReason(item.id) : '取消功能尚未提供。';
 const retryable = (item: QueueItem) => !item.cancellation && ['blocked','transfer_failed'].includes(item.transfer);
 const cancelLabels: Record<string,string> = { receipt_pending:'查證受理中',receipt_unknown:'受理結果仍未知',job_waiting:'等待取消工作',job_sending:'提出取消中',job_pending:'已提出取消，等待後端',job_unknown:'取消結果未知',job_blocked:'工作取消受阻',confirmed:'已確認取消',finished:'工作已結束',rejected:'取消請求被拒絕' };
-export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = null, readReceiptJob, ratingDisplay='show', deletion=null }: { api: UploadAPI; queue: UploadQueuePort; config: UploadConfig; analysisEnabled: boolean; planCatalog?: UploadPlanCatalog | null; readReceiptJob?: ReadReceiptJob; ratingDisplay?:ViewerRatingMode; deletion?:DeletionController|null }) {
+export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = null, readReceiptJob, readImage=null, ratingDisplay='show', deletion=null }: { api: UploadAPI; queue: UploadQueuePort; config: UploadConfig; analysisEnabled: boolean; planCatalog?: UploadPlanCatalog | null; readReceiptJob?: ReadReceiptJob; readImage?: ReadAssetViewer|null; ratingDisplay?:ViewerRatingMode; deletion?:DeletionController|null }) {
   const snapshot = useSyncExternalStore(queue.subscribe, queue.getSnapshot);
   const [tags, setTags] = useState(''); const [source, setSource] = useState('');
   const [analyze, setAnalyze] = useState(false); // Offline metadata only.
@@ -175,7 +175,7 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
       {!live && <p className="small" aria-live="polite">{notice}</p>}
       <div className="upload-filter-results" aria-busy={filter !== deferredFilter}>
         <UploadQueueRows snapshot={snapshot} queue={queue} api={api} filter={deferredFilter} historyOpen={historyOpen}
-          readReceiptJob={readReceiptJob} ratingDisplay={ratingDisplay} deletion={deletion} selected={selected}
+          readReceiptJob={readReceiptJob} readImage={readImage} ratingDisplay={ratingDisplay} deletion={deletion} selected={selected}
           onSelect={selectRow} onCancel={cancelRow} onRetry={retryRow}/>
       </div>
       <span className="sr-only" role="status">{filter !== deferredFilter ? '正在更新篩選結果' : ''}</span>
@@ -187,10 +187,10 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
 /** Memoized boundary lets urgent tab changes skip rendering the old list.
  * Always pass the actual queue snapshot so live changes and pause/cancel
  * capabilities remain authoritative even when the filter render is deferred. */
-const UploadQueueRows = memo(function UploadQueueRows({ snapshot, queue, api, filter, historyOpen, readReceiptJob, ratingDisplay, deletion, selected, onSelect, onCancel, onRetry }: {
+const UploadQueueRows = memo(function UploadQueueRows({ snapshot, queue, api, filter, historyOpen, readReceiptJob, readImage, ratingDisplay, deletion, selected, onSelect, onCancel, onRetry }: {
   snapshot: ReturnType<UploadQueuePort['getSnapshot']>; queue: UploadQueuePort; api: UploadAPI;
   filter: QueueFilter; historyOpen: boolean; readReceiptJob: ReadReceiptJob | undefined;
-  ratingDisplay: ViewerRatingMode; deletion: DeletionController | null; selected: ReadonlySet<string>;
+  readImage?: ReadAssetViewer|null; ratingDisplay: ViewerRatingMode; deletion: DeletionController | null; selected: ReadonlySet<string>;
   onSelect: (id: string, checked: boolean) => void; onCancel: (id: string) => void; onRetry: (id: string) => void;
 }) {
   const live = queue.mode === 'live';
@@ -198,10 +198,10 @@ const UploadQueueRows = memo(function UploadQueueRows({ snapshot, queue, api, fi
   const listRef=useQueueListMotion(live||visible.length>0);
   if (!live && !visible.length) return <EmptyState icon="upload" title={t.queueEmpty} description={t.queueNote}/>;
   return <ul ref={listRef} className="upload-items">
-    {visible.map(item => <UploadRow key={item.id} item={item} queue={queue} ratingDisplay={ratingDisplay} deletion={deletion}
+    {visible.map(item => <UploadRow key={item.id} item={item} queue={queue} readImage={readImage} ratingDisplay={ratingDisplay} deletion={deletion}
       selected={selected.has(item.id)} onSelect={checked=>onSelect(item.id, checked)} onCancel={()=>onCancel(item.id)} onRetry={()=>onRetry(item.id)}/>)}
     {live && !visible.length && <li className="upload-source-note muted small">目前篩選沒有本機項目。</li>}
-    {live && historyOpen && <ReceiptHistory api={api} items={snapshot.items} readJob={readReceiptJob} filter={filter} ratingDisplay={ratingDisplay} deletion={deletion}/>}
+    {live && historyOpen && <ReceiptHistory api={api} items={snapshot.items} readJob={readReceiptJob} filter={filter} readImage={readImage} ratingDisplay={ratingDisplay} deletion={deletion}/>}
   </ul>;
 });
 
@@ -238,7 +238,7 @@ function PipelineLegend() {
 }
 type RowNote = readonly [string, string];
 
-function UploadRow({ item, queue, selected, onSelect, onCancel, onRetry, ratingDisplay, deletion }: { item: QueueItem; queue: UploadQueuePort; selected: boolean; onSelect: (checked:boolean)=>void; onCancel: ()=>void; onRetry: ()=>void; ratingDisplay:ViewerRatingMode; deletion:DeletionController|null }) {
+function UploadRow({ item, queue, selected, onSelect, onCancel, onRetry, readImage, ratingDisplay, deletion }: { item: QueueItem; queue: UploadQueuePort; selected: boolean; onSelect: (checked:boolean)=>void; onCancel: ()=>void; onRetry: ()=>void; readImage?:ReadAssetViewer|null; ratingDisplay:ViewerRatingMode; deletion:DeletionController|null }) {
   const unavailable = cancelReason(queue, item);
   const removal = queueRemovalReason(item);
   const canRetry = retryable(item);
@@ -247,7 +247,7 @@ function UploadRow({ item, queue, selected, onSelect, onCancel, onRetry, ratingD
   if (unavailable) actionNotes.push(['無法取消', unavailable]);
   if (removal) actionNotes.push(['無法移除', removal]);
   if (canRetry && paused) actionNotes.push(['無法重試', '佇列已暫停，請先繼續佇列。']);
-  return <UploadRowView item={item} live={queue.mode === 'live'} ratingDisplay={ratingDisplay} deletion={deletion} actionNotes={actionNotes}
+  return <UploadRowView item={item} live={queue.mode === 'live'} readImage={readImage} ratingDisplay={ratingDisplay} deletion={deletion} actionNotes={actionNotes}
     selection={<label className="upload-row-selection" title={unavailable ?? (selected ? '取消選取' : '選取項目')}>
       <input className="upload-row-select" type="checkbox" aria-label={'選取 '+item.name} checked={selected && !unavailable} disabled={!!unavailable} onChange={e=>onSelect(e.target.checked)}/>
       <span className="upload-selection-indicator" aria-hidden="true"/>
@@ -324,14 +324,29 @@ function UploadRowDetails({ item, actionNotes, secondaryActions, receipt }: { it
   </>;
 }
 
-function UploadRowView({ item, live, receipt = false, selection, controls, actionNotes = [], ratingDisplay, deletion }: { item: UploadDisplayItem; live: boolean; receipt?: boolean; selection?: ReactNode; controls?: ReactNode; actionNotes?: readonly RowNote[]; ratingDisplay:ViewerRatingMode; deletion:DeletionController|null }) {
+function UploadRowView({ item, live, receipt = false, selection, controls, actionNotes = [], readImage, ratingDisplay, deletion }: { item: UploadDisplayItem; live: boolean; receipt?: boolean; selection?: ReactNode; controls?: ReactNode; actionNotes?: readonly RowNote[]; readImage?:ReadAssetViewer|null; ratingDisplay:ViewerRatingMode; deletion:DeletionController|null }) {
   const { rowRef, expanded, moving, phase, detailsStyle, toggle } = useUploadRowMotion();
   const detailsId = useId();
   const deleted=useDeletionRecords(deletion);
-  // Upload job projections do not include a trusted content rating.
-  const concealed=ratingDisplay!=='show'||deletionVisibility(deleted,item.post,item.assetId)!=='visible'||(item.exactReused===true&&deletionVisibility(deleted,null,item.resolvedAssetId)!=='visible');
-  const sources = concealed ? [] : safePreviewSources(item);
-  const {src:visiblePreview,onError:previewError}=useThumbnailSource(sources,item,item.idempotencyKey+':'+(item.receiptRevision??'unknown')+':'+(item.resolvedRevision??''));
+  const reused=item.exactReused===true&&item.ingestion==='duplicate';
+  const assetId=reused?item.resolvedAssetId:item.assetId;
+  const revision=reused?item.resolvedRevision:item.receiptRevision;
+  const blocked=deletionVisibility(deleted,item.post,item.assetId)!=='visible'||deletionVisibility(deleted,null,assetId)!=='visible';
+  const eligible=live&&!blocked&&item.security==='passed'&&item.followState==='observed'&&!item.storageUncertain&&(item.ingestion==='stored'||reused);
+  const mediaKey=eligible&&assetId&&revision?assetId+':'+revision:null;
+  const [media,setMedia]=useState<{key:string;reader:ReadAssetViewer;image:ViewerImage}|null>(null);
+  useEffect(()=>{
+    if(!mediaKey||!assetId||!revision||!readImage)return;
+    const ctrl=new AbortController();
+    void readImage(assetId,revision,mediaKey,ctrl.signal).then(image=>{
+      if(!ctrl.signal.aborted&&image.key===mediaKey)setMedia({key:mediaKey,reader:readImage,image});
+    }).catch(()=>{if(!ctrl.signal.aborted)setMedia(null);});
+    return()=>ctrl.abort();
+  },[mediaKey,assetId,revision,readImage,item.jobState,item.ai]);
+  const image=media&&media.key===mediaKey&&media.reader===readImage?media.image:null;
+  const concealed=blocked||(image?viewerConcealed(image,ratingDisplay)||deletionVisibility(deleted,image.post,assetId)!=='visible':ratingDisplay!=='show');
+  const sources=concealed||!image?[]:[image.preview,image.sample,image.original];
+  const {src:visiblePreview,onError:previewError}=useThumbnailSource(sources,image,item.idempotencyKey+':'+(mediaKey??''));
   const tone = item.transfer === 'blocked' && !live ? 'offline' : issue(item) ? 'warning' : item.jobState === 'succeeded' ? 'good' : 'neutral';
   const jobLabel = item.jobState ? label(item.jobState) : null;
   const transferLabel = item.acceptance === 'acceptance_unknown' ? label(item.acceptance)
@@ -396,7 +411,7 @@ export function UploadPanel({ queue }: { queue: UploadQueuePort }) {
   if (snapshot.items.length === 0) return null;
   return <Link className="global-upload" href="/upload"><span className="global-upload-icon"><Icon name="upload" /></span><span><strong>{t.queue}<span className="count-chip">{snapshot.items.length}</span></strong><small>{queue.mode === 'live' ? `${snapshot.items.filter((i) => i.transfer === 'transferring').length} 傳輸中 · ${snapshot.items.filter((i) => i.ingestion === 'stored').length} 已儲存` : t.notAccepted + ' · ' + t.notStored}</small></span><Icon name="chevron" /></Link>;
 }
-function ReceiptHistory({ api, items, readJob, filter, ratingDisplay, deletion }: { api: UploadAPI; items: readonly QueueItem[]; readJob: ReadReceiptJob | undefined; filter: QueueFilter; ratingDisplay:ViewerRatingMode; deletion:DeletionController|null }) {
+function ReceiptHistory({ api, items, readJob, filter, readImage, ratingDisplay, deletion }: { api: UploadAPI; items: readonly QueueItem[]; readJob: ReadReceiptJob | undefined; filter: QueueFilter; readImage?:ReadAssetViewer|null; ratingDisplay:ViewerRatingMode; deletion:DeletionController|null }) {
   const [cursor, setCursor] = useState<string | null>(null);
   const result = useRequest(useCallback((signal: AbortSignal) => api.listReceipts({ limit: 50, ...(cursor ? { cursor } : {}) }, { signal }), [api, cursor]));
   const receipts = result.phase === 'success' ? result.data.items : null;
@@ -440,7 +455,7 @@ function ReceiptHistory({ api, items, readJob, filter, ratingDisplay, deletion }
     <li id="upload-history-section" className="upload-source-note"><span className="small muted">後端受理收據 · 與本機佇列獨立，已匹配的項目不重複列出。</span><button type="button" className="button small-button" onClick={result.refresh}>重新查詢收據</button></li>
     {result.phase==='loading'?<li><Loading/></li>:result.phase==='error'?<li><OfflineState error={result.error} retry={result.refresh} compact/></li>:<>
       {rows.length===0&&<li className="upload-source-note muted small">本頁沒有其他符合篩選的收據。</li>}
-      {rows.map(item=><UploadRowView key={'receipt:'+item.idempotencyKey} item={item} live receipt ratingDisplay={ratingDisplay} deletion={deletion}/>)}
+      {rows.map(item=><UploadRowView key={'receipt:'+item.idempotencyKey} item={item} live receipt readImage={readImage} ratingDisplay={ratingDisplay} deletion={deletion}/>)}
       <li className="panel-footer button-row"><button type="button" className="button small-button" disabled={!cursor} onClick={()=>setCursor(null)}>第一頁</button><button type="button" className="button small-button" disabled={!result.data.nextCursor} onClick={()=>setCursor(result.data.nextCursor)}>下一頁</button><span className="small muted">本頁 {result.data.items.length} 筆收據 · 顯示 {rows.length} 筆其他項目</span></li>
     </>}
   </>;
