@@ -345,7 +345,7 @@ function UploadRowView({ item, live, receipt = false, selection, controls, actio
   },[mediaKey,assetId,revision,readImage,item.jobState,item.ai]);
   const image=media&&media.key===mediaKey&&media.reader===readImage?media.image:null;
   const concealed=blocked||(image?viewerConcealed(image,ratingDisplay)||deletionVisibility(deleted,image.post,assetId)!=='visible':ratingDisplay!=='show');
-  const sources=concealed||!image?[]:[image.preview,image.sample,image.original];
+  const sources=concealed||!image?[]:[image.preview,image.sample];
   const {src:visiblePreview,onError:previewError}=useThumbnailSource(sources,image,item.idempotencyKey+':'+(mediaKey??''));
   const tone = item.transfer === 'blocked' && !live ? 'offline' : issue(item) ? 'warning' : item.jobState === 'succeeded' ? 'good' : 'neutral';
   const jobLabel = item.jobState ? label(item.jobState) : null;

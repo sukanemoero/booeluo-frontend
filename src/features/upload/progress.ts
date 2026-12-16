@@ -1,3 +1,4 @@
+import { apiPath } from '../../infrastructure/http/client.ts';
 import { phaseLabel } from '../../core/processing.ts';
 import type { QueueItem } from './queue-model.ts';
 export type TrackState = 'waiting' | 'active' | 'done' | 'warning' | 'failed' | 'disabled' | 'unknown';
@@ -37,11 +38,11 @@ export function safePreviewSources(item: Pick<QueueItem, 'security' | 'ingestion
   if (item.ingestion !== 'stored' && !reused) return [];
   const sources: string[] = [];
   const id = reused ? item.resolvedAssetId : item.assetId;
-  if ((item.previewAvailable || reused) && id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) && (!reused || (Number.isSafeInteger(item.resolvedRevision) && (item.resolvedRevision ?? 0) > 0))) sources.push(`/v1/assets/${id}/media/preview`);
-  if (item.post && /^[1-9][0-9]{0,15}$/.test(item.post.postId)) sources.push(`/v1/booru/posts/${item.post.postId}/media/preview`);
+  if ((item.previewAvailable || reused) && id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) && (!reused || (Number.isSafeInteger(item.resolvedRevision) && (item.resolvedRevision ?? 0) > 0))) sources.push(apiPath(`/v1/assets/${id}/media/preview`));
+  if (item.post && /^[1-9][0-9]{0,15}$/.test(item.post.postId)) sources.push(apiPath(`/v1/booru/posts/${item.post.postId}/media/preview`));
   // A stored image can have a sample even when its preview derivative is unavailable.
-  if (id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) && (!reused || (Number.isSafeInteger(item.resolvedRevision) && (item.resolvedRevision ?? 0) > 0))) sources.push(`/v1/assets/${id}/media/sample`);
-  if (item.post && /^[1-9][0-9]{0,15}$/.test(item.post.postId)) sources.push(`/v1/booru/posts/${item.post.postId}/media/sample`);
+  if (id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) && (!reused || (Number.isSafeInteger(item.resolvedRevision) && (item.resolvedRevision ?? 0) > 0))) sources.push(apiPath(`/v1/assets/${id}/media/sample`));
+  if (item.post && /^[1-9][0-9]{0,15}$/.test(item.post.postId)) sources.push(apiPath(`/v1/booru/posts/${item.post.postId}/media/sample`));
   return sources;
 }
 export function safePreview(item: Parameters<typeof safePreviewSources>[0]): string | null {

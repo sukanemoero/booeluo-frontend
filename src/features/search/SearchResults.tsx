@@ -1,3 +1,4 @@
+import { apiPath } from '../../infrastructure/http/client.ts';
 import { ThumbnailImage } from '../../shared/ui/ThumbnailImage.tsx';
 import { useCallback, useRef, useState } from 'react';
 import { EmptyState, Badge } from '../../shared/ui/common.tsx';
@@ -16,7 +17,7 @@ const roleLabel = (role: string) => Object.hasOwn(roleLabels, role) ? roleLabels
 const coverageLabels = { complete: '證據完整', partial: '部分證據', none: '無已測證據', unknown: '覆蓋未知' } as const;
 
 function ResultPreview({ item, concealed }: { item: TextResult; concealed: boolean }) {
-  return <div className="post-placeholder thumbnail-frame">{concealed ? <span role="status" className="muted small">搜尋結果未附分級；開啟後重新查證。</span> : <ThumbnailImage className="live-thumbnail" loading="lazy" decoding="async" referrerPolicy="no-referrer" alt="目前授權的 Asset 縮圖" sources={[`/v1/assets/${item.assetId}/media/preview`]} scope={item.assetId+':'+item.revision} observation={item} fallback={<Icon name="image"/>}/>}</div>;
+  return <div className="post-placeholder thumbnail-frame">{concealed ? <span role="status" className="muted small">搜尋結果未附分級；開啟後重新查證。</span> : <ThumbnailImage className="live-thumbnail" loading="lazy" decoding="async" referrerPolicy="no-referrer" alt="目前授權的 Asset 縮圖" sources={[apiPath(`/v1/assets/${item.assetId}/media/preview`),apiPath(`/v1/assets/${item.assetId}/media/sample`)]} scope={item.assetId+':'+item.revision} observation={item} fallback={<Icon name="image"/>}/>}</div>;
 }
 
 function ResultEvidence({ item, result }: { item: TextResult; result: TextResultSet }) {
