@@ -41,7 +41,7 @@ const planNames: Readonly<Record<UploadPlan, string>> = { 'p1-storage-v2': '僅�
 const cancelReason = (queue: UploadQueuePort, item: QueueItem): string | null => queue.cancellationReason ? queue.cancellationReason(item.id) : '取消功能尚未提供。';
 const retryable = (item: QueueItem) => !item.cancellation && ['blocked','transfer_failed'].includes(item.transfer);
 const cancelLabels: Record<string,string> = { receipt_pending:'查證受理中',receipt_unknown:'受理結果仍未知',job_waiting:'等待取消工作',job_sending:'提出取消中',job_pending:'已提出取消，等待後端',job_unknown:'取消結果未知',job_blocked:'工作取消受阻',confirmed:'已確認取消',finished:'工作已結束',rejected:'取消請求被拒絕' };
-export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = null, readReceiptJob, readImage=null, ratingDisplay='show', deletion=null }: { api: UploadAPI; queue: UploadQueuePort; config: UploadConfig; analysisEnabled: boolean; planCatalog?: UploadPlanCatalog | null; readReceiptJob?: ReadReceiptJob; readImage?: ReadAssetViewer|null; ratingDisplay?:ViewerRatingMode; deletion?:DeletionController|null }) {
+export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = null, readReceiptJob, readImage=null, ratingDisplay='show', deletion=null }: { api: UploadAPI; queue: UploadQueuePort; config: UploadConfig; analysisEnabled: boolean; planCatalog?: UploadPlanCatalog | null; readReceiptJob?: ReadReceiptJob; readImage?: ReadAssetViewer|null|undefined; ratingDisplay?:ViewerRatingMode; deletion?:DeletionController|null }) {
   const snapshot = useSyncExternalStore(queue.subscribe, queue.getSnapshot);
   const [tags, setTags] = useState(''); const [source, setSource] = useState('');
   const [analyze, setAnalyze] = useState(false); // Offline metadata only.
@@ -190,7 +190,7 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
 const UploadQueueRows = memo(function UploadQueueRows({ snapshot, queue, api, filter, historyOpen, readReceiptJob, readImage, ratingDisplay, deletion, selected, onSelect, onCancel, onRetry }: {
   snapshot: ReturnType<UploadQueuePort['getSnapshot']>; queue: UploadQueuePort; api: UploadAPI;
   filter: QueueFilter; historyOpen: boolean; readReceiptJob: ReadReceiptJob | undefined;
-  readImage?: ReadAssetViewer|null; ratingDisplay: ViewerRatingMode; deletion: DeletionController | null; selected: ReadonlySet<string>;
+  readImage?: ReadAssetViewer|null|undefined; ratingDisplay: ViewerRatingMode; deletion: DeletionController | null; selected: ReadonlySet<string>;
   onSelect: (id: string, checked: boolean) => void; onCancel: (id: string) => void; onRetry: (id: string) => void;
 }) {
   const live = queue.mode === 'live';
@@ -238,7 +238,7 @@ function PipelineLegend() {
 }
 type RowNote = readonly [string, string];
 
-function UploadRow({ item, queue, selected, onSelect, onCancel, onRetry, readImage, ratingDisplay, deletion }: { item: QueueItem; queue: UploadQueuePort; selected: boolean; onSelect: (checked:boolean)=>void; onCancel: ()=>void; onRetry: ()=>void; readImage?:ReadAssetViewer|null; ratingDisplay:ViewerRatingMode; deletion:DeletionController|null }) {
+function UploadRow({ item, queue, selected, onSelect, onCancel, onRetry, readImage, ratingDisplay, deletion }: { item: QueueItem; queue: UploadQueuePort; selected: boolean; onSelect: (checked:boolean)=>void; onCancel: ()=>void; onRetry: ()=>void; readImage?:ReadAssetViewer|null|undefined; ratingDisplay:ViewerRatingMode; deletion:DeletionController|null }) {
   const unavailable = cancelReason(queue, item);
   const removal = queueRemovalReason(item);
   const canRetry = retryable(item);
@@ -324,7 +324,7 @@ function UploadRowDetails({ item, actionNotes, secondaryActions, receipt }: { it
   </>;
 }
 
-function UploadRowView({ item, live, receipt = false, selection, controls, actionNotes = [], readImage, ratingDisplay, deletion }: { item: UploadDisplayItem; live: boolean; receipt?: boolean; selection?: ReactNode; controls?: ReactNode; actionNotes?: readonly RowNote[]; readImage?:ReadAssetViewer|null; ratingDisplay:ViewerRatingMode; deletion:DeletionController|null }) {
+function UploadRowView({ item, live, receipt = false, selection, controls, actionNotes = [], readImage, ratingDisplay, deletion }: { item: UploadDisplayItem; live: boolean; receipt?: boolean; selection?: ReactNode; controls?: ReactNode; actionNotes?: readonly RowNote[]; readImage?:ReadAssetViewer|null|undefined; ratingDisplay:ViewerRatingMode; deletion:DeletionController|null }) {
   const { rowRef, expanded, moving, phase, detailsStyle, toggle } = useUploadRowMotion();
   const detailsId = useId();
   const deleted=useDeletionRecords(deletion);
@@ -411,7 +411,7 @@ export function UploadPanel({ queue }: { queue: UploadQueuePort }) {
   if (snapshot.items.length === 0) return null;
   return <Link className="global-upload" href="/upload"><span className="global-upload-icon"><Icon name="upload" /></span><span><strong>{t.queue}<span className="count-chip">{snapshot.items.length}</span></strong><small>{queue.mode === 'live' ? `${snapshot.items.filter((i) => i.transfer === 'transferring').length} 傳輸中 · ${snapshot.items.filter((i) => i.ingestion === 'stored').length} 已儲存` : t.notAccepted + ' · ' + t.notStored}</small></span><Icon name="chevron" /></Link>;
 }
-function ReceiptHistory({ api, items, readJob, filter, readImage, ratingDisplay, deletion }: { api: UploadAPI; items: readonly QueueItem[]; readJob: ReadReceiptJob | undefined; filter: QueueFilter; readImage?:ReadAssetViewer|null; ratingDisplay:ViewerRatingMode; deletion:DeletionController|null }) {
+function ReceiptHistory({ api, items, readJob, filter, readImage, ratingDisplay, deletion }: { api: UploadAPI; items: readonly QueueItem[]; readJob: ReadReceiptJob | undefined; filter: QueueFilter; readImage?:ReadAssetViewer|null|undefined; ratingDisplay:ViewerRatingMode; deletion:DeletionController|null }) {
   const [cursor, setCursor] = useState<string | null>(null);
   const result = useRequest(useCallback((signal: AbortSignal) => api.listReceipts({ limit: 50, ...(cursor ? { cursor } : {}) }, { signal }), [api, cursor]));
   const receipts = result.phase === 'success' ? result.data.items : null;
