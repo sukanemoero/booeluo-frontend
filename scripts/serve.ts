@@ -25,12 +25,13 @@ async function main() {
     const app = isAppPath(pathname);
     const asset = /^\/assets\/[a-zA-Z0-9_.-]+\.(?:js|css|svg|png|webp|woff2)$/.test(pathname);
     const favicon = pathname === '/favicon.svg';
-    if (!app && !asset && !favicon) { response.writeHead(404, { 'Content-Type': 'text/plain' }); response.end('Not found'); return; }
+    const license = pathname === '/LICENSE.txt' || pathname === '/THIRD_PARTY_LICENSES.txt';
+    if (!app && !asset && !favicon && !license) { response.writeHead(404, { 'Content-Type': 'text/plain' }); response.end('Not found'); return; }
     const file = path.join(dist, app ? 'index.html' : pathname.slice(1));
     try {
       const bytes = readFileSync(file);
       const ext = path.extname(file);
-      const mime: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2' };
+      const mime: Record<string, string> = { '.txt': 'text/plain; charset=utf-8', '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2' };
       response.setHeader('Content-Type', mime[ext] ?? 'application/octet-stream');
       response.setHeader('Cache-Control', asset ? 'public, max-age=31536000, immutable' : 'no-store');
       response.setHeader('Content-Length', bytes.byteLength);

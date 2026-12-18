@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { defineConfig, type UserConfig } from 'vite';
 import { loadLaunch, readLaunchConfig, ROOT } from './scripts/launch.ts';
 import { runtimeConfigPlugin } from './scripts/runtime-plugin.ts';
@@ -6,9 +7,18 @@ export function frontendConfig(command: 'serve' | 'build', live = false): UserCo
   const selected = launch ? readLaunchConfig(launch, ROOT, process.env, live) : null;
   return {
     root: ROOT, envDir: false, envPrefix: [],
-    plugins: launch && selected ? [runtimeConfigPlugin(selected.config, Number(launch.BOOELUO_WEB_DEV_PORT), selected.gatewayEnv)] : [],
+    plugins: launch && selected ? [runtimeConfigPlugin(selected.config, Number(launch.BOOELUO_WEB_DEV_PORT), selected.gatewayEnv)] : [{
+      name: 'project-license',
+      apply: 'build',
+      generateBundle() {
+        this.emitFile({ type: 'asset', fileName: 'LICENSE.txt', source: readFileSync(new URL('./LICENSE', import.meta.url)) });
+      },
+    }],
     esbuild: { jsx: 'automatic' },
-    build: { target: 'es2022', sourcemap: false, outDir: 'dist', emptyOutDir: true },
+    build: {
+      target: 'es2022', sourcemap: false, outDir: 'dist', emptyOutDir: true,
+      license: { fileName: 'THIRD_PARTY_LICENSES.txt' },
+    },
     server: {
       host: '127.0.0.1', port: Number(launch?.BOOELUO_WEB_DEV_PORT ?? 5173), strictPort: true,
       allowedHosts: ['localhost'], cors: false,

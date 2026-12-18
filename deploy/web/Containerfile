@@ -2,19 +2,23 @@ FROM docker.io/library/node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924
 WORKDIR /app
 COPY package.json yarn.lock .yarnrc.yml ./
 RUN npm install --global corepack@0.37.0 && corepack yarn install --immutable
-COPY tsconfig.json vite.config.ts index.html ./
+COPY LICENSE tsconfig.json vite.config.ts index.html ./
 COPY src ./src
 COPY scripts ./scripts
 COPY packages ./packages
 COPY conf/frontend.json conf/frontend.yaml ./conf/
 COPY public ./public
-RUN corepack yarn build
+RUN corepack yarn build && test -s dist/LICENSE.txt && test -s dist/THIRD_PARTY_LICENSES.txt
 
 FROM docker.io/library/caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
 COPY deploy/web/Caddyfile /etc/caddy/Caddyfile
 COPY --from=build /app/dist /srv
-ENV XDG_CONFIG_HOME=/tmp/config XDG_DATA_HOME=/tmp/data
+COPY LICENSE THIRD_PARTY_NOTICES.md /usr/share/licenses/booeluo-frontend/
+COPY licenses/caddy/ /usr/share/licenses/booeluo-frontend/caddy/
+COPY --from=build /app/dist/THIRD_PARTY_LICENSES.txt /usr/share/licenses/booeluo-frontend/
 USER root
+RUN chmod -R a+rX /usr/share/licenses/booeluo-frontend && test -s /usr/share/licenses/booeluo-frontend/caddy/LICENSE
+ENV XDG_CONFIG_HOME=/tmp/config XDG_DATA_HOME=/tmp/data
 # The runtime must not depend on the checkout's file modes.
 RUN chmod 0755 /etc/caddy \
     && chmod 0444 /etc/caddy/Caddyfile \

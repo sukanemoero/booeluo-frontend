@@ -83,4 +83,4 @@ local gateway with an explicitly configured key provider. See
 ## License
 
 booeluo-frontend is licensed under the [MIT License](LICENSE).
-Third-party components retain their respective licenses.
+Third-party components retain their respective licenses. See [third-party notices](THIRD_PARTY_NOTICES.md) for distribution details.

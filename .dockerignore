@@ -1,4 +1,8 @@
 *
+!LICENSE
+!THIRD_PARTY_NOTICES.md
+!licenses/
+!licenses/**
 !package.json
 !yarn.lock
 !.yarnrc.yml
