@@ -80,4 +80,7 @@ local gateway with an explicitly configured key provider. See
 [API contracts](docs/api-contracts.md) · [Verification](docs/verification.md) ·
 [Versions](versions.lock.json)
 
-The package is private and marked UNLICENSED.
+## License
+
+booeluo-frontend is licensed under the [MIT License](LICENSE).
+Third-party components retain their respective licenses.
