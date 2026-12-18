@@ -138,4 +138,7 @@ retain their original wording for traceability.
 - `feat/frontend-api-completion`: Three-part API completion candidate under
   review; not assumed merged, deployed or release-approved.
 
-The package is private and marked `UNLICENSED` in `package.json`.
+## License
+
+booeluo-frontend is licensed under the [MIT License](LICENSE).
+Third-party components retain their respective licenses.
