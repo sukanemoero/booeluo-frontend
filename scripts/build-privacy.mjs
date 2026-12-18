@@ -12,7 +12,7 @@ const temp = mkdtempSync(path.join(os.tmpdir(), 'booeluo-build-privacy-'));
 const sentinel = 'BOOELUO_SENTINEL_NOT_A_REAL_SECRET_71dd9a';
 try {
   // Isolated build: do not overwrite a checkout .env or user overrides.
-  for (const item of ['src', 'scripts', 'packages', 'public', 'conf/frontend.json', 'package.json', 'tsconfig.json', 'vite.config.ts', 'index.html']) {
+  for (const item of ['LICENSE', 'src', 'scripts', 'packages', 'public', 'conf/frontend.json', 'package.json', 'tsconfig.json', 'vite.config.ts', 'index.html']) {
     mkdirSync(path.dirname(path.join(temp, item)), { recursive: true });
     cpSync(path.join(root, item), path.join(temp, item), { recursive: true });
   }
@@ -28,6 +28,9 @@ try {
   });
   if (result.status !== 0) throw new Error('Isolated Vite privacy build failed.');
   const walk = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => entry.isDirectory() ? walk(path.join(dir, entry.name)) : [path.join(dir, entry.name)]);
+  if (!readFileSync(path.join(temp, 'dist/LICENSE.txt')).equals(readFileSync(path.join(root, 'LICENSE')))) throw new Error('Project license mismatch.');
+  const notices = readFileSync(path.join(temp, 'dist/THIRD_PARTY_LICENSES.txt'), 'utf8');
+  if (!notices.includes('react-dom') || !notices.includes('Permission is hereby granted')) throw new Error('Missing React license notices.');
   const files = walk(path.join(temp, 'dist'));
   for (const file of files) if (readFileSync(file).includes(Buffer.from(sentinel))) throw new Error('A sentinel launch secret leaked into a browser artifact.');
   writeFileSync(resultPath, JSON.stringify({ passed: true, checkedFiles: files.length, test: 'isolated build; dotenv, shell and repository vault sentinel exclusion; build independent of selected runtime config' }, null, 2) + '\n');

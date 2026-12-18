@@ -7,6 +7,9 @@ FROM docker.io/library/node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924
 WORKDIR /app
 COPY --from=age-tools /out/age /out/age-keygen /usr/local/bin/
 # These are server-only sources. No dependency install or browser dist.
+COPY LICENSE THIRD_PARTY_NOTICES.md /usr/share/licenses/booeluo-frontend/
+COPY licenses/age/LICENSE /usr/share/licenses/booeluo-frontend/age/LICENSE
+RUN chmod -R a+rX /usr/share/licenses/booeluo-frontend
 COPY package.json ./
 COPY scripts ./scripts
 COPY packages ./packages
@@ -25,7 +28,8 @@ RUN install -d -m 0700 -o 1000 -g 1000 /var/lib/booeluo /run/booeluo-keys /run/b
     && chown 1000:1000 /var/lib/booeluo/.volume /run/booeluo-keys/.volume /run/booeluo-gateway/.volume
 USER 1000:1000
 # Fail at image build rather than at vault initialization if code is unreadable.
-RUN test -r /app/package.json && test -r /app/apps/gateway/init.ts \
+RUN test -s /usr/share/licenses/booeluo-frontend/age/LICENSE && test -r /usr/share/licenses/booeluo-frontend/LICENSE \
+    && test -r /app/package.json && test -r /app/apps/gateway/init.ts \
     && test -r /app/apps/gateway/server.ts && test -x /usr/local/bin/age \
     && test -x /usr/local/bin/age-keygen
 ENV HOME=/tmp BOOELUO_GATEWAY_CONTAINER=1 BOOELUO_WEB_CONFIG_FILE=/app/conf/frontend.json

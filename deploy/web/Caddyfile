@@ -34,7 +34,7 @@ http://:8080 {
 		}
 		@asset {
 			method GET HEAD
-			path_regexp asset ^/(assets/[a-zA-Z0-9_.-]+\.(js|css|svg|png|webp|woff2)|favicon\.svg)$
+			path_regexp asset ^/(assets/[a-zA-Z0-9_.-]+\.(js|css|svg|png|webp|woff2)|favicon\.svg|LICENSE\.txt|THIRD_PARTY_LICENSES\.txt)$
 		}
 		handle @asset {
 			root * /srv
