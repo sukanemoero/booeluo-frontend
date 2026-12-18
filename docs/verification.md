@@ -577,3 +577,12 @@ workflow is provided. It has not been dispatched; no images have been
 built, scanned, pushed or accepted in this change.
 
 The managed endpoint and connection workspace changes remain source candidates. Named volumes are preserved. Build, unit, Docker/Podman, TLS, browser and accessibility acceptance are unverified at the owner's request. Initial transport is IPv4-only and native-Linux host access requires explicit selection.
+
+### Invocation-scoped initial import
+
+Backend revision `e0f4d80188e4` introduced invocation-scoped initial import.
+Its original default of 0 predates automatic first import on install and
+ai-up. See [current behavior](api-contracts.md#legacy-provider-import-compatibility).
+The historical regression cases cover ignored dotenv settings, invalid modes,
+first startup, active-release retention and recovery. This integration did
+not execute those backend cases or verify a live provider.

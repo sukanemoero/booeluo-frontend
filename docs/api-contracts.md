@@ -417,8 +417,11 @@ those fields. Backend authorization and publication checks remain authoritative.
 Backend commits `7ee945a1a560` and `4ea1a19ad273` implement an operator-only
 initial import and publication flow. `make ai-import` validates and publishes
 only the initial release; optional preview/review ID and draft-only mode
-remain available. Opt-in `BOOELUO_AI_IMPORT_ON_INIT=true` integrates first
-import with backend startup; existing active releases are retained.
+remain available. The backend ignores the old `BOOELUO_AI_IMPORT_ON_INIT` dotenv
+setting. Pass `IMPORT_AI` to Make for one invocation. With Managed AI enabled,
+`make install` and `make ai-up` default to `auto` for a present provider YAML.
+Use `0` to skip or `1` to require the initial import when pending. Ordinary
+`make up` needs explicit `IMPORT_AI=1` for import. Active releases are retained.
 No browser import route, credential readback or provider YAML proxy is added.
 Connection transport limits and the typed profile `adapter` options are
 explicitly projected by the local gateway. The editor displays and preserves

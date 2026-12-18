@@ -126,6 +126,18 @@ the applicable new-install or existing-library procedure at the deployed
 backend revision. Do not replace existing settings, regenerate keys, repeat
 initial import or use an older feature-branch deployment procedure.
 
+For a required first import, pass `IMPORT_AI=1` on both the check and apply
+invocations of the backend installer. For an installed, compatible library
+use `make ai-up CHECK=1 IMPORT_AI=1` before `make ai-up IMPORT_AI=1`.
+The option applies to that invocation only. See [Import behavior](api-contracts.md#legacy-provider-import-compatibility).
+
+For compatible backend code updates, select the revision separately and use
+`make redeploy` followed by `make verify`. Review backups, migrations and
+draining before cross-version upgrades. Manage later provider edits through
+the Registry and preserve credential generations. Update the frontend
+separately using its [current instructions](../README.md), preserving local
+configuration and secret files.
+
 For frontend acceptance, use an isolated compatible backend and the current
 frontend checkout. Use `main` for ordinary evaluation and `dev` for development
 only. Complete the immutable install and local configuration steps in
