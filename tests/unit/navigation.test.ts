@@ -3,28 +3,34 @@ import assert from 'node:assert/strict';
 import { createBrowserNavigation } from '../../src/infrastructure/navigation/history.ts';
 function browserFixture() {
   const target = new EventTarget();
-  const location = { origin: 'http://127.0.0.1:3000', pathname: '/posts', search: '' };
-  const history: string[] = [];
-  const change = (_data: unknown, _unused: string, url?: string | URL | null) => {
-    const parsed = new URL(String(url), location.origin);
-    location.pathname = parsed.pathname; location.search = parsed.search;
-    history.push(parsed.pathname + parsed.search);
+  const location = { origin: 'http://127.0.0.1:3000', pathname: '/posts', search: '', hash:'' };
+  const entries:{url:string;state:unknown}[]=[{url:'/posts',state:null}];
+  let cursor=0;
+  function apply(url:string){const p=new URL(url,location.origin);location.pathname=p.pathname;location.search=p.search;location.hash=p.hash;}
+  const history={
+    get state(){return entries[cursor]?.state;},
+    pushState(state:unknown,_unused:string,url:string){entries.splice(cursor+1);entries.push({url,state});cursor++;apply(url);},
+    replaceState(state:unknown,_unused:string,url:string){entries[cursor]={url,state};apply(url);},
+    back(){if(cursor>0){cursor--;apply(entries[cursor]!.url);target.dispatchEvent(new Event('popstate'));}},
   };
-  return { target, location, history, browser: { location, history: { pushState: change, replaceState: change }, addEventListener: target.addEventListener.bind(target), removeEventListener: target.removeEventListener.bind(target), dispatchEvent: target.dispatchEvent.bind(target) } as unknown as Window };
+  const browser={location,history,addEventListener:target.addEventListener.bind(target),removeEventListener:target.removeEventListener.bind(target),dispatchEvent:target.dispatchEvent.bind(target)} as unknown as Window;
+  return {target,location,entries,browser};
 }
-test('browser history port publishes route changes and unsubscribes', () => {
-  const f = browserFixture(); const nav = createBrowserNavigation(f.browser); let updates = 0;
-  const off = nav.subscribe(() => updates++);
-  nav.navigate('/jobs/a'); assert.equal(nav.getLocation(), '/jobs/a'); assert.equal(updates, 1);
-  nav.navigate('/posts?tags=landscape', true); assert.equal(nav.getLocation(), '/posts?tags=landscape');
-  off(); nav.navigate('/system'); assert.equal(updates, 2);
+test('browser history port publishes route changes and unsubscribes',()=>{
+  const f=browserFixture();const nav=createBrowserNavigation(f.browser);let updates=0;
+  const off=nav.subscribe(()=>updates++);
+  nav.navigate('/jobs/a');assert.equal(nav.getLocation(),'/jobs/a');assert.equal(updates,1);
+  nav.navigate('/posts?tags=landscape',true);assert.equal(nav.getLocation(),'/posts?tags=landscape');
+  off();nav.navigate('/system');assert.equal(updates,2);
 });
-test('browser back/forward uses the same external-store subscription', () => {
-  const f = browserFixture(); const nav = createBrowserNavigation(f.browser); let updates = 0;
-  const off = nav.subscribe(() => updates++); f.target.dispatchEvent(new Event('popstate')); assert.equal(updates, 1); off();
+test('back restores the exact history entry even when paths repeat',()=>{
+  const f=browserFixture();const nav=createBrowserNavigation(f.browser);let updates=0;const off=nav.subscribe(()=>updates++);
+  const first=nav.getEntryKey!();nav.navigate('/posts/demo/1');const detail=nav.getEntryKey!();nav.navigate('/posts');const duplicate=nav.getEntryKey!();
+  assert.notEqual(first,duplicate);nav.back!();assert.equal(nav.getEntryKey!(),detail);nav.back!();assert.equal(nav.getEntryKey!(),first);
+  assert.equal(nav.getLocation(),'/posts');assert.equal(updates,4);off();
 });
-test('external, protocol-relative and relative imperative navigation reject', () => {
-  const f = browserFixture(); const nav = createBrowserNavigation(f.browser);
-  for (const value of ['https://example.com', '//example.com/path', 'jobs/1', 'javascript:alert(1)']) assert.throws(() => nav.navigate(value));
-  assert.equal(f.history.length, 0);
+test('external, protocol-relative and relative imperative navigation reject',()=>{
+  const f=browserFixture();const nav=createBrowserNavigation(f.browser);
+  for(const value of ['https://example.com','//example.com/path','jobs/1','javascript:alert(1)'])assert.throws(()=>nav.navigate(value));
+  assert.equal(f.entries.length,1);
 });

@@ -1,0 +1,10 @@
+# Attach only to a dedicated trusted network containing the Backend API alias.
+services:
+  gateway:
+    networks: [gateway-egress, backend-api]
+    environment:
+      BOOELUO_GATEWAY_BACKEND_ENABLED: "1"
+networks:
+  backend-api:
+    external: true
+    name: ${BOOELUO_BACKEND_NETWORK:?Select a dedicated backend API network}

@@ -1,0 +1,119 @@
+/* Shared visual transitions. Timing and effect switches come from core/motion.ts.
+ * No global input lock, no animation of permissions/disabled state, no outgoing
+ * media clone. The actual selected route, data, focus, and authorization commit
+ * independently of motion. New CSS motion must use the shared tokens.
+ */
+:where(.button:not(:disabled), .icon-button:not(:disabled), .nav-item,
+       .text-link, .information-disclosure-button, .information-tabs > button:not(:disabled),
+       .operations-tabs > button:not(:disabled), .tabs > button:not(:disabled),
+       .inspector-tabs > button:not(:disabled), .search-mode-picker > button:not(:disabled),
+       .review-select:not(:disabled), .global-upload) {
+  transition: background-color var(--motion-controls-duration) var(--motion-easing-ease-out) var(--motion-controls-delay),
+              border-color var(--motion-controls-duration) var(--motion-easing-ease-out) var(--motion-controls-delay),
+              color var(--motion-controls-duration) var(--motion-easing-ease-out) var(--motion-controls-delay);
+}
+:where(.button:not(:disabled), .icon-button:not(:disabled), .nav-item,
+       .information-tabs > button:not(:disabled), .information-disclosure-button):active {
+  transition-duration: var(--motion-controls-press);
+  transition-delay: var(--motion-none);
+}
+:where(.button, .icon-button, .nav-item, .information-tabs > button,
+       .information-disclosure-button, .inspector-tabs > button):focus-visible {
+  transition-delay: var(--motion-none);
+}
+
+/* Route changes use one lightweight entry effect, not a crossfade with an
+ * obsolete page. Do not make an entire interactive route transparent. */
+.viewer-route-frame[data-route-fade="page"] {
+  animation: motion-page-enter var(--motion-page-duration) var(--motion-easing-standard) var(--motion-page-delay) backwards;
+}
+@keyframes motion-page-enter { from { opacity: .94; } to { opacity: 1; } }
+
+/* Native dialogs own the modal/focus lifecycle. The enter effect is visual only;
+ * close immediately unless a feature already has its own safe exit lifecycle. */
+dialog[open]:not(.floating-image-viewer):not(.side-drawer):not(.mobile-dialog) {
+  animation: motion-dialog-enter var(--motion-drawer-duration) var(--motion-easing-standard) var(--motion-drawer-delay) backwards;
+}
+dialog[open]:not(.floating-image-viewer)::backdrop {
+  animation: motion-backdrop-enter var(--motion-drawer-duration) var(--motion-easing-ease-out) var(--motion-drawer-delay) backwards;
+}
+.side-drawer[open] {
+  animation: motion-drawer-enter var(--motion-drawer-duration) var(--motion-easing-standard) var(--motion-drawer-delay) backwards;
+}
+.mobile-dialog[open] .mobile-sidebar {
+  animation: motion-menu-enter var(--motion-drawer-duration) var(--motion-easing-standard) var(--motion-drawer-delay) backwards;
+}
+@keyframes motion-dialog-enter { from { opacity: .88; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+@keyframes motion-backdrop-enter { from { opacity: 0; } to { opacity: 1; } }
+@keyframes motion-drawer-enter { from { opacity: .94; transform: translateX(12px); } to { opacity: 1; transform: none; } }
+@keyframes motion-menu-enter { from { opacity: .94; transform: translateX(-12px); } to { opacity: 1; transform: none; } }
+
+/* Actual authorized image load, never a delayed permission or media decision. */
+img[data-motion-ready="true"], .region-crop-preview canvas[data-ready="true"] {
+  animation: motion-image-enter var(--motion-gallery-duration) var(--motion-easing-ease-out) var(--motion-gallery-delay) backwards;
+}
+@keyframes motion-image-enter { from { opacity: .96; } to { opacity: 1; } }
+
+.upload-unified-queue .upload-items { position: relative; }
+
+/* One bounded entry effect per mounted row/panel. Removed data unmounts
+ * immediately; no exit copy of deleted, concealed or unauthorized content. */
+:where(.upload-items > .upload-item, .information-resource-row, .global-upload,
+       .processing-advanced:not([hidden]), .operations-confirm,
+       details[open] > :not(summary)) {
+  animation: motion-content-enter var(--motion-list-duration) var(--motion-easing-standard) var(--motion-list-delay) backwards;
+}
+@keyframes motion-content-enter { from { opacity: .96; } to { opacity: 1; } }
+/* Live job snapshots update in place, not as repeated page entries. */
+:where(.jobs-workspace,.processing-workspace,.job-detail-workspace) :is(.information-resource-row,details[open] > :not(summary)) { animation: none; }
+
+/* Delay pointer-only hints; keyboard focus gets the hint immediately. */
+.process-track:hover .process-tooltip {
+  animation: motion-tooltip-enter var(--motion-tooltip-duration) var(--motion-easing-ease-out) var(--motion-tooltip-delay) backwards;
+}
+.process-track:focus-visible .process-tooltip { animation: none; }
+@keyframes motion-tooltip-enter { from { opacity: 0; } to { opacity: 1; } }
+
+/* Zero durations stop finite effects, and explicit off states settle styles
+ * that otherwise rely on a keyframe's fill mode or an infinite animation. */
+:root[data-motion-annotation="false"] .annotation-layer[data-revealed=true] .annotation-ink {
+  animation: none; opacity: 1; transform: none;
+}
+:root[data-motion-annotation="false"] .annotation-layer[data-revealed=true] .annotation-flash {
+  animation: none; opacity: 0;
+}
+:root[data-motion-annotation="false"] .annotation-ghost { display: none; }
+:root[data-motion-upload-progress="false"] .upload-progress-indeterminate::after,
+:root[data-motion-upload-progress="false"] .track-active .process-fill::after {
+  animation: none; width: 100%; opacity: .55;
+}
+
+/* Per-effect off paths remove animation objects as well as setting times to zero. */
+:root[data-motion-viewer="false"] :is(.floating-image-viewer, .floating-image-layout, .floating-image-details, .floating-image-viewport img, .viewer-stage-layer[data-outgoing="true"], .viewer-route-frame[data-route-fade="in"], .viewer-route-frame[data-route-fade="out"]) { animation: none; transition: none; }
+:root[data-motion-viewer="false"] .floating-image-viewer::backdrop { transition: none; }
+:root[data-motion-media-viewport="false"] :is(.media-viewport-stage, .media-viewport-image) { animation: none; transition: none; }
+:root[data-motion-gallery="false"] :is(img[data-motion-ready], .region-crop-preview canvas[data-ready]) { animation: none; }
+:root[data-motion-page="false"] .viewer-route-frame[data-route-fade="page"] { animation: none; }
+:root[data-motion-drawer="false"] dialog:not(.floating-image-viewer),
+:root[data-motion-drawer="false"] dialog:not(.floating-image-viewer)::backdrop,
+:root[data-motion-drawer="false"] .mobile-sidebar { animation: none; }
+:root[data-motion-list="false"] :where(.upload-item, .information-resource-row, .global-upload, .processing-advanced, .operations-confirm, details > :not(summary)) { animation: none; }
+:root[data-motion-tooltip="false"] .process-tooltip { animation: none; }
+
+/* Reduced motion is live. Keep static indicators and real state/labels;
+ * never remove server-side or in-flight operation protection. */
+:root[data-motion-enabled="false"] *,
+:root[data-motion-enabled="false"] *::before,
+:root[data-motion-enabled="false"] *::after,
+:root[data-motion-enabled="false"] *::backdrop {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after, *::backdrop {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

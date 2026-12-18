@@ -5,3 +5,5 @@ export * from './queue.ts';
 export * from './live.ts';
 export * from './live-queue.ts';
 export * from './capabilities.ts';
+
+export { reconnectQueueBlock } from './reconnect-policy.ts';

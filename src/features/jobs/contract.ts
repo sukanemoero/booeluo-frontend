@@ -6,6 +6,9 @@ export type JobStep = Readonly<{
   name: string;
   state: JobState;
   attempts: number;
+  startedAt?: string | null;
+  finishedAt?: string | null;
+  dueAt?: string | null;
   dispatchGeneration: number | null;
   capacityDeferrals: number | null;
   retryBudgetUsed: number | null;
@@ -30,15 +33,25 @@ export type Job = Readonly<{
   post: PostRef | null;
   assetId: string;
   plan: string;
+  /** Optional wire evidence; never inferred from the current active release. */
+  configurationRevision?: number | null;
   state: JobState;
   revision: number;
   cursor: string;
+  /** Wire timestamps; absent in older deployments. */
+  createdAt?: string | null;
+  updatedAt?: string | null;
+  finishedAt?: string | null;
+  cancelRequestedAt?: string | null;
   imageStored: boolean | null;
   storageState: string | null;
   securityState: string | null;
   aiState: string | null;
   ingestionState?: string | null;
   previewAvailable?: boolean;
+  exactReused?: boolean;
+  resolvedAssetId?: string | null;
+  resolvedRevision?: number | null;
   partial: boolean | null;
   missingEvidence: readonly string[];
   steps: readonly JobStep[] | null;
@@ -54,7 +67,7 @@ export type Job = Readonly<{
 export type JobEvent = Readonly<{ jobId: string; seq: number; kind: 'changed' | 'resync_required' | 'end' }>;
 export type JobStreamStatus = 'offline' | 'connecting' | 'connected' | 'resync_required' | 'closed';
 export interface JobsAPI {
-  listJobs(query: PageRequest & { state?: JobState }, context?: RequestContext): Promise<Page<Job>>;
+  listJobs(query: PageRequest & { state?: JobState; assetId?: string; revision?: number }, context?: RequestContext): Promise<Page<Job>>;
   getJob(id: string, context?: RequestContext): Promise<Job>;
   listFailures(id: string, query: { after?: number; limit: number }, context?: RequestContext): Promise<FailurePage>;
   requestRetry(id: string, context?: RequestContext): Promise<MutationOutcome<Job>>;

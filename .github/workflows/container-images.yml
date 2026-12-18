@@ -1,0 +1,63 @@
+name: Container images (manual candidate)
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish commit-scoped GHCR images only after local acceptance
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  packages: write
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Build exact commit on native architecture
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -eu
+          for service in web gateway; do
+            docker build --platform "linux/$ARCH" --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --label "org.opencontainers.image.revision=$GITHUB_SHA" -f "deploy/$service/Containerfile" -t "ghcr.io/$GITHUB_REPOSITORY-$service:$GITHUB_SHA-$ARCH" .
+          done
+      - name: Publish architecture-specific images
+        if: inputs.publish
+        env:
+          ARCH: ${{ matrix.arch }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for service in web gateway; do
+            docker push "ghcr.io/$GITHUB_REPOSITORY-$service:$GITHUB_SHA-$ARCH"
+          done
+          docker logout ghcr.io
+  manifest:
+    if: inputs.publish
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Publish and display commit-scoped manifest digests
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for service in web gateway; do
+            image="ghcr.io/$GITHUB_REPOSITORY-$service"
+            docker buildx imagetools create --tag "$image:$GITHUB_SHA" "$image:$GITHUB_SHA-amd64" "$image:$GITHUB_SHA-arm64"
+            docker buildx imagetools inspect "$image:$GITHUB_SHA"
+          done
+          docker logout ghcr.io

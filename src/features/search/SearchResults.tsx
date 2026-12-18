@@ -1,18 +1,23 @@
-import { useRef, useState } from 'react';
+import { apiPath } from '../../infrastructure/http/client.ts';
+import { ThumbnailImage } from '../../shared/ui/ThumbnailImage.tsx';
+import { useCallback, useRef, useState } from 'react';
 import { EmptyState, Badge } from '../../shared/ui/common.tsx';
 import { CollapsibleSection, PropertyList, TechnicalDetails } from '../../shared/ui/Information.tsx';
 import { Icon } from '../../shared/ui/Icon.tsx';
 import { Link } from '../../shared/navigation.tsx';
 import type { TextResult, TextResultSet } from './live.ts';
 import { presentResult, rawNumber } from './presentation.ts';
+import { FloatingImageViewer, useImageViewer } from '../image-viewer/ui.ts';
+import { DeletionControls, useDeletionRecords } from '../library/ui.ts';
+import { deletionVisibility, type DeletionController } from '../library/index.ts';
+import type { ReadAssetViewer, ViewerCollection, ViewerRatingMode, ViewerEntry } from '../image-viewer/index.ts';
 
 const roleLabels: Readonly<Record<string, string>> = { visual: '視覺', semantic: '語意', affective: '意境', subject: '主體', region: '局部', enriched: '圖文整合', tag: '標籤', constraint: '結構條件' };
 const roleLabel = (role: string) => Object.hasOwn(roleLabels, role) ? roleLabels[role] ?? role : role;
 const coverageLabels = { complete: '證據完整', partial: '部分證據', none: '無已測證據', unknown: '覆蓋未知' } as const;
 
-function ResultPreview({ item }: { item: TextResult }) {
-  const [failed, setFailed] = useState(false);
-  return <div className="post-placeholder">{failed ? <Icon name="image" /> : <img className="live-thumbnail" loading="lazy" decoding="async" alt="目前授權的 Asset 縮圖" src={`/v1/assets/${item.assetId}/media/preview`} onError={() => setFailed(true)} />}</div>;
+function ResultPreview({ item, concealed }: { item: TextResult; concealed: boolean }) {
+  return <div className="post-placeholder thumbnail-frame">{concealed ? <span role="status" className="muted small">搜尋結果未附分級；開啟後重新查證。</span> : <ThumbnailImage className="live-thumbnail" loading="lazy" decoding="async" referrerPolicy="no-referrer" alt="目前授權的 Asset 縮圖" sources={[apiPath(`/v1/assets/${item.assetId}/media/preview`),apiPath(`/v1/assets/${item.assetId}/media/sample`)]} scope={item.assetId+':'+item.revision} observation={item} fallback={<Icon name="image"/>}/>}</div>;
 }
 
 function ResultEvidence({ item, result }: { item: TextResult; result: TextResultSet }) {
@@ -48,7 +53,15 @@ function ResultEvidence({ item, result }: { item: TextResult; result: TextResult
   </div>;
 }
 
-export function SearchResults({ result, busy }: { result: TextResultSet; busy: boolean }) {
+export function SearchResults({ result, busy, assetViewer = null, ratingDisplay = 'show', deletion=null }: { result: TextResultSet; busy: boolean; assetViewer?: ReadAssetViewer | null; ratingDisplay?: ViewerRatingMode;deletion?:DeletionController|null }) {
+  const viewer=useImageViewer();
+  const deleted=useDeletionRecords(deletion);
+  const visibility=useCallback((entry:ViewerEntry)=>deletionVisibility(deleted,entry.post,entry.assetId),[deleted]);
+  const visibleItems=result.items.filter(item=>deletionVisibility(deleted,null,item.assetId)!=='deleted');
+  const source:ViewerCollection|null=assetViewer?{label:'Candidate Set · '+result.id,previous:null,next:null,items:visibleItems.map(item=>({
+    key:item.candidateId,assetId:item.assetId,title:item.assetId+' / r'+item.revision,href:'/asset/'+item.assetId+'?revision='+item.revision,
+    read:signal=>assetViewer(item.assetId,item.revision,item.candidateId,signal)
+  }))}:null;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const selected = result.items.find(item => item.candidateId === selectedId);
@@ -61,7 +74,7 @@ export function SearchResults({ result, busy }: { result: TextResultSet; busy: b
   }
   return <section className="panel gallery-panel search-results" aria-label="搜尋結果">
     <div className="search-results-heading">
-      <div className="search-section-head"><h2>搜尋結果</h2><span className="muted small">{result.items.length} 筆可見{result.hidden > 0 ? ` · ${result.hidden} 筆不可見或失效` : ''}</span></div>
+      <div className="search-section-head"><h2>搜尋結果</h2><span className="muted small">{visibleItems.length} 筆可見{result.hidden > 0 ? ` · ${result.hidden} 筆不可見或失效` : ''}</span></div>
       <p className="small muted">{reranked ? '後端重新排序' : result.rankingSource === 'retrieval' ? '後端檢索排序' : '依後端回傳順序'}；# 為目前可見結果的順序。排序指數為後端 Adaptive 保守分數的整數表示，不是相關機率，也不跨搜尋策略比較。</p>
       {adaptive && <div className="search-result-summary"><span>已使用：{adaptive.channels.map(c => roleLabel(c.role)).join('、') || '未回報'}</span>{adaptive.candidateWindow != null && <span>候選範圍 {adaptive.candidateWindow} / 分支</span>}</div>}
       {!!adaptive?.unavailable.length && <p className="search-warning" role="note">未提供的角色：{adaptive.unavailable.map(roleLabel).join('、')}。結果只代表已取得的證據。</p>}
@@ -75,17 +88,18 @@ export function SearchResults({ result, busy }: { result: TextResultSet; busy: b
           ] as const : []),
         ]} />
         {adaptive?.channels.map(c => <p className="small" key={c.role}>{c.role} · {c.spaceId ?? 'local'} · weight {rawNumber(c.weight)}</p>)}
+        {result.spaceUses?.map((s,i)=><CollapsibleSection key={`${s.spaceId}:${i}`} title={`Execution Space · ${s.origin}`} summary={s.spaceId}><PropertyList items={[[ 'Space',s.spaceId ],['Fingerprint',s.fingerprint??'未回報'],['Query Execution Profile',s.queryProfileId??'未回報'],['Metric',s.metric??'未回報'],['Scopes',s.scopes.join(', ')||'未回報']]}/></CollapsibleSection>)}
         {result.reranks.map(r => <CollapsibleSection key={r.id} title={`Rerank · ${r.status}`} summary={`${r.profile ?? '—'} · ${r.error ?? ''}`}>
           <p className="small">Run {r.id}</p>{r.scores.map(s => <p className="small" key={s.candidateId}>{s.candidateId} · rank {s.rank} · {rawNumber(s.score)}</p>)}
         </CollapsibleSection>)}
       </TechnicalDetails>
     </div>
-    {result.items.length === 0 ? <EmptyState title="沒有符合的可見結果" description="可調整搜尋條件，或擴大候選範圍；未提供的證據不代表不符合。" /> : <div className="post-results grid search-result-grid">
-      {result.items.map((item, i) => {
+    {visibleItems.length === 0 ? <EmptyState title="沒有符合的可見結果" description="可調整搜尋條件，或擴大候選範圍；未提供的證據不代表不符合。" /> : <div className="post-results grid search-result-grid" data-thumbnail-navigation="primary">
+      {visibleItems.map((item, i) => {
         const score = presentResult(result, item);
         return <article className="post-card search-result-card" key={item.candidateId}>
-          <Link href={`/asset/${item.assetId}?revision=${item.revision}`} aria-label={`開啟搜尋結果 ${i + 1} 的圖片`}>
-            <ResultPreview key={`${item.assetId}:${item.revision}`} item={item} />
+          <Link data-thumbnail-target="" href={`/asset/${item.assetId}?revision=${item.revision}`} aria-label={`開啟搜尋結果 ${i + 1} 的圖片`} data-viewer-key={item.candidateId} onClick={e=>{if(source)viewer.open(e,source,item.candidateId);}}>
+            <ResultPreview key={`${item.assetId}:${item.revision}`} item={item} concealed={ratingDisplay!=='show'||deletionVisibility(deleted,null,item.assetId)==='blocked'} />
           </Link>
           <div className="search-card-summary"><strong className="search-rank">#{i + 1}</strong>{score.index !== null && <span className="search-index" aria-label={`排序指數 ${score.index}，滿分 100，非機率`}><strong>{score.index}</strong><span>/100</span></span>}</div>
           {item.assessment && score.coverage !== 'complete' && <Badge>{coverageLabels[score.coverage]}</Badge>}
@@ -93,6 +107,7 @@ export function SearchResults({ result, busy }: { result: TextResultSet; busy: b
         </article>;
       })}
     </div>}
+    {viewer.session&&<FloatingImageViewer session={viewer.session} ratingDisplay={ratingDisplay} onClose={viewer.close} onDetail={viewer.openDetail} visibility={visibility} actions={image=><DeletionControls key={image.key} controller={deletion} target={image.post?{ref:image.post,asset:image.asset}:null}/>}/>}
     <dialog className="search-evidence-dialog" ref={dialog} aria-label="排序證據" onClose={() => setSelectedId(null)}>
       <div className="search-section-head"><h2>排序證據</h2><button type="button" className="button" onClick={() => dialog.current?.close()}>關閉</button></div>
       {selected ? <ResultEvidence item={selected} result={result} /> : <p>未取得目前候選資料。</p>}

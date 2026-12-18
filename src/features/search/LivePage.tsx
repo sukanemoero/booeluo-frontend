@@ -5,7 +5,8 @@ import { Notice, PageHeader } from '../../shared/ui/common.tsx';
 import { CollapsibleSection, TechnicalDetails } from '../../shared/ui/Information.tsx';
 import { Icon } from '../../shared/ui/Icon.tsx';
 import { Link } from '../../shared/navigation.tsx';
-import type { LibraryAPI } from '../library/index.ts';
+import type { LibraryAPI, DeletionController } from '../library/index.ts';
+import type { ReadAssetViewer, ViewerRatingMode } from '../image-viewer/index.ts';
 import { buildSearchRequest, intents, strategies, roles, subjectKinds, relationKinds, parseFeatures } from './live.ts';
 import type { Adaptive, LiveTextSearch, SearchRequest, SubjectPredicate, SubjectRequirement, Target, TextSpace, TextResultSet } from './live.ts';
 import { emptyTarget, isUUID, querySpaces, resolveMultiTargets, resolveTarget, validRevision } from './presentation.ts';
@@ -55,7 +56,7 @@ function TargetPicker({ spaces, value, onChange, multi = false }: { spaces: read
   </div>;
 }
 
-export function LiveSearchPage({ api, library, limit, location = '/search' }: { api: LiveTextSearch; library?: LibraryAPI; limit: number; location?: string }) {
+export function LiveSearchPage({ api, library, limit, location = '/search', assetViewer, ratingDisplay = 'show', deletion=null }: { api: LiveTextSearch; library?: LibraryAPI; limit: number; location?: string; assetViewer?: ReadAssetViewer | null; ratingDisplay?: ViewerRatingMode; deletion?:DeletionController|null }) {
   const initial = new URL(location, 'https://frontend.invalid').searchParams;
   const catalog = useRequest(useCallback((signal: AbortSignal) => api.listCatalog({ signal }), [api]));
   const [mode, setMode] = useState<SearchRequest['mode']>(initial.has('asset') ? 'image' : 'adaptive');
@@ -91,7 +92,9 @@ export function LiveSearchPage({ api, library, limit, location = '/search' }: { 
   useEffect(() => () => { pending.current?.abort(); pending.current = null; }, []);
 
   const spaces = catalog.data?.spaces ?? [];
-  const singleTarget = resolveTarget(spaces, targets[0] ?? emptyTarget);
+  const first=targets[0]??emptyTarget;
+  const declared=catalog.data?.defaultQuery;
+  const singleTarget = resolveTarget(spaces,!first.spaceId&&!first.profileId&&declared?{...first,...declared}:first);
   const multiTargets = resolveMultiTargets(spaces, targets);
   const imageSpaces = spaces.filter(s => s.imageOrigins.length > 0);
   const imageSelected = imageSpace ? imageSpaces.find(s => s.id === imageSpace) : imageSpaces[0];
@@ -109,8 +112,8 @@ export function LiveSearchPage({ api, library, limit, location = '/search' }: { 
   const criteriaSummary = [required.trim() ? `必要標籤 ${tags(required).length} 個` : '', hints.trim() ? `提示標籤 ${tags(hints).length} 個` : '', hasSubject ? '主體／關係條件已設定' : ''].filter(Boolean).join(' · ') || '未設定';
   const fusionSummary = [strategy ? strategyLabels[strategy] : '後端預設', selectedRoles.length ? `指定 ${selectedRoles.length} 個角色` : '', weightText.trim() ? '已指定權重' : ''].filter(Boolean).join(' · ');
   const rerankProfiles = catalog.data?.rerankProfiles ?? [];
-  const reranker = rerankProfile || rerankProfiles[0] || '';
-  const rerankReady = rerankProfiles.includes(reranker);
+  const reranker = rerankProfile || catalog.data?.defaultRerank || rerankProfiles[0] || '';
+  const rerankReady = catalog.data?.networkAI===true && rerankProfiles.includes(reranker);
 
   function predicate(k: string, f: string): SubjectPredicate {
     const selected = subjectKinds.find(x => x === k);
@@ -139,6 +142,8 @@ export function LiveSearchPage({ api, library, limit, location = '/search' }: { 
   }
   function validate(): { request: SearchRequest | null; message: string } {
     try {
+      if(!local&&catalog.phase!=='success')throw new AppError('validation','尚未確認搜尋 Catalog。');
+      if(needsApproval&&catalog.data?.networkAI!==true)throw new AppError('validation','AI 已停用或尚未確認可用。');
       const request = build();
       // Pure wire validation only. Explicit consent is checked again on submit
       // and by the adapter; this does not send a request or grant approval.
@@ -147,6 +152,7 @@ export function LiveSearchPage({ api, library, limit, location = '/search' }: { 
     } catch (e) { return { request: null, message: safeError(e).message }; }
   }
   const validation = validate();
+  useEffect(()=>{setApproved(false);setRerankApproved(false);},[catalog.data]);
   async function execute(run: (signal: AbortSignal) => Promise<TextResultSet>, onSuccess?: () => void) {
     if (pending.current) return;
     const ctrl = new AbortController(); pending.current = ctrl;
@@ -203,6 +209,8 @@ export function LiveSearchPage({ api, library, limit, location = '/search' }: { 
           <label>搜尋深度<select value={depth} onChange={e => { const next = searchDepths.find(x => x === e.target.value); if (next) setDepth(next); }}>{searchDepths.map(d => <option key={d} value={d}>{depthLabels[d]} · {recallWindow(d, top)} 筆／分支</option>)}</select></label>
           <p className="muted small search-span">最多顯示 {top} 筆。深度控制每個召回分支的候選範圍，後端對候選聯集重算證據；不保證更多結果或更大分差。搜尋方向與角色設定不會被深度覆寫。</p>
         </div>}
+        <p className="muted small">Catalog 顯示已註冊的 Space / Profile，不保證每個歷史模型可執行。Adaptive 由後端於提交時解析目前配置；已指定的 Profile 不會自動換成新模型。</p>
+        {catalog.phase === 'success'&&<button type="button" className="button small-button" onClick={()=>{setApproved(false);setRerankApproved(false);catalog.refresh();}}>重新讀取 AI Catalog</button>}
         {catalog.phase !== 'success' && !local && <p className="search-warning">向量空間尚未取得{catalog.phase === 'error' ? `：${catalog.error.message}` : ''}。<button type="button" className="button small-button" onClick={() => { setApproved(false); setRerankApproved(false); catalog.refresh(); }}>重讀 Catalog</button></p>}
         {mode !== 'image' && !local && <label className="search-query-label">想找什麼圖片？<textarea rows={3} maxLength={2048} value={text} placeholder="例如：冷色調的夜晚城市、帶有孤獨感的插畫" onChange={e => setText(e.target.value)} /></label>}
         {local && <p className="search-local-note">本地搜尋：使用現有標籤及結構化證據，不將查詢文字送往 AI 上游。</p>}
@@ -251,7 +259,7 @@ export function LiveSearchPage({ api, library, limit, location = '/search' }: { 
     {busy && <p role="status" className="search-message">正在等待後端回應；不代表模型進度。{result ? '下方保留上次成功結果。' : ''}</p>}
     {error && <p role="alert" className="search-warning search-message">{error}{result ? ' 下方仍為上次成功取得的結果。' : ''}</p>}
     {result && <>
-      <SearchResults key={result.id} result={result} busy={busy} />
+      <SearchResults key={result.id} result={result} busy={busy} assetViewer={assetViewer ?? null} ratingDisplay={ratingDisplay} deletion={deletion} />
       <section className="panel panel-body search-secondary">
         <CollapsibleSection title="重新排序（選用）" summary={rerankReady ? '額外比較候選文字證據，需要另行核准' : '目前未確認可用 Rerank Profile'}>
           <fieldset className="search-fields" disabled={busy || !rerankProfiles.length} onChange={() => setRerankApproved(false)}>

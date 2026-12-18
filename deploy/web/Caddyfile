@@ -1,0 +1,60 @@
+{
+	admin off
+	auto_https off
+	persist_config off
+	servers {
+		protocols h1
+	}
+}
+http://:8080 {
+	@local expression `{http.request.hostport} == "127.0.0.1:{$BOOELUO_WEB_HOST_PORT:3000}"`
+	handle @local {
+		header {
+			-Server
+			X-Content-Type-Options nosniff
+			Referrer-Policy no-referrer
+			X-Frame-Options DENY
+			Permissions-Policy "camera=(), microphone=(), geolocation=()"
+			Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+		}
+		@api path /runtime-config.json /healthz /connection-runtime/* /v1/* /health/*
+		handle @api {
+			reverse_proxy unix//run/booeluo-gateway/gateway.sock {
+				header_up Host {http.request.hostport}
+				header_up -Forwarded
+				header_up -X-Forwarded-For
+				header_up -X-Forwarded-Host
+				header_up -X-Forwarded-Proto
+				# Default streaming behavior preserves SSE flushing and cancellation.
+				transport http {
+					versions 1.1
+					network_proxy none
+				}
+			}
+		}
+		@asset {
+			method GET HEAD
+			path_regexp asset ^/(assets/[a-zA-Z0-9_.-]+\.(js|css|svg|png|webp|woff2)|favicon\.svg)$
+		}
+		handle @asset {
+			root * /srv
+			file_server
+		}
+		@spa {
+			method GET HEAD
+			path_regexp spa ^/(posts(/[^/]+/[^/]+)?|favorites|tags|pools(/[^/]+)?|asset/[^/]+|history|upload|search|jobs(/asset/[^/]+|/[^/]+)?|graph|atlas|review|system(/connection)?|settings)?/?$
+		}
+		handle @spa {
+			root * /srv
+			header Cache-Control no-store
+			rewrite * /index.html
+			file_server
+		}
+		handle {
+			respond "Not found" 404
+		}
+	}
+	handle {
+		respond "Host not allowed" 403
+	}
+}

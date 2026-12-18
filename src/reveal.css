@@ -1,0 +1,6 @@
+/* One short reveal per scope; real pending/failed states are never replaced
+ * by fabricated content. StableResize animates only the live section wrapper. */
+@keyframes coordinated-reveal{from{opacity:.35}to{opacity:1}}
+.stable-resize{min-width:0}
+.stable-resize-content{display:flow-root;min-width:0}
+.stable-resize[data-resizing-content]{overflow:clip}

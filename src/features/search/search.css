@@ -35,7 +35,6 @@
 .search-origin-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(110px, 100%), 1fr)); gap: 8px; padding: 0; margin: 0; list-style: none; }
 .search-origin-grid > li { min-width: 0; }
 .search-origin-tile { display: grid; width: 100%; gap: 4px; min-width: 0; padding: 5px; text-align: left; color: var(--text); background: transparent; border: 1px solid var(--border); border-radius: 4px; overflow-wrap: anywhere; }
-.search-origin-tile:hover { background: var(--soft); border-color: var(--focus); }
 .search-origin-tile .post-placeholder { aspect-ratio: 1; }
 .search-local-note, .search-warning { padding: 9px 11px; border-left: 2px solid var(--border); font-size: 12px; overflow-wrap: anywhere; }
 .search-warning { background: var(--amber-bg); border-color: var(--amber-line); color: var(--text); }

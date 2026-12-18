@@ -4,6 +4,9 @@ import { AppError } from '../../core/errors.ts';
 import type { Job, JobsAPI } from './contract.ts';
 import { jobState, mapFailurePage, mapRuntime, mapStep } from './runtime.ts';
 function nullableText(value: unknown): string | null { return value == null ? null : string(value); }
+function timestamp(value:unknown):string|null {
+  return typeof value==='string'&&/^\d{4}-\d{2}-\d{2}T[\d:.+-]+Z?$/.test(value)&&Number.isFinite(Date.parse(value))?value:null;
+}
 export function mapJob(value: unknown): Job {
   const v = record(value);
   const asset = record(v.asset);
@@ -17,9 +20,17 @@ export function mapJob(value: unknown): Job {
   if (seq < 0) return invalidResponse();
   return {
     id: uuid(v.id), assetId: uuid(asset.id), plan: string(v.plan_version), post, state: jobState(v.state), revision: integer(asset.revision), cursor: String(seq),
+    ...(typeof v.configuration_revision==='number'&&Number.isSafeInteger(v.configuration_revision)&&v.configuration_revision>0?{configurationRevision:v.configuration_revision}:{}),
+    ...(Object.hasOwn(v,'created_at')?{createdAt:timestamp(v.created_at)}:{}),
+    ...(Object.hasOwn(v,'updated_at')?{updatedAt:timestamp(v.updated_at)}:{}),
+    ...(Object.hasOwn(v,'finished_at')?{finishedAt:timestamp(v.finished_at)}:{}),
+    ...(Object.hasOwn(v,'cancel_requested_at')?{cancelRequestedAt:timestamp(v.cancel_requested_at)}:{}),
     imageStored: storageState === null ? null : storageState === 'stored', storageState,
     securityState: nullableText(security?.state), aiState: nullableText(dimensions?.ai),
-    ingestionState: nullableText(dimensions?.ingestion), previewAvailable: security?.preview_available === true,
+    ingestionState: storage?.exact_reused === true ? 'duplicate' : nullableText(dimensions?.ingestion), previewAvailable: security?.preview_available === true,
+    exactReused: storage?.exact_reused === true,
+    resolvedAssetId: storage?.resolved_asset_id == null ? null : uuid(storage.resolved_asset_id),
+    resolvedRevision: storage?.resolved_asset_revision == null ? null : integer(storage.resolved_asset_revision),
     partial: typeof v.partial === 'boolean' ? v.partial : null,
     missingEvidence: v.missing_evidence == null ? [] : array(v.missing_evidence).map(string),
     steps: v.steps == null ? null : array(v.steps).map((raw) => mapStep(raw, seq)),
@@ -41,7 +52,7 @@ export function createLiveJobsAPI(http: JsonClient): JobsAPI {
   }
   return {
     async listJobs(query, context) {
-      const result = record(await http.get('/v1/jobs', { limit: query.limit, cursor: query.cursor, state: query.state }, context));
+      const result = record(await http.get('/v1/jobs', { limit: query.limit, cursor: query.cursor, state: query.state, asset_id: query.assetId, revision: query.revision }, context));
       return { items: array(result.items).map(mapJob), nextCursor: nullableText(result.next_cursor), total: null };
     },
     async getJob(id, context) {

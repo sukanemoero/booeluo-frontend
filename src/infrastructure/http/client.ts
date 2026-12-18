@@ -14,6 +14,9 @@ export type WritableJsonClient = JsonClient & {
   patch(path: string, body: unknown, context?: RequestContext, options?: MutationOptions): Promise<unknown>;
   delete(path: string, context?: RequestContext, options?: MutationOptions): Promise<unknown>;
 };
+export type ManagedJsonClient = WritableJsonClient & {
+  put(path:string,body:unknown,context?:RequestContext,options?:MutationOptions):Promise<unknown>;
+};
 export function invalidResponse(): never { throw new AppError('unavailable', '後端回應格式不符。'); }
 export function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return invalidResponse();
@@ -29,12 +32,20 @@ export function uuid(value: unknown): string {
   return id;
 }
 export function unsupported(): never { throw new AppError('unsupported', '目前版本不支援此操作。'); }
+let runtimeNamespace: string | null = null;
+/** Bound once per document. Never rebind existing requests to another server. */
+export function bindRuntimeNamespace(id: string | undefined): void {
+  const prefix = id === undefined ? '' : '/connection-runtime/' + id;
+  if (id !== undefined && !/^[0-9a-f]{32}$/.test(id)) throw new Error('Invalid runtime namespace.');
+  if (runtimeNamespace !== null && runtimeNamespace !== prefix) throw new Error('Runtime changed; reload the document.');
+  runtimeNamespace = prefix;
+}
 export function apiPath(path: string, query?: Query): string {
-  if (!/^(?:\/v1\/[A-Za-z0-9/_-]+|\/health\/(?:live|ready))$/.test(path) || path.includes('//'))
+  if (!/^(?:\/v1\/[A-Za-z0-9/._-]+|\/health\/(?:live|ready))$/.test(path) || path.includes('//') || path.split('/').some(s=>s==='.'||s==='..'))
     throw new AppError('validation', '無效的 API 路徑。');
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query ?? {})) if (value !== undefined) params.set(key, String(value));
-  return path + (params.size ? '?' + params.toString() : '');
+  return (runtimeNamespace ?? '') + path + (params.size ? '?' + params.toString() : '');
 }
 const backendMessages: Readonly<Record<string, string>> = Object.freeze({
   plan_unavailable: '後端未開放此處理方案。請重新查詢可用方案。',
@@ -47,6 +58,10 @@ const backendMessages: Readonly<Record<string, string>> = Object.freeze({
   input_invalidated: '輸入已失效，不能直接重試。',
   job_not_retryable: '此任務目前不能重試。',
   job_finished: '任務已結束。',
+  connection_runtime_changed: '連線工作區已變更；請先保存本機資料並確認原伺服器的收據，再重新載入。舊請求不會轉送至新伺服器。',
+  connection_writes_in_progress: '仍有進行中的寫入或連線探測，暫不能套用。',
+  connection_reconciliation_required: '存在結果未知的寫入，請先在原伺服器確認結果。',
+  connection_revision_conflict: '連線設定已變更，請重新讀取。',
   reconcile_required: '請先確認外部儲存狀態，不要直接重送。',
   admin_writes_disabled: '本機管理寫入未啟用。請檢查 Gateway 啟動設定。',
   gateway_credential_unavailable: '本機 Gateway 尚未配置此操作所需的憑證。',
@@ -82,8 +97,8 @@ async function errorPayload(response: Response): Promise<unknown> {
   } catch { return undefined; }
   finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
 }
-export function createHttpClient(request: typeof fetch = fetch): WritableJsonClient {
-  async function call(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, query: Query | undefined, body: unknown, context?: RequestContext, idempotencyKey?: string): Promise<unknown> {
+export function createHttpClient(request: typeof fetch = fetch): ManagedJsonClient {
+  async function call(method: 'GET' | 'POST' | 'PATCH' | 'DELETE' | 'PUT', path: string, query: Query | undefined, body: unknown, context?: RequestContext, idempotencyKey?: string): Promise<unknown> {
     abortIfNeeded(context?.signal);
     const url = apiPath(path, query);
     const headers: Record<string, string> = { Accept: 'application/json' };
@@ -104,6 +119,7 @@ export function createHttpClient(request: typeof fetch = fetch): WritableJsonCli
     if (!response.ok) {
       throw responseError(response.status, await errorPayload(response), method !== 'GET' && response.status >= 500);
     }
+    if(response.status===204&&method==='DELETE'&&/^\/v1\/ai\/(connections|models|profiles|strategies)\/[a-z0-9._-]+$/.test(path))return null;
     if (response.headers.get('content-type')?.split(';')[0]?.trim() !== 'application/json') {
       if (method !== 'GET') throw new AppError('acceptance_unknown', '操作結果未知。');
       return invalidResponse();
@@ -118,6 +134,7 @@ export function createHttpClient(request: typeof fetch = fetch): WritableJsonCli
     get: (path, query, context) => call('GET', path, query, undefined, context),
     post: (path, body, context, options) => call('POST', path, options?.query, body, context, options?.idempotencyKey),
     patch: (path, body, context, options) => call('PATCH', path, options?.query, body, context, options?.idempotencyKey),
+    put: (path, body, context, options) => call('PUT', path, options?.query, body, context, options?.idempotencyKey),
     delete: (path, context, options) => call('DELETE', path, options?.query, undefined, context, options?.idempotencyKey),
   };
 }

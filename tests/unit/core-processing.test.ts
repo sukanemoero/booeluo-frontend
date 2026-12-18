@@ -55,7 +55,7 @@ test('gateway v4/v5 and writeback use strict upload allowlist; admin mutation ke
   assert.equal(classifyGatewayRoute('GET', `/v1/jobs/${jobId}/failures`)?.access, 'client');
   assert.equal(classifyGatewayRoute('POST', `/v1/jobs/${jobId}/failures`), null);
   assert.equal(classifyGatewayRoute('PATCH', '/v1/writeback/settings')?.access, 'admin');
-  assert.equal(classifyGatewayRoute('DELETE', '/v1/booru/posts/1'), null);
+  assert.equal(classifyGatewayRoute('DELETE', '/v1/booru/posts/1')?.operation, 'post-soft-delete');
 });
 test('bounded wire errors keep code/request ID but never raw messages', async () => {
   const requestId = jobId;
@@ -86,7 +86,7 @@ test('upload reconciliation retains the frozen plan, key and opt-out before rese
   try {
     const file = new File(['fixture'], 'fixture.png', { type: 'image/png' });
     queue.add([file], { tags: '', source: '', analyze: true, plan: 'p2-semantic-v5', externalTransferApproved: true, writebackOptOut: true });
-    queue.start(); await until(() => queue.getSnapshot().items[0]?.transfer === 'transfer_failed');
+    queue.confirm(queue.getSnapshot().items.filter(i=>i.transfer==='awaiting_confirmation').map(i=>i.id), { tags: '', source: '', analyze: true, plan: 'p2-semantic-v5', externalTransferApproved: true, writebackOptOut: true }, {enabled:true,defaultPlan:null,plans:[{version:'p2-semantic-v5',ai:true,available:true,reason:''}]}, true); await until(() => queue.getSnapshot().items[0]?.transfer === 'transfer_failed');
     const first = queue.getSnapshot().items[0]; assert.ok(first);
     queue.retry(first.id); await until(() => queue.getSnapshot().items[0]?.acceptance === 'staged');
     assert.equal(lookups, 1); assert.equal(intents.length, 2); assert.equal(intents[0], intents[1]); assert.equal(intents[1]?.plan, 'p2-semantic-v5'); assert.equal(intents[1]?.writebackOptOut, true);

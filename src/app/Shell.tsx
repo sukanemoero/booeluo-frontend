@@ -7,6 +7,7 @@ import { t } from '../shared/text.ts';
 import { Link, useNavigate } from '../shared/navigation.tsx';
 import { Icon, type IconName } from '../shared/ui/Icon.tsx';
 import { useInformationDensity } from '../shared/ui/Information.tsx';
+import { parseRoute } from './route.ts';
 type NavItem = { path: string; label: string; icon: IconName };
 export function Shell({ config, status, location, children, uploadPanel }: { config: RuntimeConfig; status: StatusController; location: string; children: ReactNode; uploadPanel: ReactNode }) {
   const navigate = useNavigate();
@@ -18,9 +19,10 @@ export function Shell({ config, status, location, children, uploadPanel }: { con
   const dialog = useRef<HTMLDialogElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
   const groups: { label: string; items: NavItem[] }[] = [
-    { label: 'LIBRARY', items: [{ path: '/posts', label: t.posts, icon: 'grid' }, ...(config.modules.upload.enabled ? [{ path: '/upload', label: t.upload, icon: 'upload' as const }] : []), { path: '/tags', label: t.tags, icon: 'tag' }, { path: '/pools', label: t.pools, icon: 'folder' }, { path: '/history', label: '上傳歷史', icon: 'clock' }] },
-    ...(config.modules.search.enabled ? [{ label: 'EXPLORE', items: [{ path: '/search', label: t.search, icon: 'search' as const }] }] : []),
-    { label: 'WORKSPACE', items: [...(config.modules.jobs.enabled ? [{ path: '/jobs', label: t.jobs, icon: 'jobs' as const }] : []), { path: '/system', label: t.system, icon: 'server' }, { path: '/settings', label: t.settings, icon: 'settings' }] },
+    { label: 'LIBRARY', items: [{ path: '/posts', label: t.posts, icon: 'grid' }, { path: '/favorites', label: '收藏', icon: 'heart' }, { path: '/tags', label: t.tags, icon: 'tag' }, { path: '/pools', label: t.pools, icon: 'folder' }] },
+    { label: 'DISCOVER', items: [...(config.modules.search.enabled ? [{ path: '/search', label: t.search, icon: 'search' as const }] : []), {path:'/graph',label:'知識圖譜',icon:'search'}, {path:'/atlas',label:'向量地圖',icon:'grid'}] },
+    { label: 'WORKSPACE', items: [...(config.modules.upload.enabled ? [{ path: '/upload', label: t.upload, icon: 'upload' as const }] : []), ...(config.modules.jobs.enabled ? [{ path: '/jobs', label: 'Processing', icon: 'jobs' as const }] : []), {path:'/review',label:'審核中心',icon:'jobs'}, { path: '/history', label: '上傳歷史', icon: 'clock' }] },
+    { label: 'SYSTEM', items: [{ path: '/system', label: t.system, icon: 'server' }, { path: '/settings', label: t.settings, icon: 'settings' }] },
   ];
   function close() { setMobile(false); }
   useEffect(() => {
@@ -36,19 +38,20 @@ export function Shell({ config, status, location, children, uploadPanel }: { con
       <Link className="brand" href="/posts" onClick={close}><span className="brand-mark">b</span><span>{config.app.name}<small>PRIVATE COLLECTION</small></span></Link>
       <nav aria-label="Main navigation">{groups.map((group) => <section className="nav-group" key={group.label}>
         <h2>{group.label}</h2>
-        {group.items.map((item) => <Link key={item.path} href={item.path} onClick={close} className={`nav-item ${location.split('?')[0] === item.path || (item.path === '/posts' && (location.startsWith('/posts/') || location.startsWith('/asset/'))) || (item.path === '/jobs' && location.startsWith('/jobs/')) || (item.path === '/pools' && location.startsWith('/pools/')) ? 'active' : ''}`} aria-current={location.split('?')[0] === item.path ? 'page' : undefined}>
+        {group.items.map((item) => <Link key={item.path} href={item.path} onClick={close} className={`nav-item ${location.split('?')[0] === item.path || (item.path === '/system' && location.split('?')[0] === '/system/connection') || (item.path === '/posts' && (location.startsWith('/posts/') || location.startsWith('/asset/'))) || (item.path === '/jobs' && location.startsWith('/jobs/')) || (item.path === '/pools' && location.startsWith('/pools/')) ? 'active' : ''}`} aria-current={location.split('?')[0] === item.path ? 'page' : undefined}>
           <Icon name={item.icon} /><span>{item.label}</span>{item.path === '/upload' && <span className="nav-plus">+</span>}
         </Link>)}
       </section>)}</nav>
       <div className="sidebar-bottom"><span className="workspace-avatar">L</span><span>Local workspace<small>{offlineMode ? 'Offline / no account' : 'Live / local gateway'}</small></span><span className="subtle-dot" /></div>
     </>;
   }
-  const banner = offlineMode ? { text: t.offlineBanner, label: 'OFFLINE MODE' }
-    : snapshot.state === 'offline' ? { text: snapshot.checking ? '正在重新確認後端連線。' : '目前無法連接後端 API；將定期重新檢查。', label: 'BACKEND OFFLINE' }
-    : snapshot.state === 'degraded' ? { text: '後端已回應，但部分功能受限或尚未確認。', label: 'DEGRADED' }
-    : snapshot.state === 'unknown' ? { text: snapshot.checking ? '正在檢查後端服務。' : '尚未確認後端狀態，請查看系統診斷。', label: 'CHECKING / UNKNOWN' }
+  const routePage=parseRoute(location).page;
+  const banner = offlineMode ? '離線模式'
+    : snapshot.state === 'offline' ? '後端未連線'
+    : snapshot.state === 'degraded' ? '後端部分功能受限'
+    : snapshot.state === 'unknown' ? (snapshot.checking ? '正在檢查後端' : '尚未確認後端狀態')
     : null;
-  return <div className="app-shell" data-information-density={density}>
+  return <div className="app-shell" data-information-density={density} data-image-workspace={routePage==='post'||routePage==='asset'}>
     <a className="skip-link" href="#main-content">{t.skip}</a>
     <aside className="sidebar">{nav()}</aside>
     <dialog ref={dialog} className="mobile-dialog" aria-label={t.menu} onClose={() => { setMobile(false); menuButton.current?.focus(); }} onClick={(event) => { if (event.target === event.currentTarget) close(); }}><div className="mobile-sidebar"><button className="icon-button mobile-close" aria-label={t.close} onClick={close}><Icon name="close" /></button>{nav()}</div></dialog>
@@ -58,7 +61,7 @@ export function Shell({ config, status, location, children, uploadPanel }: { con
         <form className="header-search" onSubmit={search}><Icon name="search" /><label className="sr-only" htmlFor="header-search">{t.nativeSearch}</label><input id="header-search" type="search" maxLength={1024} value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t.searchPlaceholder} /><button className="icon-button" aria-label={t.submitSearch}><Icon name="arrow" /></button></form>
         <Link className="header-status-link" href="/system"><ServerStatus status={status} compact /></Link>
       </header>
-      {banner && <div className={`offline-banner connection-banner banner-${offlineMode ? 'offline' : snapshot.state}`} role="status"><Icon name={offlineMode || snapshot.state === 'offline' ? 'offline' : 'server'} /><span>{banner.text}</span><span className="banner-label">{banner.label}</span></div>}
+      {banner && <div className={`offline-banner connection-banner banner-${offlineMode ? 'offline' : snapshot.state}`}><Icon name={offlineMode || snapshot.state === 'offline' ? 'offline' : 'server'} /><span role="status">{banner}</span>{!offlineMode && routePage !== 'connection' && <Link className="button small-button connection-banner-action" href="/system/connection"><Icon name="gear" />連線設定<Icon name="arrow" /></Link>}</div>}
       <main id="main-content" tabIndex={-1} className="main-content">{children}</main>{uploadPanel}
     </div>
   </div>;

@@ -51,12 +51,19 @@ test('local deep search sends a bounded window but no query text and needs no pr
 
 test('nonlocal deep search still needs explicit consent; catalog cannot admit it silently', async () => {
   let reads = 0, posts = 0;
-  const api = createLiveTextSearch({ async get() { reads++; return rawCatalog; }, async post() { posts++; return { candidate_set: { id, candidates: [], ranking: [] } }; } });
+  let enabled: boolean | undefined;
+  const api = createLiveTextSearch({ async get(path) { reads++; return path === '/v1/system/ai' ? { enabled, search: {} } : rawCatalog; }, async post() { posts++; return { candidate_set: { id, candidates: [], ranking: [] } }; } });
   const query = { mode: 'adaptive', text: 'night', adaptive: { intent: 'comprehensive', candidate_window: 128 }, limit: 40 } as const;
   await assert.rejects(api.run(query, false));
   assert.deepEqual([reads, posts], [0, 0]);
+  await assert.rejects(api.run(query, true));
+  assert.deepEqual([reads, posts], [2, 0]);
+  enabled = false;
+  await assert.rejects(api.run(query, true));
+  assert.deepEqual([reads, posts], [4, 0]);
+  enabled = true;
   await api.run(query, true);
-  assert.deepEqual([reads, posts], [1, 1]);
+  assert.deepEqual([reads, posts], [6, 1]);
 });
 
 test('only adaptive retrieval bounds are displayed as integer indices; retain backend order and ties', () => {

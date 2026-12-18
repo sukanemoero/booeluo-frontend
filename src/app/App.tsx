@@ -2,10 +2,13 @@ import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react
 import { useLocation, useNavigate } from '../shared/navigation.tsx';
 import { DisabledPage, Loading, NotFound } from '../shared/ui/common.tsx';
 import { ErrorBoundary } from '../shared/ui/ErrorBoundary.tsx';
+import { ViewerRouteFrame,ViewerBackLink } from '../features/image-viewer/ui.ts';
+import { RecoveryProvider,ProcessingWorkspace } from '../features/image-recovery/ui.ts';
 import { InformationDensityProvider } from '../shared/ui/Information.tsx';
 import { browserStorage, readTheme, resetTheme, writeTheme, type Theme } from '../infrastructure/preferences/theme.ts';
 import { UploadPanel } from '../features/upload/ui.ts';
-import type { ContentRatingDisplay } from '../features/library/index.ts';
+import { deletionVisibility,emptyDeletionRecords,type ContentRatingDisplay } from '../features/library/index.ts';
+import type { Job } from '../features/jobs/index.ts';
 import { Shell } from './Shell.tsx';
 import { SettingsPage } from './SettingsPage.tsx';
 import type { AppScope } from './composition.ts';
@@ -23,26 +26,52 @@ const LiveSearchPage = lazy(() => import('../features/search/ui.ts').then((m) =>
 const LiveAnalysisPanel = lazy(() => import('../features/analysis/ui.ts').then((m) => ({ default: m.LiveAnalysisPanel })));
 const AnalysisPanel = lazy(() => import('../features/analysis/ui.ts').then((m) => ({ default: m.AnalysisPanel })));
 const JobsPage = lazy(() => import('../features/jobs/ui.ts').then((m) => ({ default: m.JobsPage })));
+const ProcessingAdvancedControls = lazy(()=>import('../features/analysis/ui.ts').then(m=>({default:m.ProcessingAdvancedControls})));
 const JobDetailPage = lazy(() => import('../features/jobs/ui.ts').then((m) => ({ default: m.JobDetailPage })));
+const ConnectionPage = lazy(() => import('../features/connection/ui.ts').then(m => ({ default: m.ConnectionPage })));
 const SystemPage = lazy(() => import('../features/system/ui.ts').then((m) => ({ default: m.SystemWorkspace })));
+const GraphPage = lazy(()=>import('../features/graph/ui.ts').then(m=>({default:m.GraphPage})));
+const AtlasPage = lazy(()=>import('../features/atlas/ui.ts').then(m=>({default:m.AtlasPage})));
+const ReviewPage = lazy(()=>import('../features/review/ui.ts').then(m=>({default:m.ReviewPage})));
+const noDeletionSubscribe=()=>()=>{};
+const noDeletionSnapshot=()=>emptyDeletionRecords;
 export function App({ scope }: { scope: AppScope }) {
   const location = useLocation();
   const navigate = useNavigate();
   const route = parseRoute(location);
   const { config } = scope;
   const health = useSyncExternalStore(scope.status.subscribe, scope.status.getSnapshot);
+  const deletionRecords=useSyncExternalStore(scope.deletion?.subscribe??noDeletionSubscribe,scope.deletion?.getSnapshot??noDeletionSnapshot);
   const [theme, setTheme] = useState<Theme>(() => readTheme(config.app.theme, browserStorage()));
   // In-memory display preference; theme remains the only persisted preference.
   const [ratingDisplay, setRatingDisplay] = useState<ContentRatingDisplay>('show');
   const ratingDisplayProps = { ratingDisplay, onRatingDisplayChange: setRatingDisplay };
   useEffect(() => {
-    void scope.status.check();
-    if (config.dataSource.mode !== 'live') return;
-    const refresh = () => { if (!scope.status.getSnapshot().checking) void scope.status.check(); };
+    if (config.dataSource.mode !== 'live') {
+      void scope.status.check();
+      return () => scope.status.cancelCheck();
+    }
+    const refresh = () => {
+      if (document.hidden || !navigator.onLine) {
+        scope.status.cancelCheck();
+      } else if (!scope.status.getSnapshot().checking) {
+        void scope.status.check();
+      }
+    };
+    refresh();
     const timer = window.setInterval(refresh, 15000);
     window.addEventListener('online', refresh);
+    window.addEventListener('offline', refresh);
     window.addEventListener('focus', refresh);
-    return () => { window.clearInterval(timer); window.removeEventListener('online', refresh); window.removeEventListener('focus', refresh); };
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('online', refresh);
+      window.removeEventListener('offline', refresh);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+      scope.status.cancelCheck();
+    };
   }, [scope.status, config.dataSource.mode]);
   useEffect(() => { if (route.page === 'home') navigate(config.app.initialRoute, true); }, [route.page, config.app.initialRoute, navigate]);
   useEffect(() => {
@@ -53,28 +82,35 @@ export function App({ scope }: { scope: AppScope }) {
   }, [theme]);
   useEffect(() => { document.title = `${config.app.name} / ${config.dataSource.mode === 'offline' ? 'Offline' : 'Live'}`; }, [config.app.name, config.dataSource.mode]);
   function changeTheme(next: Theme) { setTheme(next); writeTheme(next, browserStorage()); }
-  function page() {
+  function renderJob(job:Job,onBusyChange:(busy:boolean)=>void,onChanged:()=>void){return <ErrorBoundary><Suspense fallback={<Loading/>}><JobDetailPage key={job.id} api={scope.jobs} events={scope.events} id={job.id} expected={job} embedded onBusyChange={onBusyChange} onChanged={onChanged} maintenance={scope.jobMaintenance} adminWrites={scope.adminWrites} ratingDisplay={ratingDisplay} deletion={scope.deletion}/></Suspense></ErrorBoundary>;}
+  function page(location: string) {
+    const route = parseRoute(location);
     switch (route.page) {
       case 'home': return <Loading />;
       case 'posts':
-      case 'favorites': return <PostsPage key={location} api={scope.library} limit={config.modules.library.pageSize} tags={route.tags} favorites={route.page === 'favorites'} canUpload={config.modules.upload.enabled} initialSize={config.modules.library.thumbnailSize} {...ratingDisplayProps} />;
+      case 'favorites': return <PostsPage key={location} api={scope.library} limit={config.modules.library.pageSize} tags={route.tags} favorites={route.page === 'favorites'} canUpload={config.modules.upload.enabled} initialSize={config.modules.library.thumbnailSize} {...ratingDisplayProps} deletion={scope.deletion} />;
       case 'post': {
         const ref = { instanceId: route.instanceId, postId: route.postId };
-        return <PostDetailPage key={location} api={scope.library} refId={ref} {...ratingDisplayProps} analysis={scope.liveAnalysis ? <LiveAnalysisPanel api={scope.liveAnalysis} post={ref} /> : scope.analysis ? <AnalysisPanel api={scope.analysis} post={ref} /> : null} />;
+        return <PostDetailPage key={location} api={scope.library} refId={ref} ratingDisplay={ratingDisplay} deletion={scope.deletion} favoritedBy={scope.favoritedBy} hasLiveAnalysis={!!scope.liveAnalysis} readImage={scope.assetViewer} analysis={(tab,asset)=>scope.liveAnalysis?<LiveAnalysisPanel key={asset?asset.assetId+':'+asset.contentRevision:'none'} api={scope.liveAnalysis} asset={asset} tab={tab} ratingDisplay={ratingDisplay} corrections={scope.corrections} readImage={scope.assetViewer} deletion={scope.deletion}/>:scope.analysis&&tab==='evidence'?<AnalysisPanel api={scope.analysis} post={ref}/>:null} />;
       }
       case 'tags': return <TagsPage api={scope.library} limit={config.modules.library.pageSize} />;
       case 'pools': return <PoolsPage api={scope.library} limit={config.modules.library.pageSize} />;
-      case 'pool': return <PoolDetailPage key={route.id} id={route.id} api={scope.library} initialSize={config.modules.library.thumbnailSize} {...ratingDisplayProps}/>;
-      case 'asset': return scope.liveAnalysis ? <AssetDetailPage key={location} api={scope.liveAnalysis} id={route.id} revision={route.revision}/> : <DisabledPage/>;
+      case 'pool': return <PoolDetailPage key={route.id} id={route.id} api={scope.library} initialSize={config.modules.library.thumbnailSize} {...ratingDisplayProps} deletion={scope.deletion}/>;
+      case 'asset': return scope.liveAnalysis ? <AssetDetailPage key={location} library={scope.library} readImage={scope.assetViewer} api={scope.liveAnalysis} id={route.id} revision={route.revision} deletion={scope.deletion} ratingDisplay={ratingDisplay} corrections={scope.corrections}/> : <DisabledPage/>;
       case 'history': return <HistoryPage api={scope.library} limit={config.modules.library.pageSize} />;
-      case 'upload': return config.modules.upload.enabled ? <UploadPage queue={scope.queue} api={scope.upload} config={config.modules.upload} analysisEnabled={config.modules.analysis.enabled} planCatalog={health.uploadPlans ?? null} /> : <DisabledPage />;
-      case 'search': return scope.liveSearch ? <LiveSearchPage key={location} api={scope.liveSearch} library={scope.library} limit={config.modules.search.pageSize} location={location} /> : scope.search ? <SearchPage api={scope.search} /> : <DisabledPage />;
-      case 'jobs': return config.modules.jobs.enabled ? <JobsPage api={scope.jobs} limit={config.modules.jobs.pageSize} /> : <DisabledPage />;
-      case 'job': return config.modules.jobs.enabled ? <JobDetailPage key={route.jobId} api={scope.jobs} events={scope.events} id={route.jobId} /> : <DisabledPage />;
-      case 'system': return <SystemPage status={scope.status} operations={scope.operations} />;
-      case 'settings': return <SettingsPage config={config} theme={theme} onTheme={changeTheme} onReset={() => { resetTheme(browserStorage()); setTheme(config.app.theme); }} />;
+      case 'upload': return config.modules.upload.enabled ? <UploadPage queue={scope.queue} api={scope.upload} config={config.modules.upload} analysisEnabled={config.modules.analysis.enabled} planCatalog={health.uploadPlans ?? null} readReceiptJob={scope.jobs.getJob} readImage={scope.assetViewer} ratingDisplay={ratingDisplay} deletion={scope.deletion} /> : <DisabledPage />;
+      case 'search': return scope.liveSearch ? <LiveSearchPage key={location} api={scope.liveSearch} library={scope.library} limit={config.modules.search.pageSize} location={location} assetViewer={scope.assetViewer} ratingDisplay={ratingDisplay} deletion={scope.deletion} /> : scope.search ? <SearchPage api={scope.search} /> : <DisabledPage />;
+      case 'jobs': return config.modules.jobs.enabled ? <JobsPage renderJob={renderJob} api={scope.jobs} limit={config.modules.jobs.pageSize} assetViewer={scope.assetViewer} ratingDisplay={ratingDisplay} deletion={scope.deletion} /> : <DisabledPage />;
+      case 'processing': return config.modules.jobs.enabled?<ProcessingWorkspace key={location} assetId={route.assetId} revision={route.revision} back={<ViewerBackLink fallbackHref='/jobs' returnLabel='返回圖片檢視'>返回 Processing</ViewerBackLink>} renderJob={renderJob} readImage={scope.assetViewer} ratingDisplay={ratingDisplay} locallyBlocked={deletionVisibility(deletionRecords,null,route.assetId)!=='visible'} {...(scope.liveAnalysis?{renderAdvanced:(onBusyChange:(busy:boolean)=>void,onChanged:()=>void)=><Suspense fallback={<Loading/>}><ProcessingAdvancedControls api={scope.liveAnalysis!} id={route.assetId} revision={route.revision} onBusyChange={onBusyChange} onChanged={onChanged}/></Suspense>}: {})}/>:<DisabledPage/>;
+      case 'job': return config.modules.jobs.enabled ? <JobDetailPage key={location} initialTab={route.tab} api={scope.jobs} events={scope.events} id={route.jobId} maintenance={scope.jobMaintenance} adminWrites={scope.adminWrites} assetViewer={scope.assetViewer} ratingDisplay={ratingDisplay} deletion={scope.deletion} /> : <DisabledPage />;
+      case 'graph': return <GraphPage key={location} initialNode={route.node} adminWrites={scope.adminWrites} api={scope.deferred.graph.kind==='implemented'?scope.deferred.graph.port:null}/>;
+      case 'atlas': return <AtlasPage adminWrites={scope.adminWrites} api={scope.deferred.atlas.kind==='implemented'?scope.deferred.atlas.port:null}/>;
+      case 'review': return <ReviewPage api={scope.deferred.review.kind==='implemented'?scope.deferred.review.port:null} adminWrites={scope.adminWrites} graph={scope.deferred.graph.kind==='implemented'?scope.deferred.graph.port:null} assetViewer={scope.assetViewer} ratingDisplay={ratingDisplay} deletion={scope.deletion}/>;
+      case 'system': return <SystemPage status={scope.status} operations={scope.operations} maintenance={scope.operationsMaintenance} managedAI={scope.managedAI} capabilityCatalog={scope.capabilities} />;
+      case 'connection': return <ConnectionPage api={scope.connection} getApplyBlock={scope.connectionApplyBlock} health={health.state} checking={health.checking} checkedAt={health.checkedAt} />;
+      case 'settings': return <SettingsPage config={config} theme={theme} onTheme={changeTheme} {...ratingDisplayProps} onReset={() => { resetTheme(browserStorage()); setTheme(config.app.theme); }} />;
       case 'not-found': return <NotFound />;
     }
   }
-  return <InformationDensityProvider><Shell config={config} status={scope.status} location={location} uploadPanel={config.modules.upload.enabled ? <UploadPanel queue={scope.queue} /> : null}><ErrorBoundary key={route.page}><Suspense fallback={<Loading />}>{page()}</Suspense></ErrorBoundary></Shell></InformationDensityProvider>;
+  return <RecoveryProvider api={scope.recovery} enabled={config.modules.jobs.enabled}><InformationDensityProvider><Shell config={config} status={scope.status} location={location} uploadPanel={config.modules.upload.enabled && route.page !== 'upload' ? <UploadPanel queue={scope.queue} /> : null}><ViewerRouteFrame renderPage={path=><ErrorBoundary key={parseRoute(path).page}><Suspense fallback={<Loading />}>{page(path)}</Suspense></ErrorBoundary>}/></Shell></InformationDensityProvider></RecoveryProvider>;
 }

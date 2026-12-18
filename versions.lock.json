@@ -1,0 +1,24 @@
+{
+  "verifiedUpstream": "2026-12-15",
+  "node": {
+    "version": "26.15.0",
+    "image": "docker.io/library/node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818"
+  },
+  "caddy": {
+    "version": "2.11.9",
+    "image": "docker.io/library/caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0"
+  },
+  "corepack": "0.37.0",
+  "yarn": "4.19.0",
+  "age": {
+    "version": "1.4.0",
+    "linux": {
+      "amd64": "63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd",
+      "arm64": "2d6f8a8c3eb30f365103993601a71fce71e57eeccf6a4c43c42192f899eab436"
+    }
+  },
+  "javascript": {
+    "source": "package.json and yarn.lock",
+    "upgradeStatus": "Deferred: regenerate using pinned Yarn and verify major-version compatibility; registry inaccessible in editing environment."
+  }
+}

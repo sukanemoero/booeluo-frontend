@@ -29,6 +29,7 @@ try {
     const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
     if (url.pathname === '/runtime-config.json') return json({ ...config, dataSource: { mode: 'live' } });
     if (url.pathname === '/v1/search/spaces') return json(catalog);
+    if (url.pathname === '/v1/system/ai') return json({ enabled: true, search: { text_query: true, space_id: space, query_profile_id: profile, rerank_profile_id: 'ranker' } });
     if (url.pathname === `/v1/search/sets/${id}` && req.method() === 'GET') return json(set);
     if (req.method() === 'POST' && url.pathname.startsWith('/v1/search/')) {
       requests.push({ path: url.pathname, body: req.postDataJSON() });
@@ -53,7 +54,17 @@ try {
   assert.equal(requests[0].body.top_k, config.modules.search.pageSize);
   assert.deepEqual(await page.locator('.search-index strong').allInnerTexts(), ['83', '61']);
   assert.ok(!(await page.locator('.search-result-grid').innerText()).includes('0.182412345'));
-  await page.getByRole('button', { name: '查看搜尋結果 1 的排序證據' }).click();
+  const resultLinks=page.locator('.search-result-grid [data-thumbnail-target]');
+  await resultLinks.first().focus();
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await resultLinks.nth(1).evaluate(el=>document.activeElement===el),true);
+  await page.keyboard.press('ArrowLeft');
+  assert.equal(await resultLinks.first().evaluate(el=>document.activeElement===el),true);
+  const evidenceButton=page.getByRole('button', { name: '查看搜尋結果 1 的排序證據' });
+  await evidenceButton.focus();
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await evidenceButton.evaluate(el=>document.activeElement===el),true,'evidence button owns its focus');
+  await page.keyboard.press('Enter');
   await page.locator('dialog.search-evidence-dialog[open]').waitFor();
   await page.locator('dialog.search-evidence-dialog').getByText('0.8342', { exact: true }).waitFor();
   await page.keyboard.press('Escape');
@@ -77,7 +88,8 @@ try {
   const before = requests.length;
   await page.getByRole('button', { name: '以圖搜圖', exact: true }).click();
   await page.getByRole('button', { name: '從圖庫選擇', exact: true }).click();
-  await page.getByRole('button', { name: '使用 Post #1 作為搜尋來源' }).click();
+  await page.getByRole('button', { name: '使用 Post #1 作為搜尋來源' }).focus();
+  await page.keyboard.press('Enter');
   assert.equal(requests.length, before);
   await submit.click();
   await page.waitForFunction(() => !document.querySelector('.search-refined button[type="submit"]')?.disabled);

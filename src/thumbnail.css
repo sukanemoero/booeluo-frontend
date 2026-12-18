@@ -1,0 +1,115 @@
+/* A preview's outer box owns dimensions; pixels, placeholders and links
+ * cannot grow/shrink it. Feature layouts select the actual size or ratio. */
+:where(.thumbnail-frame) {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.thumbnail-frame > img,
+.thumbnail-frame > .thumbnail-link > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  display: block;
+  object-fit: contain;
+}
+.thumbnail-frame > .thumbnail-link {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: inherit;
+}
+.thumbnail-link:focus-visible::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  background: var(--focus-marker);
+  pointer-events: none;
+}
+@media(forced-colors:active){
+  .thumbnail-link:focus-visible::after{background:Highlight;forced-color-adjust:none}
+  .thumbnail-link:focus-visible{outline-offset:-2px}
+}
+
+/* Card interaction belongs to the preview frame, not the metadata block.
+ * Explicit targets are native links/buttons; a blocked static tile is not
+ * made focusable. The overlay ring stays above opaque image pixels. */
+[data-thumbnail-target] {
+  -webkit-tap-highlight-color: transparent;
+}
+[data-thumbnail-target]:focus-visible {
+  background-color: transparent;
+  outline: none;
+  box-shadow: none;
+  text-decoration: none;
+}
+[data-thumbnail-target] > :is(.post-placeholder,.related-thumb) {
+  position: relative;
+  overflow: hidden;
+  transition: transform var(--motion-controls-duration) var(--motion-easing-standard) var(--motion-controls-delay);
+  transform-origin: center;
+}
+[data-thumbnail-target] > :is(.post-placeholder,.related-thumb)::after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  border: 2px solid transparent;
+  border-radius: inherit;
+  pointer-events: none;
+  transition: border-color var(--motion-controls-duration) var(--motion-easing-ease-out) var(--motion-controls-delay);
+}
+@media (hover: hover) {
+  [data-thumbnail-target]:not(:disabled,[aria-disabled=true]):hover > :is(.post-placeholder,.related-thumb)::after {
+    border-color: color-mix(in srgb,var(--focus-marker) 55%,transparent);
+  }
+}
+[data-thumbnail-target]:not(:disabled,[aria-disabled=true]):active > :is(.post-placeholder,.related-thumb) {
+  transform: scale(.98);
+  transition-duration: var(--motion-controls-press);
+  transition-delay: var(--motion-none);
+}
+[data-thumbnail-target]:is(:focus-visible,[aria-selected=true],[aria-pressed=true]) > :is(.post-placeholder,.related-thumb)::after {
+  border-color: var(--focus-marker);
+  transition-duration: var(--motion-none);
+  transition-delay: var(--motion-none);
+}
+[data-thumbnail-target]:focus-visible > :is(strong,.related-thumb-label),
+.search-result-card:has(> [data-thumbnail-target]:focus-visible) .search-rank {
+  color: var(--focus-marker);
+}
+/* Persistent selection is only styled if a real selection widget supplies
+ * its own selected/pressed state. Ordinary navigation never sets it. */
+[data-thumbnail-target]:is([aria-selected=true],[aria-pressed=true]) > :is(.post-placeholder,.related-thumb)::before {
+  content: '';
+  position: absolute;
+  z-index: 2;
+  inset: 5px 5px auto auto;
+  width: 8px;
+  height: 8px;
+  border: 1px solid var(--bg);
+  border-radius: 50%;
+  background: var(--focus-marker);
+  pointer-events: none;
+}
+:root[data-motion-controls=false] [data-thumbnail-target]:active > :is(.post-placeholder,.related-thumb),
+:root[data-motion-enabled=false] [data-thumbnail-target]:active > :is(.post-placeholder,.related-thumb) {
+  transform: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-thumbnail-target]:active > :is(.post-placeholder,.related-thumb) { transform: none; }
+}
+@media (forced-colors: active) {
+  [data-thumbnail-target]:focus-visible > :is(.post-placeholder,.related-thumb)::after {
+    border-color: Highlight;
+    forced-color-adjust: none;
+  }
+}

@@ -10,14 +10,17 @@ write test requires them. Never use a real image collection for acceptance.
 
 ## 1. Start and verify the workspace
 
-Select the local Live Mode configuration explicitly, preserving the existing
-private backend/token settings. Verify the backend with the documented read
-probes, then start the frontend:
+Complete [Getting started](../README.md#getting-started) to create ignored
+local files, then edit `conf/frontend.local.yaml` to configure the actual
+backend address and token paths as described in
+[Configuration](configuration.md#configure-live-mode). Preserve existing
+private settings; never modify the tracked template. Verify the backend
+with the documented read probes, then start the frontend:
 
 ```bash
 export BOOELUO_WEB_CONFIG_FILE=./conf/frontend.local.yaml
-corepack yarn config:check
-corepack yarn dev
+corepack yarn config:check --live
+corepack yarn dev --live
 ```
 
 Confirm the effective API address, service health, required role heartbeats,
@@ -86,7 +89,7 @@ reads and rejects admin mutations. With an isolated trusted loopback gateway,
 restart explicitly with:
 
 ```bash
-BOOELUO_WEB_ADMIN_WRITES=1 corepack yarn dev
+BOOELUO_WEB_ADMIN_WRITES=1 corepack yarn dev --live
 ```
 
 Verify same-origin enforcement, explicit confirmation, record freshness checks

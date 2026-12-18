@@ -27,15 +27,15 @@ const item = () => makeQueueItem(file, selection, config, '1', false);
 test('YAML baseline equals legacy JSON; reject duplicate keys, aliases and prototype keys', () => {
   const yaml = readFileSync(new URL('../../conf/frontend.yaml', import.meta.url), 'utf8');
   const json = JSON.parse(readFileSync(new URL('../../conf/frontend.json', import.meta.url), 'utf8'));
-  assert.deepEqual(JSON.parse(JSON.stringify(parseConfigYaml(yaml))), json);
+  assert.deepEqual({ ...JSON.parse(JSON.stringify(parseConfigYaml(yaml))), dataSource: { mode: 'offline' } }, json);
   for (const bad of ['a: 1\na: 2', 'a: &x 1\nb: *x', '__proto__: 1', 'a: !tag foo', 'a: |\n  text', 'a:\n\tb: 1', 'a: 1\n  b: 2']) assert.throws(() => parseConfigYaml(bad));
 });
 test('private YAML backend settings never enter public configuration; shell wins', () => {
   const dir = mkdtempSync(path.join(os.tmpdir(),'booeluo-yaml-'));
   try {
-    const source = readFileSync(new URL('../../conf/frontend.yaml', import.meta.url), 'utf8').replace('mode: offline','mode: live');
+    const source = readFileSync(new URL('../../conf/frontend.yaml', import.meta.url), 'utf8');
     writeFileSync(path.join(dir,'local.yaml'),source+'\nbackend:\n  url: http://127.0.0.1:46273\n  clientTokenFile: /private/sentinel-token-path\n');
-    const {config, gatewayEnv} = readLaunchConfig(resolveLaunch({}, { BOOELUO_WEB_CONFIG_FILE: 'local.yaml' }),dir,{ BOOELUO_API_URL:'http://127.0.0.1:48000', BOOELUO_WEB_ADMIN_WRITES:'1' });
+    const {config, gatewayEnv} = readLaunchConfig(resolveLaunch({}, { BOOELUO_WEB_CONFIG_FILE: 'local.yaml' }),dir,{ BOOELUO_API_URL:'http://127.0.0.1:48000', BOOELUO_WEB_ADMIN_WRITES:'1' },true);
     assert.equal(config.dataSource.mode,'live'); assert.equal(gatewayEnv.BOOELUO_API_URL,'http://127.0.0.1:48000'); assert.equal(gatewayEnv.BOOELUO_API_CLIENT_TOKEN_FILE,'/private/sentinel-token-path'); assert.ok(!JSON.stringify(config).includes('sentinel')); assert.ok(!Object.hasOwn(config,'backend')); assert.equal(gatewayEnv.BOOELUO_WEB_ADMIN_WRITES,'1'); assert.ok(!JSON.stringify(config).includes('ADMIN_WRITES')); assert.throws(()=>readLaunchConfig(resolveLaunch({}, { BOOELUO_WEB_CONFIG_FILE: 'local.yaml' }),dir,{ BOOELUO_WEB_ADMIN_WRITES:'yes' }));
   } finally { rmSync(dir,{recursive:true,force:true}); }
 });
@@ -89,13 +89,13 @@ test('accepted job snapshot drives queue, not a simulated timer or another submi
   const receipt: UploadReceipt={idempotencyKey:'fixture',jobId:uuid,assetId:asset,revision:1,plan:'p1-storage-v2',state:'queued',storageState:null,externalTransfer:null}; let submits=0;
   const api: UploadAPI={submit:async()=>{submits++;return receipt;},lookupReceipt:async()=>null,listReceipts:async()=>({items:[],total:null,nextCursor:null})};
   const q=new LiveUploadQueue(config,api,async()=>({id:uuid,assetId:asset,plan:'p1-storage-v2',state:'succeeded',cursor:'2',post:{instanceId:'test',postId:'42'},storageState:'stored',securityState:'passed',aiState:'disabled',previewAvailable:true,steps:[{name:'ingest',state:'succeeded'}]}));
-  try { q.add([file],{...selection,analyze:false}); q.start(); for(let i=0;i<25 && q.getSnapshot().items[0]?.jobState!=='succeeded';i++) await new Promise(r=>setTimeout(r,10)); const row=q.getSnapshot().items[0]; assert.ok(row); assert.equal(row.ingestion,'stored'); assert.equal(row.security,'passed'); assert.equal(safePreview(row),`/v1/assets/${asset}/media/preview`); assert.equal(submits,1); }
+  try { q.add([file],{...selection,analyze:false}); q.confirm(q.getSnapshot().items.filter(i=>i.transfer==='awaiting_confirmation').map(i=>i.id), {...selection,analyze:false}, null, false); for(let i=0;i<25 && q.getSnapshot().items[0]?.jobState!=='succeeded';i++) await new Promise(r=>setTimeout(r,10)); const row=q.getSnapshot().items[0]; assert.ok(row); assert.equal(row.ingestion,'stored'); assert.equal(row.security,'passed'); assert.equal(safePreview(row),`/v1/assets/${asset}/media/preview`); assert.equal(submits,1); }
   finally { q.dispose(); }
 });
 test('search catalog excludes non-text profiles; external approval gates explicit query',async()=>{
   const catalog={spaces:[{id:'s',metric:'cosine',dimension:3,members:[{profile_id:'q',role:'query',input_scopes:['text']},{profile_id:'d',role:'document',input_scopes:['full']}]}]};
   assert.deepEqual(mapTextSpaces(catalog)[0]?.profiles,['q']); let posts=0;
-  const api=createLiveTextSearch({get:async()=>catalog,post:async()=>{posts++;return {candidate_set:{id:uuid,candidates:[],ranking:[],hidden_candidates:0}};}});
+  const api=createLiveTextSearch({get:async path=>path==='/v1/system/ai'?{enabled:true,search:{}}:catalog,post:async()=>{posts++;return {candidate_set:{id:uuid,candidates:[],ranking:[],hidden_candidates:0}};}});
   await assert.rejects(api.search('s','q','text',10,false)); assert.equal(posts,0); assert.equal((await api.search('s','q','text',10,true)).id,uuid); assert.equal(posts,1); assert.equal(mapTextSet({id:uuid,candidates:[]}).items.length,0);
 });
 test('analysis evidence is revision-bound, raw scores stay raw',()=>{

@@ -1,15 +1,15 @@
 import { useState } from 'react';
 import { Link } from '../../shared/navigation.tsx';
 import { CollapsibleSection } from '../../shared/ui/Information.tsx';
+import { tagCategory } from '../../core/tag-display.ts';
 import { groupTags, literalTag, selectedQuery, type TagGroup, type TagSelection } from './tag-presentation.ts';
 
-const labels: Readonly<Record<string, string>> = { artist: '繪師', copyright: '作品', character: '角色', general: '一般', circle: '社團', faults: '問題', meta: '其他屬性', untyped: '未分類' };
-const groupLabel = (type: string) => Object.hasOwn(labels, type) ? labels[type] ?? type : type;
+const groupLabel = (type: string) => tagCategory(type).label;
 function TagRows({ group, raw, expanded, selection, selecting, choose }: { group: TagGroup; raw: boolean; expanded: boolean; selection: TagSelection; selecting: boolean; choose: (tag: string) => void }) {
   const [all, setAll] = useState(false);
   const tags = all || expanded ? group.tags : group.tags.slice(0, 18);
   return <>
-    <ul className="inspector-chips">{tags.map(tag => {
+    <ul className="inspector-chips" data-tag-tone={tagCategory(group.type).tone}>{tags.map(tag => {
       const label = raw ? tag : tag.replace(/_/g, ' ');
       const mode = selection.get(tag);
       return <li key={tag}>{!literalTag(tag) ? <span className="inspector-chip" title={tag}>{label}</span> : selecting ? <button type="button" className="inspector-chip tag-choice" aria-pressed={mode !== undefined} aria-label={`${tag}：${mode === 'include' ? '包含' : mode === 'exclude' ? '排除' : '未選取'}（切換）`} data-choice={mode ?? 'none'} onClick={() => choose(tag)}>{mode === 'exclude' ? '− ' : mode === 'include' ? '+ ' : ''}{label}</button> : <Link className="inspector-chip tag-link" href={`/posts?tags=${encodeURIComponent(tag)}`} title={tag}>{label}</Link>}</li>;

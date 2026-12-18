@@ -1,5 +1,5 @@
 import type { PostRef, Unsubscribe } from '../../core/contracts.ts';
-import { usesAI, type UploadPlan } from '../../core/upload-plans.ts';
+import { usesAI, type UploadPlan, type UploadPlanCatalog } from '../../core/upload-plans.ts';
 import type { JobProgress, JobOutcome, StepExecution } from '../../core/processing.ts';
 import type { UploadConfig } from './config.ts';
 import type { AcceptanceState, AIState, IngestionState, SecurityState, TransferState } from './contract.ts';
@@ -9,17 +9,27 @@ export type QueueItem = Readonly<{
   id: string; idempotencyKey: string; name: string; size: number;
   transfer: TransferState; acceptance: AcceptanceState; security: SecurityState; ingestion: IngestionState; ai: AIState;
   reason: 'offline' | 'extension' | 'size' | 'empty' | 'metadata' | 'approval_required' | 'plan_required' | 'file_missing' | 'request_failed' | 'acceptance_unknown' | null;
+  cancellation?: 'receipt_pending' | 'receipt_unknown' | 'job_waiting' | 'job_sending' | 'job_pending' | 'job_unknown' | 'job_blocked' | 'confirmed' | 'finished' | 'rejected';
+  cancellationMessage?: string;
   jobId?: string; assetId?: string; jobState?: string; jobCursor?: string; post?: PostRef | null; previewAvailable?: boolean; steps?: readonly ProcessingStep[]; followState?: 'pending' | 'observed' | 'unavailable';
-  plan?: string; writebackOptOut?: boolean; writebackReason?: string | null;
+  batchId?: string; receiptRevision?: number; plan?: string; writebackOptOut?: boolean; writebackReason?: string | null;
+  storageUncertain?: boolean;
+  exactReused?: boolean; resolvedAssetId?: string|null; resolvedRevision?: number|null;
   outcome?: JobOutcome | null; progress?: JobProgress | null; missingEvidence?: readonly string[];
   bytesSent?: number; bytesTotal?: number | null; externalTransfer?: 'approved' | 'failed' | null; error?: string;
   tags: string; source: string;
 }>;
 export type QueueSnapshot = Readonly<{ items: readonly QueueItem[]; paused: boolean }>;
 export type UploadSelection = Readonly<{ tags: string; source: string; analyze: boolean; plan?: UploadPlan; externalTransferApproved?: boolean; writebackOptOut?: boolean }>;
+export type ConfirmationResult = Readonly<{ confirmed: number; reason: 'approval_required' | 'plan_required' | 'selection_changed' | null }>;
 export interface UploadQueuePort {
   readonly mode: 'offline' | 'live'; getSnapshot(): QueueSnapshot; subscribe(listener: () => void): Unsubscribe;
   add(files: readonly FileDescriptor[], metadata: UploadSelection): { added: number; omitted: number };
+  /** Live mode only: bind the exact current draft set to one immutable submission. */
+  confirm?(ids: readonly string[], metadata: UploadSelection, catalog: UploadPlanCatalog | null, analysisEnabled: boolean): ConfirmationResult;
+  cancellationReason?(id: string): string | null;
+  cancelMany?(ids: readonly string[]): void;
+  recheckCancellation?(id: string): void;
   start(): void; retry(id: string): void; setPaused(paused: boolean): void; cancel(id: string): void; remove(id: string): void; clearInactive(): void; dispose(): void;
 }
 /** Pure local validation; never confuses an extension check with server security. */

@@ -1,5 +1,7 @@
-import { createContext, useContext, useId, useState, type ReactNode } from 'react';
+import { motionEnabled } from '../../core/motion.ts';
+import { createContext, useContext, useId, useRef, useState, type ReactNode } from 'react';
 import { Icon } from './Icon.tsx';
+import { useDisclosureMotion, useTabIndicator } from './information-motion.ts';
 import { chooseDisclosure, disclosureOpen, type DisclosureChoices, type InformationDensity } from './information-state.ts';
 
 type DensityContext = { density: InformationDensity; setDensity: (density: InformationDensity) => void };
@@ -17,17 +19,30 @@ type DisclosureProps = {
   summary?: ReactNode;
   children: ReactNode;
   defaultOpen?: boolean;
+  animated?: boolean;
+  /** Read-only detail only: do not mount expensive children while closed. */
+  deferContent?: boolean;
 };
 
 /** Titles and summaries are display-only content, not interactive controls. */
-function Disclosure({ title, summary, children, open, onOpen }: DisclosureProps & { open: boolean; onOpen: (open: boolean) => void }) {
+function Disclosure({ title, summary, children, open, onOpen, animated = true, deferContent = false }: DisclosureProps & { open: boolean; onOpen: (open: boolean) => void }) {
   const id = useId();
-  return <div className="information-disclosure">
-    <button type="button" className="information-disclosure-button" aria-expanded={open} aria-controls={id} onClick={() => onOpen(!open)}>
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const animate = animated && motionEnabled('disclosure');
+  const { moving, run } = useDisclosureMotion(animate,open);
+  const body = <div ref={bodyRef} className="information-disclosure-body" id={id} hidden={!open && !moving} inert={!open} aria-hidden={!open || undefined}>{!deferContent||open||moving?children:null}</div>;
+  return <div className={'information-disclosure' + (animate ? ' is-animated' : '')}>
+    <button ref={buttonRef} type="button" className="information-disclosure-button" aria-expanded={open} aria-controls={id} aria-disabled={moving || undefined} onClick={() => run(() => {
+      if (open && bodyRef.current?.contains(document.activeElement)) buttonRef.current?.focus({ preventScroll: true });
+      onOpen(!open);
+    })}>
       <Icon name="chevron" />
       <span className="information-disclosure-label"><span className="information-disclosure-title">{title}</span>{summary != null && <span className="information-disclosure-summary">{summary}</span>}</span>
     </button>
-    <div className="information-disclosure-body" id={id} hidden={!open}>{children}</div>
+    {animate ? <div className="information-disclosure-motion" data-open={open} data-moving={moving}>
+      <div className="information-disclosure-clip">{body}</div>
+    </div> : body}
   </div>;
 }
 
@@ -79,6 +94,64 @@ export function PropertyList({ items, label }: { items: readonly Property[]; lab
   return <dl className="information-properties" aria-label={label}>{items.map(([key, value], index) => <div key={`${key}:${index}`}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>;
 }
 export type SummaryItem = { id: string; label: string; value: ReactNode; detail?: ReactNode };
-export function SummaryStrip({ items, label }: { items: readonly SummaryItem[]; label: string }) {
-  return <dl className="information-summary" aria-label={label}>{items.map(item => <div key={item.id}><dt>{item.label}</dt><dd>{item.value}{item.detail != null && <span className="information-summary-detail">{item.detail}</span>}</dd></div>)}</dl>;
+export function SummaryStrip({ items, label, compact = false }: { items: readonly SummaryItem[]; label: string; compact?: boolean }) {
+  return <dl className={`information-summary${compact ? ' information-summary-compact' : ''}`} aria-label={label}>{items.map(item => <div key={item.id}><dt>{item.label}</dt><dd>{item.value}{item.detail != null && <span className="information-summary-detail">{item.detail}</span>}</dd></div>)}</dl>;
+}
+
+/** Named group of native controls; no custom keyboard or domain behavior. */
+export function CompactToolbar({ label, children }: { label: string; children: ReactNode }) {
+  return <div className="information-toolbar" role="group" aria-label={label}>{children}</div>;
+}
+
+export type ViewTab<T extends string = string> = { id: T; label: string; disabledReason?: string };
+/** A controlled view-selector button group, not an ARIA tab widget.
+ * Keep selection, availability and view contents in the owning feature. */
+export function WrappingTabs<T extends string>({ label, items, selected, onSelect, animated = true }: {
+  label: string; items: readonly ViewTab<T>[]; selected: T; onSelect: (id: T) => void; animated?: boolean;
+}) {
+  const animate = animated && motionEnabled('tabs');
+  const { rootRef, indicatorRef } = useTabIndicator(animate, selected, items);
+  return <div ref={rootRef} className={'information-tabs' + (animate ? ' is-animated' : '')} role="group" aria-label={label}>
+    {animate && <span ref={indicatorRef} className="information-tab-indicator" aria-hidden="true"/>}
+    {items.map(item => <button key={item.id} type="button" aria-pressed={selected === item.id} disabled={item.disabledReason != null}
+      onClick={() => { if (item.disabledReason == null) onSelect(item.id); }}>
+      {item.label}{item.disabledReason != null && <span className="information-tab-reason">{item.disabledReason}</span>}
+    </button>)}
+  </div>;
+}
+
+/** Non-interactive row container. Navigation and actions are explicit children. */
+export function ResourceRow({ visual, primary, secondary, status, actions }: {
+  visual?: ReactNode; primary: ReactNode; secondary?: ReactNode; status?: ReactNode; actions?: ReactNode;
+}) {
+  return <div className="information-resource-row">
+    <div className="information-resource-main">
+      {visual != null && <div className="information-resource-visual">{visual}</div>}
+      <div className="information-resource-text">
+        <div className="information-resource-primary">{primary}</div>
+        {secondary != null && <div className="information-resource-secondary">{secondary}</div>}
+      </div>
+    </div>
+    {status != null && <div className="information-resource-status">{status}</div>}
+    {actions != null && <div className="information-resource-actions">{actions}</div>}
+  </div>;
+}
+
+/** For already authorized, non-secret technical text. Never fetches or persists data. */
+export function CopyableValue({ label, value }: { label: string; value: string }) {
+  const [feedback, setFeedback] = useState<{ value: string; message: string } | null>(null);
+  const copy = async () => {
+    try {
+      if (!navigator.clipboard) throw new Error('Clipboard unavailable');
+      await navigator.clipboard.writeText(value);
+      setFeedback({ value, message: '已複製' });
+    } catch {
+      setFeedback({ value, message: '無法使用剪貼簿，請選取文字手動複製。' });
+    }
+  };
+  return <div className="information-copyable">
+    <code>{value}</code>
+    <button type="button" className="button small-button" aria-label={`複製${label}`} onClick={() => { void copy(); }}>複製</button>
+    <span className="information-copy-feedback" role="status">{feedback?.value === value ? feedback.message : ''}</span>
+  </div>;
 }

@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyGatewayRoute, isLocalRequest, parseUpstream } from '../../scripts/gateway.ts';
+import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { classifyGatewayRoute, createLocalGateway, isLocalRequest, parseUpstream } from '../../scripts/gateway.ts';
 test('gateway operations and administrator reads are explicitly scoped', () => {
   assert.equal(classifyGatewayRoute('GET', '/v1/booru/posts/1')?.access, 'client');
   assert.equal(classifyGatewayRoute('GET', '/v1/booru/posts/1/media/preview')?.response, 'media');
@@ -29,4 +32,28 @@ test('only explicit same-origin POST is permitted', () => {
   assert.equal(classifyGatewayRoute('POST', '/v1/uploads')?.body, 'upload');
   assert.equal(classifyGatewayRoute('POST', '/v1/search/text')?.body, 'json');
   assert.equal(classifyGatewayRoute('POST', '/v1/admin/transfer-approvals'), null);
+});
+
+test('gateway accepts absolute and checkout-relative credentials but never checkout files or symlinks', () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'booeluo-token-'));
+  try {
+    const root = path.join(dir, 'frontend');
+    const secrets = path.join(dir, 'secrets');
+    mkdirSync(root); mkdirSync(secrets);
+    const client = path.join(secrets, 'client');
+    const admin = path.join(secrets, 'admin');
+    writeFileSync(client, 'synthetic-client\n');
+    writeFileSync(admin, 'synthetic-admin\n');
+    writeFileSync(path.join(root, 'local'), 'synthetic-local');
+    symlinkSync(client, path.join(secrets, 'link'));
+    symlinkSync(root, path.join(secrets, 'checkout'), 'dir');
+    symlinkSync(secrets, path.join(root, 'external'), 'dir');
+    const env = { BOOELUO_API_URL: 'http://127.0.0.1:46273', BOOELUO_API_CLIENT_TOKEN_FILE: '../secrets/client', BOOELUO_API_ADMIN_TOKEN_FILE: admin };
+    assert.equal(typeof createLocalGateway(5173, root, env), 'function');
+    assert.equal(typeof createLocalGateway(5173, root, { ...env, BOOELUO_API_CLIENT_TOKEN_FILE: client, BOOELUO_API_ADMIN_TOKEN_FILE: '../secrets/admin' }), 'function');
+    for (const file of ['local', path.join(root, 'local'), '../secrets/link', '../secrets/checkout/local', 'external/client', '../secrets/missing', '../secrets']) {
+      assert.throws(() => createLocalGateway(5173, root, { ...env, BOOELUO_API_CLIENT_TOKEN_FILE: file }), /missing or unsafe API token file/);
+    }
+    assert.throws(() => createLocalGateway(5173, root, { ...env, BOOELUO_API_ADMIN_TOKEN_FILE: 'local' }), /missing or unsafe API token file/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

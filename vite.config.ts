@@ -1,9 +1,9 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type UserConfig } from 'vite';
 import { loadLaunch, readLaunchConfig, ROOT } from './scripts/launch.ts';
 import { runtimeConfigPlugin } from './scripts/runtime-plugin.ts';
-export default defineConfig(({ command }) => {
+export function frontendConfig(command: 'serve' | 'build', live = false): UserConfig {
   const launch = command === 'serve' ? loadLaunch() : null;
-  const selected = launch ? readLaunchConfig(launch) : null;
+  const selected = launch ? readLaunchConfig(launch, ROOT, process.env, live) : null;
   return {
     root: ROOT, envDir: false, envPrefix: [],
     plugins: launch && selected ? [runtimeConfigPlugin(selected.config, Number(launch.BOOELUO_WEB_DEV_PORT), selected.gatewayEnv)] : [],
@@ -12,7 +12,9 @@ export default defineConfig(({ command }) => {
     server: {
       host: '127.0.0.1', port: Number(launch?.BOOELUO_WEB_DEV_PORT ?? 5173), strictPort: true,
       allowedHosts: ['localhost'], cors: false,
-      fs: { strict: true, allow: [ROOT], deny: ['**/.env', '**/.env.*', '**/*.{crt,pem,key}', '**/.git/**', '**/conf/**', '**/deploy/**', '**/scripts/**', '**/docs/**', '**/tests/**', '**/.artifacts/**', '**/*.local.json', '**/*.local.yaml', '**/*.local.yml'] },
+      watch: { ignored: ['**/.vault/**'] },
+      fs: { strict: true, allow: [ROOT], deny: ['**/.env', '**/.env.*', '**/*.{crt,pem,key}', '**/.git/**', '**/conf/**', '**/deploy/**', '**/scripts/**', '**/packages/**', '**/apps/**', '**/docs/**', '**/tests/**', '**/.artifacts/**', '**/.vault', '**/.vault/**', '**/*.age', '**/*.identity', '**/*.sqlite3*', '**/secrets/**', '**/*.local.json', '**/*.local.yaml', '**/*.local.yml'] },
     },
   };
-});
+}
+export default defineConfig(({ command }) => frontendConfig(command));

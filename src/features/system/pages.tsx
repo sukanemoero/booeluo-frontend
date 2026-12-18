@@ -67,8 +67,8 @@ export function SystemPage({ status }: { status: StatusController }) {
       ]}/>
       <div className="operations-toolbar"><h2>服務詳細狀態</h2><label className="checkbox-label"><input type="checkbox" checked={onlyIssues} onChange={e=>setOnlyIssues(e.target.checked)}/>只看異常／尚未確認</label></div>
       {visible.length?<ServiceList services={visible}/>:<p>本次服務摘要中沒有符合篩選條件的項目。</p>}
-      {snapshot.messaging?.error&&<p className="small">Messaging 尚未確認：{snapshot.messaging.error}。請查看 Workers / Messaging。</p>}
-      {snapshot.messaging?.data?.backends.some(brokerNeedsAttention)&&<p className="small">Messaging 有需要注意或尚未確認的項目，請查看 Workers / Messaging。</p>}
+      {snapshot.messaging?.error&&<p className="small">Messaging 尚未確認：{snapshot.messaging.error}。請查看 Queue / Messaging。</p>}
+      {snapshot.messaging?.data?.backends.some(brokerNeedsAttention)&&<p className="small">Messaging 有需要注意或尚未確認的項目，請查看 Queue / Messaging。</p>}
       <p className="muted small">上述數量是服務摘要項目數，不是 Worker 或實體伺服器總數。</p>
     </section>
     <Notice>服務狀態取自後端回應與心跳。未提供的端點或指標不會猜測；AI 就緒不等於實際推論已通過。</Notice>

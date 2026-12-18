@@ -7,7 +7,7 @@ import { maxCandidateWindow, validCandidateWindow } from './search-policy.ts';
 export const scopes = ['full','region','text','enriched'] as const;
 export type Scope = typeof scopes[number];
 export type TextSpace = Readonly<{ id: string; dimension: number; metric: string; profiles: readonly string[]; description: string; documents: readonly Scope[]; imageOrigins: readonly ('full'|'enriched')[] }>;
-export type Catalog = Readonly<{spaces:readonly TextSpace[]; rerankProfiles:readonly string[]}>;
+export type Catalog = Readonly<{spaces:readonly TextSpace[]; rerankProfiles:readonly string[]; networkAI?:boolean|null; defaultQuery?:Readonly<{spaceId:string;profileId:string}>; defaultRerank?:string}>;
 export type Target = Readonly<{spaceId:string; profileId:string; scopes:readonly Scope[]}>;
 export type StoredImageOrigin = Readonly<{assetId:string; revision:number; spaceId:string; originScope:'full'|'enriched'; scopes:readonly Scope[]}>;
 export const intents = ['auto','general','appearance','mood','visual','relationship','comprehensive','tags','structured'] as const;
@@ -29,7 +29,8 @@ export type Component = Readonly<{origin:string;spaceId:string;scope:string|null
 export type Signal = Readonly<{role:string;state:string;score:number|null;rank:number|null;transform:string|null}>;
 export type Assessment = Readonly<{snapshotId:string|null;rankingScore:number|null;upperBound:number|null;coverage:number|null;signals:readonly Signal[];constraints:Readonly<{tagState:string|null;subjectState:string|null;tagMatches:number|null;tagTerms:number|null;tagObservationIds:readonly string[];subjectRefs:readonly string[];relations:readonly {from:string;to:string;kind:string}[]}>|null}>;
 export type TextResult = Readonly<{candidateId:string;assetId:string;revision:number;artifactId:string|null;distance:number|null;metric:string|null;fusionScore:number|null;fusionKind:string|null;components:readonly Component[];assessment:Assessment|null}>;
-export type TextResultSet = Readonly<{id:string;items:readonly TextResult[];hidden:number;fusion:string|null;rankingSource:string|null;adaptive:Readonly<{intent:string;strategy:string;version:string;unavailable:readonly string[];channels:readonly {role:string;spaceId:string|null;weight:number|null}[];unionCount:number|null;eligibleCount:number|null;candidateWindow?:number|null}>|null;reranks:readonly {id:string;status:string;profile:string|null;error:string|null;scores:readonly {candidateId:string;rank:number;score:number|null}[]}[]} >;
+export type SearchSpaceUse=Readonly<{origin:string;spaceId:string;fingerprint:string|null;queryProfileId:string|null;metric:string|null;scopes:readonly string[]}>;
+export type TextResultSet = Readonly<{spaceUses?:readonly SearchSpaceUse[];id:string;items:readonly TextResult[];hidden:number;fusion:string|null;rankingSource:string|null;adaptive:Readonly<{intent:string;strategy:string;version:string;unavailable:readonly string[];channels:readonly {role:string;spaceId:string|null;weight:number|null}[];unionCount:number|null;eligibleCount:number|null;candidateWindow?:number|null}>|null;reranks:readonly {id:string;status:string;profile:string|null;error:string|null;scores:readonly {candidateId:string;rank:number;score:number|null}[]}[]} >;
 export interface LiveTextSearch {
   listSpaces(context?:RequestContext):Promise<readonly TextSpace[]>;
   listCatalog(context?:RequestContext):Promise<Catalog>;
@@ -82,7 +83,8 @@ export function mapTextSet(raw:unknown):TextResultSet {
   visible.sort((a,b)=>(rank.get(a.candidateId)??Number.MAX_SAFE_INTEGER)-(rank.get(b.candidateId)??Number.MAX_SAFE_INTEGER)||a.ordinal-b.ordinal);
   const a=s.adaptive==null?null:record(s.adaptive);
   const window=optionalInt(a?.candidate_window);
-  return {id:uuid(s.id),items:visible.map(({ordinal:_ordinal,...item})=>item),hidden:integer(s.hidden_candidates??0),fusion:optionalText(s.fusion),rankingSource:optionalText(s.ranking_source),adaptive:a?{version:string(a.version),intent:string(a.intent),strategy:string(a.strategy),unavailable:strings(a.unavailable_roles),unionCount:optionalInt(a.union_count),eligibleCount:optionalInt(a.eligible_count),candidateWindow:window!==null&&window>=1&&window<=maxCandidateWindow?window:null,channels:array(a.channels??[]).map(v=>{const c=record(v);return {role:string(c.role),spaceId:optionalText(c.space_id),weight:fraction(c.weight)};})}:null,reranks:array(s.reranks??[]).map(v=>{const r=record(v);return {id:uuid(r.id),status:string(r.status),profile:optionalText(r.profile_id),error:optionalText(r.error_code),scores:array(r.scores??[]).map(v=>{const z=record(v);return {candidateId:uuid(z.candidate_id),rank:integer(z.rank),score:finite(z.score)};})};})};
+  const spaceUses=s.spaces==null?undefined:array(s.spaces).map(raw=>{const v=record(raw);return {origin:string(v.origin),spaceId:string(v.space_id),fingerprint:optionalText(v.space_fingerprint),queryProfileId:optionalText(v.query_profile_id),metric:optionalText(v.metric),scopes:strings(v.scopes)};});
+  return {...(spaceUses?{spaceUses}:{}),id:uuid(s.id),items:visible.map(({ordinal:_ordinal,...item})=>item),hidden:integer(s.hidden_candidates??0),fusion:optionalText(s.fusion),rankingSource:optionalText(s.ranking_source),adaptive:a?{version:string(a.version),intent:string(a.intent),strategy:string(a.strategy),unavailable:strings(a.unavailable_roles),unionCount:optionalInt(a.union_count),eligibleCount:optionalInt(a.eligible_count),candidateWindow:window!==null&&window>=1&&window<=maxCandidateWindow?window:null,channels:array(a.channels??[]).map(v=>{const c=record(v);return {role:string(c.role),spaceId:optionalText(c.space_id),weight:fraction(c.weight)};})}:null,reranks:array(s.reranks??[]).map(v=>{const r=record(v);return {id:uuid(r.id),status:string(r.status),profile:optionalText(r.profile_id),error:optionalText(r.error_code),scores:array(r.scores??[]).map(v=>{const z=record(v);return {candidateId:uuid(z.candidate_id),rank:integer(z.rank),score:finite(z.score)};})};})};
 }
 function bad(message:string):never {throw new AppError('validation',message);}
 function boundedText(text:string,max:number,required=true):string {
@@ -116,6 +118,7 @@ export function buildSearchRequest(query:SearchRequest,catalog:Catalog,approved:
   const top_k=limitOf(query.limit);
   if(query.mode==='image')return {path:'/v1/search/image',body:{...imageWire(query.image,catalog),top_k}};
   const local=query.mode==='adaptive'&&['tags','structured'].includes(query.adaptive.intent);
+  if(!local&&(catalog.networkAI===false||catalog.networkAI===null))bad('AI 已停用或無法確認網路推論能力。');
   if(!local&&!approved)bad('請先確認本次查詢文字可送往已核准的 AI 上游。');
   if(query.mode==='adaptive'){
     const a=query.adaptive;
@@ -141,7 +144,20 @@ export function buildSearchRequest(query:SearchRequest,catalog:Catalog,approved:
   return {path:'/v1/search/text',body:{text,top_k,targets:query.targets.map(t=>targetWire(t,catalog,true))}};
 }
 export function createLiveTextSearch(http:JsonClient):LiveTextSearch {
-  const listCatalog=async(ctx?:RequestContext)=>mapCatalog(await http.get('/v1/search/spaces',undefined,ctx));
+  const listCatalog=async(ctx?:RequestContext):Promise<Catalog>=>{
+    const [raw,status]=await Promise.all([http.get('/v1/search/spaces',undefined,ctx),http.get('/v1/system/ai',undefined,ctx).catch(()=>null)]);
+    const catalog=mapCatalog(raw);
+    // A registered vector member is not proof of a live provider. Prefer the
+    // server-reported compatible default when present; keep exact choices.
+    try{
+      const st=record(status),s=record(st.search);
+      const networkAI=typeof st.enabled==='boolean'?st.enabled:null;
+      const space=typeof s.space_id==='string'?catalog.spaces.find(v=>v.id===s.space_id):undefined;
+      const defaultQuery=networkAI===true&&s.text_query===true&&space&&typeof s.query_profile_id==='string'&&space.profiles.includes(s.query_profile_id)?{spaceId:space.id,profileId:s.query_profile_id}:undefined;
+      const defaultRerank=networkAI===true&&typeof s.rerank_profile_id==='string'&&catalog.rerankProfiles.includes(s.rerank_profile_id)?s.rerank_profile_id:undefined;
+      return {...catalog,networkAI,...(defaultQuery?{defaultQuery}:{}),...(defaultRerank?{defaultRerank}:{})};
+    }catch{return {...catalog,networkAI:null};}
+  };
   async function run(query:SearchRequest,approved:boolean,ctx?:RequestContext){
     // Local-only constraints must not depend on a provider catalog or send query text.
     const local=query.mode==='adaptive'&&['tags','structured'].includes(query.adaptive.intent);
@@ -154,7 +170,7 @@ export function createLiveTextSearch(http:JsonClient):LiveTextSearch {
     search:(spaceId,profileId,text,limit,approved,ctx)=>run({mode:'single',target:{spaceId,profileId,scopes:[]},text,limit},approved,ctx),run,
     async rerank(id,profile,query,approved,ctx){
       if(!approved)bad('Rerank 需要另外核准文字及候選圖片的文字證據外傳。');
-      const catalog=await listCatalog(ctx);if(!catalog.rerankProfiles.includes(profile))bad('Rerank Profile 不可用。');
+      const catalog=await listCatalog(ctx);if(catalog.networkAI!==true)bad('AI 狀態未確認或已停用。');if(!catalog.rerankProfiles.includes(profile))bad('Rerank Profile 不可用。');
       const setId=uuid(id),body={strategy:'text_query',profile_id:profile,query:boundedText(query,2048),with_images:false,required:false};
       const result=mapTextSet(record(await http.post(`/v1/search/sets/${setId}/rerank`,body,ctx)).candidate_set);
       if(result.id!==setId)return invalidResponse();return result;

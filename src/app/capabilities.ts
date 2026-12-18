@@ -1,3 +1,4 @@
+import type { JsonClient } from '../infrastructure/http/client.ts';
 import { CapabilityCatalog } from '../core/capabilities.ts';
 import type { CapabilityContext, CapabilityEvidence } from '../core/capabilities.ts';
 import { libraryCapabilities } from '../features/library/index.ts';
@@ -11,10 +12,10 @@ import { createReviewSlot, reviewCapabilities } from '../features/review/index.t
 import type { StatusSnapshot } from '../features/system/index.ts';
 import type { RuntimeConfig } from './config.ts';
 /** Composition owns the slots, not their implementation or UI. */
-export function createDeferredPorts() {
+export function createDeferredPorts(http?:JsonClient|null) {
   return Object.freeze({
     search: createSearchExtensions(), analysis: createAnalysisExtensions(),
-    graph: createGraphSlot(), atlas: createAtlasSlot(), review: createReviewSlot(),
+    graph: createGraphSlot(http), atlas: createAtlasSlot(http), review: createReviewSlot(http),
   });
 }
 export type DeferredPorts = ReturnType<typeof createDeferredPorts>;
@@ -29,6 +30,8 @@ export function createCapabilityCatalog(config: RuntimeConfig, ports: DeferredPo
     ...atlasCapabilities(ports.atlas),
     ...reviewCapabilities(ports.review),
     { id: 'system.workspace', label: '系統狀態', configured: true, implemented: true },
+    { id: 'system.ai-management.workspace', label: 'AI Configuration', configured: true, implemented: true },
+    { id: 'system.ai-management.write', label: 'AI 管理寫入', configured: true, implemented: true, dependency: 'managed-ai-write' },
     { id: 'settings.workspace', label: '介面設定', configured: true, implemented: true },
   ]);
 }

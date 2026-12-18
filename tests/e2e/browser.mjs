@@ -44,7 +44,11 @@ try {
   assert.equal(await page.locator('.upload-item').count(), 0);
   checks.push('100 mixed files; no previews, reads, storage, fake receipt, or lost cross-route queue');
   await page.goto(new URL('/system', origin).href);
-  await page.getByRole('button', { name: '\u91cd\u65b0\u6aa2\u67e5', exact: true }).click();
+  await page.getByRole('heading', { name: 'Ping Monitor' }).waitFor();
+  assert.equal(await page.getByRole('button', { name: '立即檢查', exact: true }).isDisabled(), true);
+  await page.getByRole('button', { name: 'Diagnostics', exact: true }).click();
+  await page.getByRole('button', { name: '重新檢查', exact: true }).click();
+  await page.getByRole('button', { name: 'Ping Monitor', exact: true }).click();
   await page.getByTestId('server-status').getByText('\u96e2\u7dda', { exact: true }).waitFor();
   await page.screenshot({ path: path.join(output, 'system-desktop.png'), fullPage: true });
   for (const target of ['/.env', '/conf/frontend.json', '/scripts/launch.ts', '/v1/jobs', '/media/missing', '/assets/missing.js']) {
@@ -74,6 +78,8 @@ try {
   await density.selectOption('compact');
   assert.equal(await page.locator('.app-shell').getAttribute('data-information-density'), 'compact');
   await page.locator('.sidebar a[href="/system"]').click();
+  const diagnostics = page.getByRole('button', { name: 'Diagnostics', exact: true });
+  await diagnostics.click();
   const group = page.locator('.information-group');
   await group.waitFor();
   assert.equal(await page.locator('.app-shell').getAttribute('data-information-density'), 'compact');
@@ -86,7 +92,7 @@ try {
   await disclosures.first().focus();
   await page.keyboard.press('Enter');
   assert.equal(await disclosures.first().getAttribute('aria-expanded'), 'true');
-  await page.reload(); await group.waitFor();
+  await page.reload(); await diagnostics.click(); await group.waitFor();
   assert.equal(await page.locator('.app-shell').getAttribute('data-information-density'), 'comfortable');
   for (const width of [320, 390, 768, 1024]) {
     await page.setViewportSize({ width, height: 900 });

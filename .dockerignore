@@ -9,6 +9,10 @@
 !src/**
 !scripts/
 !scripts/**
+!packages/
+!packages/**
+!apps/
+!apps/**
 !deploy/
 !deploy/**
 !public/
@@ -22,3 +26,6 @@ conf/*.local.json
 conf/*.local.yaml
 conf/*.local.yml
 **/*.log
+# Never send the local encrypted vault to the build context.
+.vault
+.vault/**

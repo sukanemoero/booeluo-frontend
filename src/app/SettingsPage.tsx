@@ -1,15 +1,16 @@
 import type { RuntimeConfig } from './config.ts';
+import { contentRatingDisplayOptions,type ContentRatingDisplayProps } from '../features/library/index.ts';
 import type { Theme } from '../infrastructure/preferences/theme.ts';
 import { t } from '../shared/text.ts';
 import { Notice, PageHeader } from '../shared/ui/common.tsx';
 import { useInformationDensity } from '../shared/ui/Information.tsx';
 import { parseInformationDensity } from '../shared/ui/information-state.ts';
-export function SettingsPage({ config, theme, onTheme, onReset }: {
+export function SettingsPage({ config, theme, onTheme, onReset,ratingDisplay,onRatingDisplayChange }: {
   config: RuntimeConfig;
   theme: Theme;
   onTheme: (theme: Theme) => void;
   onReset: () => void;
-}) {
+} & ContentRatingDisplayProps) {
   const { density, setDensity } = useInformationDensity();
   return <>
     <PageHeader eyebrow="SYSTEM / PREFERENCES" title={t.settings} description={t.preferencesOnly} />
@@ -28,7 +29,15 @@ export function SettingsPage({ config, theme, onTheme, onReset }: {
         </select>
       </label>
       <p id="information-density-help" className="muted small">只影響目前分頁的介面，不改變權限或搜尋結果；重新整理後恢復一般模式。</p>
-      <button className="button" onClick={() => { setDensity('comfortable'); onReset(); }}>{t.resetPreferences}</button>
+      <fieldset className="rating-preferences" aria-describedby="rating-display-help">
+        <legend>成人內容顯示</legend>
+        {contentRatingDisplayOptions.map(option=><label key={option.value}>
+          <input type="radio" name="rating-display" value={option.value} checked={ratingDisplay===option.value} onChange={()=>onRatingDisplayChange(option.value)}/>
+          <span>{option.label}</span>
+        </label>)}
+        <p id="rating-display-help" className="muted small">依 AI 分級調整本次瀏覽的圖片顯示，重新整理後恢復預設。遮蔽不會修改圖片、正式標籤、分級結果或存取權限。</p>
+      </fieldset>
+      <button className="button" onClick={() => { setDensity('comfortable'); onRatingDisplayChange('show'); onReset(); }}>{t.resetPreferences}</button>
     </section>
     <Notice>{t.configRestart}</Notice>
     <details className="panel config-details">

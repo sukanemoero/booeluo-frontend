@@ -1,0 +1,11 @@
+services:
+  web:
+    image: localhost/booeluo/frontend-web:0.3.0-compose
+    build:
+      context: .
+      dockerfile: deploy/web/Containerfile
+  gateway:
+    image: localhost/booeluo/frontend-gateway:0.3.0-compose
+    build:
+      context: .
+      dockerfile: deploy/gateway/Containerfile

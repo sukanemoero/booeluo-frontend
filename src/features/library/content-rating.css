@@ -1,6 +1,5 @@
 /* Library-only presentation: no CSS blur or authorization semantics. */
-.content-rating-control { flex-wrap: wrap; }
-.content-rating-control label { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0; max-width: 100%; }
+.content-rating-control { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; }
 .content-rating-control select { min-width: 0; max-width: 100%; }
 .content-rating-label { min-width: 0; max-width: 100%; }
 .content-rating-label .badge { white-space: normal; max-width: 100%; overflow-wrap: anywhere; line-height: 1.5; }

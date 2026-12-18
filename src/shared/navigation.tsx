@@ -8,7 +8,7 @@ export function NavigationProvider({ navigation, children }: {
 }) {
   return <NavigationContext.Provider value={navigation}>{children}</NavigationContext.Provider>;
 }
-function useNavigation(): NavigationPort {
+export function useNavigation(): NavigationPort {
   const value = useContext(NavigationContext);
   if (!value)
     throw new Error('NavigationProvider is required.');

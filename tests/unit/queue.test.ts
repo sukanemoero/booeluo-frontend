@@ -15,3 +15,14 @@ test('same filename/size do not imply duplicate content', () => { const q = new 
 test('snapshot identity is stable and subscriptions clean up', () => { const q = new UploadQueue(config); assert.equal(q.getSnapshot(), q.getSnapshot()); let calls = 0; const unsub = q.subscribe(() => calls++); q.add([file()], metadata); unsub(); q.start(); assert.equal(calls, 1); q.dispose(); assert.equal(q.getSnapshot().items.length, 0); });
 test('a new scope resets local records, never resumes files after reload', () => { const q = new UploadQueue(config); q.add([file()], metadata); assert.equal(new UploadQueue(config).getSnapshot().items.length, 0); });
 test('disabled queue cannot accept records', () => { const q = new UploadQueue({ ...config, enabled: false }); assert.deepEqual(q.add([file()], metadata), { added: 0, omitted: 1 }); });
+
+test('offline blocked uploads can be removed and cleared without dropping waiting files',()=>{
+  const q=new UploadQueue(config);
+  try{
+    q.add([file(),file()],metadata);q.start();
+    const first=q.getSnapshot().items[0];assert.ok(first);
+    q.remove(first.id);q.add([file()],metadata);
+    q.clearInactive();
+    assert.deepEqual(q.getSnapshot().items.map(i=>i.transfer),['local_queued']);
+  }finally{q.dispose();}
+});

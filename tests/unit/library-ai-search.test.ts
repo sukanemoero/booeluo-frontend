@@ -5,8 +5,9 @@ import { parseRoute } from '../../src/app/route.ts';
 import { AppError } from '../../src/core/errors.ts';
 import { createLiveLibraryAPI, mapBooruPost, metadataPayload, validateNativeTags } from '../../src/features/library/live.ts';
 import { buildSearchRequest, createLiveTextSearch, mapCatalog, mapTextSet, parseFeatures } from '../../src/features/search/live.ts';
-import { createLiveAnalysisRead, mapEvidence } from '../../src/features/analysis/live.ts';
+import { createAssetViewerRead, createLiveAnalysisRead, mapEvidence } from '../../src/features/analysis/live.ts';
 import { mapAsset, mapComparisons, mapRegions } from '../../src/features/analysis/evidence-model.ts';
+import { postViewerEntry } from '../../src/features/library/viewer-source.ts';
 import { mapStep } from '../../src/features/jobs/runtime.ts';
 const asset='11111111-1111-4111-8111-111111111111', other='22222222-2222-4222-8222-222222222222', id='33333333-3333-4333-8333-333333333333', second='44444444-4444-4444-8444-444444444444';
 const rawPost={instance_id:'test',id:7,rating:'s',tags:['old'],width:80,height:80,change:3,edit:{edit_tags:{supported:true},edit_source:{supported:false}},media:{preview:'/v1/booru/posts/7/media/preview',original:'https://bad.invalid/image'}};
@@ -71,7 +72,7 @@ test('candidate ranking preserves components and only backend-visible ranking',(
   const s=mapTextSet({id:other,candidates:[c,{...c,candidate_id:second,ordinal:2}],ranking:[second],hidden_candidates:1});assert.equal(s.items.length,1);assert.equal(s.items[0]?.candidateId,second);assert.equal(s.items[0]?.components.length,2);assert.equal(s.items[0]?.distance,null);assert.equal(s.items[0]?.assessment?.signals[0]?.score,null);assert.equal(s.hidden,1);
 });
 test('rerank sends explicit separate consent and no images',async()=>{
-  let calls=0;const api=createLiveTextSearch({async get(){return wireCatalog;},async post(path,body){calls++;assert.equal(path,`/v1/search/sets/${id}/rerank`);assert.deepEqual(body,{strategy:'text_query',profile_id:'ranker',query:'cat',with_images:false,required:false});return {candidate_set:emptySet};}});
+  let calls=0;const api=createLiveTextSearch({async get(path){return path==='/v1/system/ai'?{enabled:true,search:{}}:wireCatalog;},async post(path,body){calls++;assert.equal(path,`/v1/search/sets/${id}/rerank`);assert.deepEqual(body,{strategy:'text_query',profile_id:'ranker',query:'cat',with_images:false,required:false});return {candidate_set:emptySet};}});
   await assert.rejects(api.rerank(id,'ranker','cat',false));assert.equal(calls,0);await api.rerank(id,'ranker','cat',true);assert.equal(calls,1);
 });
 test('understanding preserves subject and facet evidence, not inferred identity',()=>{
@@ -95,4 +96,21 @@ test('new capacity counters are independent of attempts and old snapshots stay c
 });
 test('pool and asset detail routes distinguish revisions from identity',()=>{
   assert.deepEqual(parseRoute('/pools/7'),{page:'pool',id:'7'});assert.deepEqual(parseRoute(`/asset/${asset}?revision=2`),{page:'asset',id:asset,revision:2});assert.deepEqual(parseRoute(`/asset/${asset}?revision=0`),{page:'not-found'});
+});
+
+test('viewer projects advertised original without requesting image bytes; inactive or unstored assets expose no media',async()=>{
+  const original='/v1/assets/'+asset+'/media/original';
+  const source={...rawAsset,links:{...rawAsset.links,media_original:original}};
+  const calls:string[]=[];
+  const read=createAssetViewerRead({get:async(path:string)=>{calls.push(path);if(path.endsWith('/snapshot'))throw new AppError('not_found','No snapshot');return source;}});
+  const image=await read(asset,1,'fixture',new AbortController().signal);
+  assert.equal(image.original,original);
+  assert.deepEqual(calls,['/v1/assets/'+asset,'/v1/assets/'+asset+'/snapshot']);
+  assert.equal(mapAsset({...source,lifecycle:'deleted'},asset).media.original,null);
+  assert.equal(mapAsset({...source,revisions:[{revision:1,lifecycle:'active',storage:{state:'pending'}}]},asset).media.preview,null);
+  assert.equal(mapAsset({...source,revisions:[{revision:1,lifecycle:'superseded',storage:{state:'stored'}}]},asset).media.original,null);
+  const post=mapBooruPost({...rawPost,media:{...rawPost.media,original:'/v1/booru/posts/7/media/original'}});
+  const api=createLiveLibraryAPI({get:async()=>({...rawPost,media:{...rawPost.media,original:'/v1/booru/posts/7/media/original'}})});
+  const viewed=await postViewerEntry(api,post).read(new AbortController().signal);
+  assert.equal(viewed.original,'/v1/booru/posts/7/media/original');
 });

@@ -1,3 +1,4 @@
+import { ThumbnailImage } from '../../shared/ui/ThumbnailImage.tsx';
 import { useCallback, useState } from 'react';
 import type { LibraryAPI, Post } from '../library/index.ts';
 import { useRequest } from '../../shared/use-request.ts';
@@ -22,9 +23,9 @@ export function OriginPicker({ api, onPick, onClose }: { api: LibraryAPI; onPick
     </div>
     <p className="muted small">只顯示此頁已關聯 Processing Asset 的 Post；是否具備有效向量仍由後端判定。不傳送圖片或查詢給模型。</p>
     {result.phase === 'loading' ? <Loading /> : result.phase === 'error' ? <div role="alert"><p>{result.error.message}</p><button type="button" className="button" onClick={result.refresh}>重讀圖庫</button></div> : <>
-      {candidates.length === 0 ? <EmptyState title="此頁沒有已關聯的圖片" description="可更換標籤或前往下一頁；這不代表整個圖庫沒有可用圖片。" /> : <ul className="search-origin-grid">
-        {candidates.map(post => <li key={`${post.ref.instanceId}:${post.ref.postId}`}><button className="search-origin-tile" type="button" onClick={() => onPick(post)} aria-label={`使用 Post #${post.ref.postId} 作為搜尋來源`}>
-          <div className="post-placeholder">{post.media?.preview ? <img className="live-thumbnail" src={post.media.preview} loading="lazy" decoding="async" alt={`Post #${post.ref.postId}`} /> : <Icon name="image" />}</div>
+      {candidates.length === 0 ? <EmptyState title="此頁沒有已關聯的圖片" description="可更換標籤或前往下一頁；這不代表整個圖庫沒有可用圖片。" /> : <ul className="search-origin-grid" data-thumbnail-navigation="nested">
+        {candidates.map(post => <li key={`${post.ref.instanceId}:${post.ref.postId}`}><button className="search-origin-tile" data-thumbnail-target="" type="button" onClick={() => onPick(post)} aria-label={`使用 Post #${post.ref.postId} 作為搜尋來源`}>
+          <div className="post-placeholder thumbnail-frame"><ThumbnailImage className="live-thumbnail" sources={post.status==='deleted'?[]:[post.media?.preview,post.media?.sample]} scope={post.ref.instanceId+':'+post.ref.postId+':'+(post.asset?.contentRevision??post.change??'unknown')} observation={post} loading="lazy" decoding="async" referrerPolicy="no-referrer" alt={`Post #${post.ref.postId}`} fallback={<Icon name="image"/>}/></div>
           <strong>#{post.ref.postId}</strong><span className="muted small">r{post.asset?.contentRevision}</span>
         </button></li>)}
       </ul>}

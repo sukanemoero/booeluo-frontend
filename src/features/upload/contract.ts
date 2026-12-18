@@ -1,5 +1,5 @@
 import type { Page, PageRequest, RequestContext } from '../../core/contracts.ts';
-export type TransferState = 'local_queued' | 'paused' | 'transferring' | 'transferred' | 'transfer_failed' | 'blocked' | 'canceled' | 'client_rejected';
+export type TransferState = 'awaiting_confirmation' | 'local_queued' | 'paused' | 'transferring' | 'transferred' | 'transfer_failed' | 'blocked' | 'canceled' | 'client_rejected';
 export type AcceptanceState = 'not_accepted' | 'acceptance_unknown' | 'staged';
 export type SecurityState = 'unknown' | 'not_checked' | 'pending' | 'scanning' | 'validating' | 'passed' | 'blocked' | 'rejected';
 export type IngestionState = 'unknown' | 'not_started' | 'queued' | 'running' | 'retry_wait' | 'needs_reconciliation' | 'duplicate' | 'stored' | 'failed' | 'canceled';
@@ -9,12 +9,19 @@ export type { UploadPlan } from '../../core/upload-plans.ts';
 /** Receipt is proof of durable acceptance only. Security and storage come from the job. */
 export type UploadReceipt = Readonly<{
   idempotencyKey: string;
+  /** Server-observed batch, when included in the receipt. */
+  batchId?: string | null;
   jobId: string;
   assetId: string;
   revision: number;
   plan: string;
   state: string;
   storageState: string | null;
+  originalFilename?: string | null;
+  sizeBytes?: number | null;
+  exactReused?: boolean;
+  resolvedAssetId?: string | null;
+  resolvedRevision?: number | null;
   externalTransfer: 'approved' | 'failed' | null;
   /** Receipts from GET /v1/uploads do not include the admission decision. */
   writebackOptOut?: boolean | null;
@@ -22,7 +29,10 @@ export type UploadReceipt = Readonly<{
 }>;
 export type UploadIntent = Readonly<{
   idempotencyKey: string;
+  /** Immutable confirmation group; the managed backend pins its plan on first admission. */
+  batchId?: string;
   file: Blob;
+  originalFilename?: string;
   contentType: 'image/png' | 'image/jpeg';
   plan: UploadPlan;
   externalTransferApproved: boolean;

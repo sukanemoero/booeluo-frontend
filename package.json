@@ -6,13 +6,13 @@
   "license": "MIT",
   "packageManager": "yarn@4.19.0",
   "engines": {
-    "node": ">=22.12.0 <27"
+    "node": ">=24.18.0 <27"
   },
   "scripts": {
-    "dev": "vite --host 127.0.0.1",
+    "dev": "node scripts/dev.ts",
     "build": "yarn typecheck && vite build",
-    "preview": "node --experimental-strip-types scripts/serve.ts",
-    "config:check": "node --experimental-strip-types scripts/config-check.ts",
+    "preview": "node scripts/serve.ts",
+    "config:check": "node scripts/config-check.ts",
     "typecheck": "tsc --noEmit",
     "test": "node scripts/test.mjs",
     "boundaries": "node scripts/check-boundaries.mjs",
@@ -20,13 +20,14 @@
     "test:e2e": "node tests/e2e/browser.mjs",
     "test:e2e:content-rating": "node tests/e2e/content-rating.mjs",
     "test:browser:install": "playwright install chromium",
-    "compose:config": "node --experimental-strip-types scripts/compose.ts config",
-    "up": "node --experimental-strip-types scripts/compose.ts up",
-    "down": "node --experimental-strip-types scripts/compose.ts down",
+    "compose:config": "./booeluo config",
+    "up": "./booeluo up",
+    "down": "./booeluo down",
     "release:check": "node scripts/release-check.mjs",
     "typecheck:core": "tsc --project tsconfig.core.json",
     "test:build-privacy": "node scripts/build-privacy.mjs",
-    "init:env": "node scripts/init.mjs"
+    "init:env": "node scripts/init.mjs",
+    "vault:maintenance": "node scripts/connection/maintenance.ts"
   },
   "dependencies": {
     "react": "19.2.8",

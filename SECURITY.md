@@ -9,7 +9,7 @@ See [Configuration](docs/configuration.md) and
 
 Offline Mode makes no backend API requests. Explicit Live Mode uses a fixed
 same-origin gateway bound to numeric loopback; the gateway contacts a configured
-numeric-loopback HTTP API upstream using server-side bearer credentials. It
+operator-selected managed HTTP loopback or HTTPS origin using server-side bearer credentials. Legacy YAML remains numeric-loopback-only; the optional dedicated HTTP alias is a narrow compatibility exception. It
 checks the local Host, Origin and fetch-site headers, constrains methods, paths,
 request sizes and applicable query parameters, and rejects arbitrary forwarding,
 redirects and browser-supplied credentials. Backend authorization and owner scope
@@ -20,8 +20,9 @@ access control on a network deployment.
 |---|---|
 | Public | Backend liveness/readiness; frontend-only health and runtime config are separate |
 | Client | Allowlisted library, media, uploads, jobs, search, analysis and asset transfer approval |
-| Admin read | Allowlisted health, worker, messaging, provider, storage and writeback diagnostics |
-| Admin write | Only writeback settings, proposal decisions and incident resolution; disabled by default |
+| Admin read | Allowlisted health, worker, messaging, provider, storage, writeback and managed AI diagnostics/registry metadata |
+| Admin write | Writeback settings, proposal decisions, incident resolution, knowledge review/merge/split, Atlas creation, similarity rebuild, storage reconciliation, bounded lifecycle scan and writeback plan/run/reconcile and explicit managed AI resource/credential/configuration/test mutations; disabled by default |
+| Guarded soft delete | Client identity, explicit admin-write opt-in and current Post delete capability; only Booru soft delete and bound Asset deletion-intent |
 
 Admin mutations require `BOOELUO_WEB_ADMIN_WRITES=1`, an admin token and a direct
 loopback peer, in addition to the same-origin mutation checks. The flag is
@@ -31,7 +32,7 @@ precondition. A non-browser local process can supply request headers; loopback
 and Origin checks do not isolate mutually untrusted local users. Do not expose
 this gateway through port forwarding, a reverse proxy or a shared host service.
 
-Token files must be regular non-symlink files outside the checkout. Keep the
+Live Mode requires the explicit `--live` launch flag. Token files may use absolute or checkout-relative paths, but both resolved and real paths must be outside the checkout and the file must be regular and non-symlink. Keep the
 private backend mapping and credentials on the launcher side. Do not commit
 secret values, private endpoints, token paths, personal images or provider
 payloads, or put them in browser storage, logs, screenshots or build artifacts.
@@ -88,3 +89,104 @@ No claim of freedom from vulnerabilities is made.
 
 Report security issues privately to the repository owner. Do not publish private
 images, credentials or exploitable configuration details in issues or reports.
+
+## Frontend deletion and cancellation
+
+The guarded soft-delete flow requires a current Post read, the backend's own delete capability, a fixed target and an explicit UTF-8 reason of at most 200 bytes. An Asset-linked Post requires recording its deletion intent before the Booru mutation. The gateway retains the same client identity used for reads: the admin-write flag never elevates that identity. No hard-delete or operator lifecycle-confirmation endpoint is exposed. A missing/ambiguous response locks the target in memory; readback only, no replay. This local lock is not persistent or a replacement for backend lifecycle reconciliation.
+
+Upload drafts do not dispatch until explicitly confirmed as a batch. Abort is not evidence of non-acceptance: cancellation of an uncertain transfer looks up the original receipt key and never automatically retransmits. A backend cancellation request is not a terminal cancellation or deletion of stored data. No production data or external provider tests are authorized by this feature.
+
+
+## Dynamic AI management candidate
+
+The explicit management route table includes admin GET and bounded,
+opt-in POST/PATCH/PUT/DELETE for the reviewed resource, credential,
+configuration and test contracts. It is not a generic /v1/ai/* proxy.
+All calls retain the existing loopback, origin and server-side-token checks.
+The management response projection runs in the gateway, not only in UI;
+unknown fields and raw upstream error messages are discarded before the
+browser. The write-only password input clears on submit, uses no persisted
+state, and only the credential PUT carries api_key. The backend owns
+encryption, revocation, exact destination policy, dispatch and budget gates.
+No provider request runs on page load, refresh, or tab change. Test
+cancellation does not establish recall of an already dispatched request or
+charge. The implementation has not passed build/privacy or live acceptance;
+do not expose it remotely or use it with production data.
+
+
+## Managed local connection vault (candidate)
+
+Explicit managed Live Mode requires a native PQ identity from the selected
+key provider and a private vault directory. The repository's `.vault/` is the
+only permitted in-checkout vault location; an explicit external directory is
+also supported. The private identity remains outside the checkout or in the
+system keyring. The local directory is Git-ignored, excluded from the Docker
+build context, and denied by the development and static HTTP policies. Never
+force-add it, put it in public or dist, or mount it into the Web container. Profile content,
+including destination and both tokens, is encrypted together with the native
+hybrid ML-KEM-768 + X25519 recipient. Matching age/age-keygen 1.3.2 and 1.4.0
+are admitted; explicit native PQ identity and recipient checks remain required.
+The additional upstream PQ-only environment policy applies to 1.4.0.
+The process does not expose an identity
+or token readback endpoint. Management is bounded, same-origin and direct
+loopback only, using a fixed local route; existing backend proxy admission
+and admin-write gates are unchanged. A user may explicitly enter replacement
+tokens; a changed destination cannot inherit its predecessor's tokens.
+The operator can apply another saved profile through the bounded local
+management action. The new gateway and namespace are published synchronously
+only after a revision-checked atomic save. No process, shell or Docker socket
+control is exposed. Old namespaces are rejected; read streams close and only
+the initiating document reloads. All admitted non-read proxy requests block
+apply while active; a disconnected or server-error write requires explicit
+reconciliation acknowledgement. Unsent files and unresolved receipts in
+other browser tabs are not observable by the gateway. The operator must
+check them before applying. Removing/replacing running credentials or
+locking stops new proxied requests, but does not recall in-flight writes,
+revoke backend tokens, or guarantee JavaScript heap zeroization.
+
+The trusted local-process assumption remains: an unlocked gateway can use
+the credentials and same-user malware can access memory or invoke local
+operations. age provides confidentiality and ciphertext integrity, not
+authenticated writer identity or rollback protection. Protect the identity,
+passphrase, ciphertext and backups. Do not forward the frontend listener
+or use a remote upstream without a separately reviewed design. This candidate
+is not acceptance-tested; see the managed connection vault instructions.
+
+
+### Automatic unlock providers
+
+Explicit Secret Service provisioning generates a single native PQ identity
+and stores it using the logged-in user's keyring. The local private locator
+holds only an unpredictable item identifier and recipient digest; startup
+validates the retrieved key against that digest and never regenerates it.
+Keyring identities travel through subprocess pipes, not arguments, browser
+APIs, environment values or plaintext temporary files. Keyring failure is
+fatal to managed startup; the desktop service may prompt to unlock its
+collection. The same-user and unlocked-session trust assumption applies.
+The secret-file provider reads an external restrictive regular native
+identity file; deployment must protect the read-only secret mount and keep
+it separate from writable ciphertext. No host D-Bus mount is required.
+The operator must maintain an independent encrypted identity backup and
+ciphertext backup outside the checkout. The explicit copy-to-repo command
+verifies the source and copies ciphertext and locator only to a new directory;
+it retains the original and never copies a key or lock. SQLite now provides an exclusive OS-backed session; legacy PID recovery is only for pre-migration files. No public listener or new backend permission is authorized. All provider acceptance remains pending.
+
+## Compose-first security boundary (candidate)
+
+The public port binds to 127.0.0.1. Caddy runs non-root, with its admin API
+disabled and a fixed Unix socket upstream; Gateway has no TCP listener.
+Only Gateway has Backend egress, using default bridge with an optional dedicated API network or explicit native Linux host networking. Host mode reduces network isolation and is not silently enabled. The Caddy process, the local operator and the
+container engine remain trusted; this is not multi-user authentication.
+The proxy does not authorize requests using forwarded peer headers. Preserve
+Host/Origin checks, route allowlists, upload limits, SSE cancellation and
+backend authorization. The encrypted SQLite BLOB and key are separate;
+metadata and filesystem characteristics are not hidden. The key volume is
+read-only during normal use, and no key is generated on missing-key startup.
+Use local storage, one Gateway instance, independent recovery backups and
+verified container UID/SELinux mappings. No runtime engine socket is mounted.
+Unverified image CVE/compatibility and runtime acceptance remain release
+blockers, not claims of completed hardening.
+
+## Managed endpoint trust (candidate)
+
+The trusted operator intentionally chooses an upstream data destination. HTTP is restricted to loopback or the configured dedicated alias. Other origins require verified HTTPS. The shared IPv4 lookup rejects prohibited address ranges and loopback aliases, validates all returned addresses and pins the actual socket to a validated result. No redirects, certificate bypass or generic forwarding. Optional private CA trust is a single bounded CA certificate, not a private key. Origin or trust changes require replacement credentials. Explicit tests check public health first; only then are saved tokens sent on fixed GET routes. Normal workspace requests start after applying a profile. The browser receives bounded observations, not tokens, CA bytes or DNS results. These controls do not replace operator trust, backend authorization or infrastructure egress restrictions. IPv6 and VM-specific host access remain deferred.
