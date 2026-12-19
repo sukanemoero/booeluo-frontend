@@ -75,3 +75,8 @@ export function readRatingTagEvidence(value: unknown, category: unknown): Rating
   }
   return { category, source: null, normalizedFrom: null };
 }
+
+/** A default General on failed/not-started analysis is not a verified grade. */
+export function verifiedContentRating(summary:ContentRatingSummary|null|undefined):ContentRating|'unknown' {
+  return summary?.analysisState==='succeeded'?summary.rating:'unknown';
+}

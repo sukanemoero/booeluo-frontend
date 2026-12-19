@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { disclosureGuardMs, motionCssTokens, motionEnabled, motionFlags, motionPolicy, motionTiming, uploadRowGuardMs, workspaceGuardMs, revealWaitMs, type MotionEffect } from '../../src/core/motion.ts';
+import { disclosureGuardMs, motionCssTokens, motionEnabled, motionFlags, motionPolicy, motionTiming, uploadRowGuardMs, workspaceGuardMs, revealWaitMs, minimumLoadingWaitMs, loadingPresencePhase, galleryStaggerWaitMs, galleryAppearance, type MotionEffect } from '../../src/core/motion.ts';
 
 const effects=Object.keys(motionFlags.effects) as MotionEffect[];
 
@@ -82,4 +82,42 @@ test('workspace motion is a single layout guard, without Fit preparation timing'
   assert.equal(Object.hasOwn(motionTiming.workspace,'fitOverlap'),false);
   assert.equal(Object.hasOwn(motionCssTokens(),'--motion-workspace-fit-overlap'),false);
   assert.equal(workspaceGuardMs(),320);
+});
+
+test('minimum loading overlaps the real read and never adds a full floor afterwards',()=>{
+  const min=motionTiming.page.minLoading;
+  assert.equal(min,400);assert.equal(motionTiming.viewer.minLoading,min);
+  assert.equal(minimumLoadingWaitMs(0,min),400);
+  assert.equal(minimumLoadingWaitMs(80,min),320);
+  assert.equal(minimumLoadingWaitMs(450,min),0);
+  assert.equal(minimumLoadingWaitMs(-1,min),min);
+});
+test('gallery reveal uses bounded ready-time slots, never blocks a later ready source',()=>{
+  const now=1000;
+  let last:number|null=null;
+  const waits=Array.from({length:100},()=>{const wait=galleryStaggerWaitMs(now,last);last=now+wait;return wait;});
+  assert.deepEqual(waits.slice(0,5),[50,110,170,230,240]);
+  assert.ok(waits.every(wait=>wait<=motionTiming.gallery.maxStagger));
+  assert.equal(galleryStaggerWaitMs(2000,last),50);
+  assert.equal(galleryAppearance.ratingOpacity,.1);
+  const css=motionCssTokens({...motionFlags,enabled:false});
+  assert.equal(css['--gallery-image-inset'],'5px');
+  assert.equal(css['--gallery-rating-opacity'],'0.1');
+  assert.equal(css['--motion-gallery-placeholder-delay'],'0ms');
+  assert.equal(css['--motion-page-min-loading'],'0ms');
+});
+
+test('loader entry/exit shares global timing and exit is decorative only',()=>{
+  const t=motionTiming.loading;
+  assert.equal(t.fadeIn,120);assert.equal(t.fadeOut,180);
+  assert.ok(t.fadeIn<motionTiming.page.minLoading);
+  assert.ok(motionTiming.page.minLoading+t.fadeOut<1000);
+  assert.equal(loadingPresencePhase(true,false,true),'enter');
+  assert.equal(loadingPresencePhase(true,true,false),'enter');
+  assert.equal(loadingPresencePhase(false,true,true),'exit');
+  assert.equal(loadingPresencePhase(false,false,true),'hidden');
+  assert.equal(loadingPresencePhase(false,true,false),'hidden');
+  const css=motionCssTokens({...motionFlags,effects:{...motionFlags.effects,loading:false}});
+  assert.equal(css['--motion-loading-fade-in'],'0ms');
+  assert.equal(css['--motion-loading-fade-out'],'0ms');
 });

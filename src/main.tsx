@@ -27,7 +27,7 @@ const element = document.getElementById('root');
 if (!element) throw new Error('Missing root element.');
 const root = createRoot(element);
 const navigation = createBrowserNavigation(window);
-root.render(<div className="startup"><Loading /></div>);
+root.render(<div className="startup"><Loading variant="relay" /></div>);
 let scope: AppScope | undefined;
 let active = true;
 void loadRuntimeConfig(parseConfig).then((config) => {

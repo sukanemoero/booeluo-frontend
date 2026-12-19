@@ -589,3 +589,26 @@ enabled legacy alias or explicitly selected HTTPS/host-loopback origin. Backend 
 only the transport appropriate to the selected launch may be contacted.
 
 The Connection Manager summary includes networkMode (native, host, bridge, none) and profile privateCA boolean, never certificate bytes. Save supports caMode system/private and caPem; private/null retains the same CA only for unchanged origin, system/null selects system trust. Legacy save payloads remain accepted. Test reports health/client/admin and bounded policy/DNS/TCP/TLS observations with a stable reason code. Credentials are tested only after public health succeeds. Backend route permissions are unchanged.
+
+### Branded presentation and rating-aware gallery
+
+Presentation-only changes: primary pages use Semantic Relay, compact
+subpages use Living Monogram, and floating viewer selection/loading uses
+Visual Focus. The existing `src/core/motion.ts` flags/timing/CSS token
+source controls the 400ms floor for both page sizes and viewer selection,
+120ms loader entry and 180ms loader exit, loader loops, and bounded gallery
+reveal. The incoming route mounts/reads immediately; explicitly marked
+primary fallbacks retain the same overlay if their read exceeds the floor.
+The decorative exit never gates actual ready content or replays an obsolete
+route; gallery begins its gray/reveal sequence after that exit.
+Existing viewer decode, identity, permission and metadata gates remain
+authoritative. Query-only gallery filters do not restart a page floor.
+
+Posts/Favorites/Pool use a gray placeholder with 50ms initial hold, then
+a 120ms transition to a 10% verified grade tint. Images keep a 5px inset,
+fade in after actual load, and reserve 60ms ready-time slots (240ms cap)
+per gallery. Unknown or unsuccessful rating analysis remains neutral.
+No change to API shape, backend scheduling, media authorization, native
+Booru tags, security concealment, or upload receipt state. Static grade
+colors and inset remain with motion disabled. Full browser verification
+is pending.

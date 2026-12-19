@@ -124,7 +124,7 @@ export function ConnectionPage({ api,getApplyBlock,health='unknown',checking=fal
       {message&&<p role="status" className="connection-feedback"><Icon name="check"/>{message}</p>}
       {busy&&!editor&&<p role="status" className="connection-feedback"><span className="spinner"/>操作進行中…</p>}
       {applied&&<Notice>新連線已套用；本分頁仍屬舊工作區。保留必要資料後再重新載入，切勿重送舊請求。</Notice>}
-      {!snapshot&&!error&&<Loading/>}
+      {!snapshot&&!error&&<Loading primary/>}
       {snapshot&&<>
         {snapshot.recoveryRequired&&<Notice>儲存結果不明或寫入失敗。已停止後端請求，請停止 Gateway、檢查加密資料庫與備份並從終端重新啟動。</Notice>}
         {snapshot.state==='unlocked'&&<>

@@ -23,7 +23,7 @@ try {
     post(4,null),post(5,general,{rating:'e'}),post(6,rating('questionable','succeeded','succeeded')),
     post(7,rating('general','failed','not_started')),post(8,{...general,schema_version:2}),post(9,explicit,{media_restricted:'quarantined'})];
   const pixel=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3iUAAAAASUVORK5CYII=','base64');
-  let holdSample=null;
+  let holdSample=null,holdPosts=null;
   await page.route('**/*', async route=>{
     const req=route.request(),url=new URL(req.url()),p=url.pathname;
     if(url.origin!==origin.origin){external.push(url.origin);return route.abort();}
@@ -32,7 +32,7 @@ try {
     if(p.startsWith('/v1/')&&req.method()!=='GET'){writes.push(p);return json({error:{code:'forbidden'}},403);}
     if(p.startsWith('/v1/assets/'))analysisReads.push(p);
     if(p.includes('/media/')){mediaReads.push(p);if(p==='/v1/booru/posts/4/media/sample'&&holdSample)await holdSample;return p.startsWith('/v1/booru/posts/9/')?json({error:{code:'forbidden'}},403):route.fulfill({contentType:'image/png',body:pixel});}
-    if(p==='/v1/booru/posts')return json({instance_id:'demo',page:1,has_more:false,posts});
+    if(p==='/v1/booru/posts'){if(holdPosts)await holdPosts;return json({instance_id:'demo',page:1,has_more:false,posts});}
     const detail=/^\/v1\/booru\/posts\/(\d+)$/.exec(p);
     if(detail)return json(posts.find(x=>x.id===Number(detail[1]))??{},posts.some(x=>x.id===Number(detail[1]))?200:404);
     if(p==='/v1/booru/pools/1')return json({id:1,name:'Fixture',page:1,post_count:posts.length,posts});
@@ -57,6 +57,13 @@ try {
   assert.equal(await selector.inputValue(),'show');
   assert.equal(await cards.count(),9);
   assert.equal(await cards.locator('img').count(),8);
+  // Reduced motion preserves the static visual contract and exact grade mapping.
+  assert.deepEqual(await cards.locator('.rating-thumbnail').evaluateAll(nodes=>nodes.map(node=>node.dataset.placeholderRating)),['explicit','unknown','sensitive','unknown','general','questionable','unknown','unknown','unknown']);
+  const presentation=await cards.nth(4).locator('.rating-thumbnail').evaluate(node=>{
+    const tint=node.querySelector('.rating-placeholder-tint'),img=node.querySelector('img');
+    return {opacity:getComputedStyle(tint).opacity,inset:getComputedStyle(img).top,color:getComputedStyle(tint).backgroundColor};
+  });
+  assert.deepEqual(presentation,{opacity:'0.1',inset:'5px',color:'rgb(134, 201, 108)'});
   const order=await cards.evaluateAll(nodes=>nodes.map(node=>node.getAttribute('href')));
   const labels=await cards.getByTestId('content-rating').allTextContents();
   assert.match(labels[0],/Explicit.*細部分類失敗/);
@@ -155,8 +162,40 @@ try {
 
   // Actual keyboard events, decoded image swaps and history restoration.
   await page.emulateMedia({reducedMotion:'no-preference'});
-  await page.goto(new URL('/posts',origin).href);
+  await page.addInitScript(()=>{
+    const trace=[];
+    window.__brandTrace=trace;
+    const capture=()=>{
+      for(const node of document.querySelectorAll('.rating-thumbnail'))if(!node.dataset.fixtureObserved){
+        node.dataset.fixtureObserved='true';trace.push({kind:'initial-grade',value:node.dataset.placeholderRating});
+      }
+      const overlay=document.querySelector('.route-loading-overlay');
+      const brand=overlay?.querySelector('.branded-loading');
+      if(overlay&&brand&&overlay.dataset.fixturePhase!==overlay.dataset.loadingPhase){
+        overlay.dataset.fixturePhase=overlay.dataset.loadingPhase;
+        trace.push({kind:'loader',value:brand.dataset.loadingVariant,phase:overlay.dataset.loadingPhase,at:performance.now(),animation:getComputedStyle(overlay).animationName});
+      }
+    };
+    new MutationObserver(capture).observe(document,{childList:true,subtree:true,attributes:true,attributeFilter:['data-loading-phase']});
+  });
+  let resumePosts;
+  holdPosts=new Promise(resolve=>{resumePosts=resolve;});
+  await page.goto(new URL('/posts',origin).href,{waitUntil:'domcontentloaded'});
+  const routeOverlay=page.locator('.viewer-route-frame:not([hidden]) .route-loading-overlay');
+  await routeOverlay.waitFor();
+  assert.equal(await routeOverlay.getAttribute('data-loading-phase'),'enter');
+  await page.waitForTimeout(500);
+  assert.equal(await routeOverlay.getAttribute('data-loading-phase'),'enter','real primary read keeps the same overlay beyond the floor');
+  resumePosts();holdPosts=null;
   await cards.nth(8).waitFor();
+  await routeOverlay.waitFor({state:'detached'});
+  const pagePhases=await page.evaluate(()=>window.__brandTrace.filter(item=>item.kind==='loader'));
+  assert.deepEqual(pagePhases.map(item=>[item.value,item.phase,item.animation]),[['relay','enter','loading-surface-in'],['relay','exit','loading-surface-out']]);
+  assert.ok(pagePhases[1].at-pagePhases[0].at>=400);
+  await page.waitForFunction(()=>document.querySelector('.post-card .rating-thumbnail')?.dataset.placeholderRating==='questionable'||document.querySelector('.post-card .rating-thumbnail')?.dataset.placeholderRating==='explicit');
+  assert.ok(await page.evaluate(()=>window.__brandTrace.some(item=>item.kind==='loader'&&item.value==='relay')));
+  assert.ok(await page.evaluate(()=>window.__brandTrace.filter(item=>item.kind==='initial-grade').length===9&&window.__brandTrace.filter(item=>item.kind==='initial-grade').every(item=>item.value==='unknown')));
+  await page.waitForFunction(()=>Array.from(document.querySelectorAll('.post-card img')).every(img=>img.complete&&img.naturalWidth>0&&getComputedStyle(img).opacity==='1'));
   await selector.selectOption('show');
   const imageReady=async id=>{
     await viewer.getByRole('heading',{name:'#'+id,exact:true}).waitFor();
@@ -237,6 +276,7 @@ try {
   assert.equal(await previousImage.evaluate(el=>el.closest('.floating-image-viewport').dataset.zoom),previousZoom,'previous image never resets before the candidate decodes');
   assert.equal(await viewer.locator('.floating-image-layout').evaluate(el=>getComputedStyle(el).opacity),'1');
   await viewer.locator('.viewer-switch-status').waitFor();
+  assert.equal(await viewer.locator('.viewer-loading-overlay .branded-loader').getAttribute('data-loading-variant'),'focus');
   // Observe the bounded fade before releasing the delayed image response;
   // a later Playwright poll need not catch the short-lived outgoing node.
   const slot=viewer.locator('.viewer-media-slot');
@@ -245,6 +285,7 @@ try {
       const old=el.querySelector('.viewer-stage-layer[data-outgoing="true"]');
       if(!old)return;
       el.dataset.swapAnimation=getComputedStyle(old).animationName;
+      el.dataset.loaderExit=el.querySelector('.viewer-loading-overlay')?.dataset.loadingPhase??'missing';
       el.dataset.swapInert=String(old.inert);
       el.dataset.swapZoom=old.querySelector('.floating-image-viewport').dataset.zoom;
       el.dataset.swapLayoutOpacity=getComputedStyle(el.closest('.floating-image-layout')).opacity;
@@ -257,6 +298,7 @@ try {
   assert.equal(await viewer.locator('.viewer-info-stage[data-info-pending="false"] h2').textContent(),'#4','image and information commit together');
   assert.equal(await viewer.locator('.viewer-info-stage[data-info-pending="true"]').count(),0);
   assert.equal(await slot.getAttribute('data-swap-animation'),'viewer-image-swap');
+  assert.equal(await slot.getAttribute('data-loader-exit'),'exit');
   assert.equal(await slot.getAttribute('data-swap-inert'),'true');
   assert.equal(await slot.getAttribute('data-swap-zoom'),previousZoom,'outgoing layer keeps its own zoom');
   assert.equal(await previousViewport.getAttribute('data-zoom'),'1','incoming image starts at Fit');

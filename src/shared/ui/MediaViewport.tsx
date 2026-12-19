@@ -1,6 +1,7 @@
 import { useLayoutEffect,useRef,useState,type PointerEvent,type ReactNode } from 'react';
 import { useImageViewScope,useWorkspaceMotion } from './workspace-motion.ts';
 import { ImageZoomControls } from './ImageZoomControls.tsx';
+import { BrandedLoader } from './loading-motion.tsx';
 import { useRevealPending } from './coordinated-reveal.tsx';
 import { boundView,containSize,fitView,fitAnchor,anchorMediaView,anchoredMediaView,pixelZoom,zoomAt,detailZoomRange,clampZoom,zoomPercent,type MediaView,type AnchoredMediaView,type Size } from '../../core/media-viewport.ts';
 
@@ -194,7 +195,7 @@ export function MediaViewport({src,originalSrc,previewSrc=null,alt,locked,overla
         {activeOverlay?.render(true)}
       </div>
       {!displayed&&(!requested||!pendingSources)&&<div className="media-viewport-fallback">{fallback}</div>}
-      {requested&&((failed!==requested&&!ready&&!mismatch)||(!displayed&&pendingSources))&&<span className={'media-viewport-loading small muted'+(displayed?' is-over-media':'')} role="status">{displayed?'正在載入另一個授權圖片來源…':'圖片載入中…'}</span>}
+      {requested&&((failed!==requested&&!ready&&!mismatch)||(!displayed&&pendingSources))&&<span className={'media-viewport-loading small muted'+(displayed?' is-over-media':'')} role="status">{!displayed&&<BrandedLoader variant="focus"/>}{displayed?'正在載入另一個授權圖片來源…':'圖片載入中…'}</span>}
     </div>
     <div className="media-viewport-controls" aria-label="圖片縮放">
       <ImageZoomControls label={actualReady?'1:1':Math.round(effective.zoom*100)+'%'} enabled={interactive}

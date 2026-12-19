@@ -1,17 +1,59 @@
-import { createContext, useContext, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { Link, useNavigation } from '../../shared/navigation.tsx';
 import './viewer.css';
+import { BrandedLoading,PagePresentationProvider,useLoadingPresence,useMinimumLoading,type PagePresentation } from '../../shared/ui/loading-motion.tsx';
+import { useMotionAllowed } from '../../shared/ui/motion.ts';
+import { motionTiming } from '../../core/motion.ts';
 
 type RouteEntry = Readonly<{ key: string; location: string }>;
 type ReturnPair = Readonly<{ origin: RouteEntry; detail: RouteEntry; scroll: number }>;
 const same = (a: RouteEntry, b: RouteEntry) => a.key === b.key && a.location === b.location;
-type RouteContext = Readonly<{ active: boolean; openDetail: ((href: string) => void) | null; returnToViewer: (() => void) | null }>;
-const Context = createContext<RouteContext>({ active: true, openDetail: null, returnToViewer: null });
+type RouteContext = Readonly<{ active: boolean; presenting:boolean; openDetail: ((href: string) => void) | null; returnToViewer: (() => void) | null }>;
+const Context = createContext<RouteContext>({ active: true, presenting:false, openDetail: null, returnToViewer: null });
 export function useViewerRoute() { return useContext(Context); }
 
+/** The incoming route mounts immediately. Its explicitly marked primary
+ * fallback extends the initial floor, but optional panels/refreshes never
+ * rearm the whole-page loader after the first reveal. */
+function RoutePresentationFrame({entry,active,returnToViewer,openDetail,minimumPending,enabled,variant,legacyFade,children}:{
+  entry:RouteEntry;active:boolean;returnToViewer:RouteContext['returnToViewer'];openDetail:RouteContext['openDetail'];
+  minimumPending:boolean;enabled:boolean;variant:PagePresentation['variant'];legacyFade:'in'|'page';children:ReactNode;
+}){
+  const [primary,setPrimary]=useState<ReadonlySet<string>>(()=>new Set());
+  const [armed,setArmed]=useState(minimumPending);
+  const reportPrimary=useCallback((id:string,pending:boolean)=>{
+    setPrimary(old=>{
+      if(old.has(id)===pending)return old;
+      const next=new Set(old);
+      if(pending)next.add(id);else next.delete(id);
+      return next;
+    });
+  },[]);
+  const pending=active&&enabled&&(minimumPending||(armed&&primary.size>0));
+  useLayoutEffect(()=>{
+    if(!active||!enabled){setArmed(false);return;}
+    if(minimumPending){setArmed(true);return;}
+    if(primary.size===0)setArmed(false);
+  },[active,enabled,minimumPending,primary.size]);
+  const phase=useLoadingPresence(entry.key,pending,active&&enabled,motionTiming.loading.fadeOut);
+  // Gallery starts its visible gray/reveal sequence after the loader exit;
+  // authorized image requests are already mounted behind the overlay.
+  const presenting=pending||phase==='exit';
+  return <Context.Provider value={{active,presenting,openDetail,returnToViewer}}>
+    <div className="viewer-route-frame" hidden={!active} inert={!active} data-route-loading={pending} aria-busy={pending} data-route-fade={active&&!enabled?legacyFade:'none'}>
+      <PagePresentationProvider pending={presenting} variant={variant} reportPrimary={reportPrimary}>
+        <div className="route-transition-content" inert={pending} aria-hidden={pending||undefined}>{children}</div>
+        {phase!=='hidden'&&<div className="route-loading-overlay" data-loading-phase={phase} aria-hidden={phase==='exit'||undefined} inert={phase==='exit'}>
+          <BrandedLoading variant={variant}/>
+        </div>}
+      </PagePresentationProvider>
+    </div>
+  </Context.Provider>;
+}
+
 /** Retain at most two inert source pages for exact, contiguous history entries. */
-export function ViewerRouteFrame({ renderPage }: { renderPage: (location: string) => ReactNode }) {
+export function ViewerRouteFrame({ renderPage,presentation }: { renderPage: (location: string) => ReactNode;presentation:(location:string)=>PagePresentation }) {
   const navigation = useNavigation();
   const getEntry = useMemo(() => {
     let entry: RouteEntry | undefined;
@@ -26,12 +68,14 @@ export function ViewerRouteFrame({ renderPage }: { renderPage: (location: string
   }, [navigation]);
   const actual = useSyncExternalStore(navigation.subscribe, getEntry);
   const { key, location } = actual;
+  const pageMotion=useMotionAllowed('page'),loadingMotion=useMotionAllowed('loading');
+  const minimumPending=useMinimumLoading(presentation(location).identity,pageMotion&&loadingMotion,motionTiming.page.minLoading);
   const [pairs,setPairs]=useState<readonly ReturnPair[]>([]);
   const chain=pairs.length?[pairs[0]!.origin,...pairs.map(p=>p.detail)]:[];
   const actualIndex=chain.findIndex(e=>same(e,actual));
   const valid=actualIndex>=0;
-  // The current history entry is always interactive immediately. Do not
-  // leave a visible page inert while waiting for a transition timer.
+  // The URL and active history entry commit immediately. Only the incoming
+  // content has a visual floor; retained history identity is never delayed.
   useLayoutEffect(()=>{if(pairs.length&&!valid)setPairs([]);},[pairs,valid]);
   useLayoutEffect(()=>{
     if(!valid)return;
@@ -59,11 +103,12 @@ export function ViewerRouteFrame({ renderPage }: { renderPage: (location: string
   return <>{entries.map(entry => {
     const active=same(entry,actual);
     const returning=valid&&active&&pairs.some(p=>same(entry,p.detail));
-    return <Context.Provider key={entry.key} value={{ active, openDetail, returnToViewer: returning && navigation.back ? () => navigation.back!() : null }}>
-      <div className="viewer-route-frame" hidden={!active} inert={!active} data-route-fade={active?(valid?'in':'page'):'none'}>
-        {renderPage(entry.location)}
-      </div>
-    </Context.Provider>;
+    const variant=presentation(entry.location).variant;
+    return <RoutePresentationFrame key={entry.key} entry={entry} active={active} minimumPending={active&&minimumPending}
+      enabled={pageMotion&&loadingMotion} variant={variant} legacyFade={valid?'in':'page'}
+      openDetail={openDetail} returnToViewer={returning&&navigation.back?()=>navigation.back!():null}>
+      {renderPage(entry.location)}
+    </RoutePresentationFrame>;
   })}</>;
 }
 

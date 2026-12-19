@@ -1,0 +1,18 @@
+/* Neutral placeholder plus a translucent grade layer; never opacity on the
+ * image, card text, controls or security placeholder. */
+.rating-thumbnail { --gallery-neutral-base:#eeeeec; --gallery-tint:var(--gallery-rating-unknown); background:var(--gallery-neutral-base); }
+:root[data-theme=dark] .rating-thumbnail { --gallery-neutral-base:#2c2e2c; }
+.rating-thumbnail[data-placeholder-rating=general] { --gallery-tint:var(--gallery-rating-general); }
+.rating-thumbnail[data-placeholder-rating=sensitive] { --gallery-tint:var(--gallery-rating-sensitive); }
+.rating-thumbnail[data-placeholder-rating=questionable] { --gallery-tint:var(--gallery-rating-questionable); }
+.rating-thumbnail[data-placeholder-rating=explicit] { --gallery-tint:var(--gallery-rating-explicit); }
+.rating-placeholder-tint { position:absolute; inset:0; pointer-events:none; background:var(--gallery-tint); opacity:var(--gallery-rating-opacity); transition:background-color var(--motion-gallery-rating-fade) var(--motion-easing-ease-out); }
+.rating-thumbnail > img.live-thumbnail { position:absolute; inset:var(--gallery-image-inset); width:calc(100% - var(--gallery-image-inset) - var(--gallery-image-inset)); height:calc(100% - var(--gallery-image-inset) - var(--gallery-image-inset)); border-radius:3px; object-fit:contain; }
+.rating-thumbnail > :is(.content-rating-placeholder,.icon) { position:relative; }
+img[data-gallery-stagger=true]:not([data-motion-seen=true]) { opacity:0; }
+img[data-gallery-stagger=true][data-motion-ready=true] { animation:gallery-image-enter var(--motion-gallery-duration) var(--motion-easing-ease-out) var(--gallery-reveal-delay,var(--motion-none)) backwards; }
+@keyframes gallery-image-enter { from { opacity:0; } to { opacity:1; } }
+:root[data-motion-gallery=false] .rating-placeholder-tint { transition:none; }
+:root[data-motion-gallery=false] img[data-gallery-stagger=true],
+:root[data-motion-enabled=false] img[data-gallery-stagger=true] { opacity:1; animation:none; }
+@media(prefers-reduced-motion:reduce){img[data-gallery-stagger=true]{opacity:1;animation:none !important}.rating-placeholder-tint{transition:none}}

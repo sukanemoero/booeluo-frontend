@@ -62,7 +62,7 @@ export function JobsPage({ api, limit, assetViewer=null, ratingDisplay='show', d
     {!validAsset&&<p className="small" role="status">請輸入有效 Asset UUID，或留空顯示全部。</p>}
     <section className="panel panel-body" aria-busy={result.checking}>
       {result.phase==='success'&&<p className="small muted processing-refresh-status" role="status">{result.checking?'正在更新工作列表；以下為最近取得的資料。':'最近取得的工作列表。'}</p>}
-      {result.phase==='loading'?<Loading/>:result.phase==='error'?<OfflineState error={result.error} retry={result.refresh}/>:rows.length===0?<EmptyState icon="jobs"/>:<>
+      {result.phase==='loading'?<Loading primary/>:result.phase==='error'?<OfflineState error={result.error} retry={result.refresh}/>:rows.length===0?<EmptyState icon="jobs"/>:<>
         <SummaryStrip label="本頁任務摘要" compact items={[{id:'images',label:'圖片／版本',value:groups.length},{id:'jobs',label:'任務',value:rows.length},{id:'active',label:'進行中',value:rows.filter(j=>['running','queued','pending','cancel_requested'].includes(j.state)).length},{id:'issues',label:'失敗／重試等待',value:rows.filter(hasJobIssues).length}]}/>
         {groups.map(group=>{
           const observation=observed?.get(group.key),image=observation?.image??null,blocked=deletionVisibility(deleted,image?.post,group.assetId)!=='visible';
@@ -141,7 +141,7 @@ export function JobDetailPage({api,events,id,initialTab,maintenance=null,adminWr
     {mismatch&&<Notice>工作識別與來源不符，已停止顯示及操作。</Notice>}
     {notice&&<Notice>{notice}</Notice>}
     {job&&view.error&&<Notice>暫時無法更新；以下為最後取得的快照。{view.error.message}</Notice>}
-    {!job?<section className="panel">{mismatch?<p>無法確認工作識別。</p>:view.error?<OfflineState error={view.error} retry={refresh}/>:<Loading/>}</section>:<>
+    {!job?<section className="panel">{mismatch?<p>無法確認工作識別。</p>:view.error?<OfflineState error={view.error} retry={refresh}/>:<Loading primary={!embedded}/>}</section>:<>
       <section className="panel panel-body operations-summary">
         {embedded?<div className="processing-section-heading"><div><h3>{job.plan}</h3><span className="small muted">Revision {job.revision} · {jobDate(job.createdAt)}</span></div><button className="button small-button" disabled={busy||repairBusy} onClick={refresh}>{t.refresh}</button></div>:<ResourceRow visual={<JobPreview image={image} ratingDisplay={ratingDisplay} blocked={imageBlocked} pending={imageRead.checking&&eligible} link={image&&source?{href:assetHref(job),key:image.key,onOpen:e=>viewer.open(e,source,image.key)}:null}/>}
           primary={job.plan} secondary={<>建立：{jobDate(job.createdAt)} · 更新：{jobDate(job.updatedAt)}{job.finishedAt?' · 終止：'+jobDate(job.finishedAt):''}{jobWallTime(job)?' · 牆鐘耗時 '+jobWallTime(job):''}</>}

@@ -324,3 +324,38 @@ executed in this round.
 ## Managed connection workspace acceptance (pending)
 
 Use synthetic loopback/HTTPS Backends and verify native Docker and Podman separately. Cover bridge, explicit host, auto and offline, old vault rows, changed origin/CA credential replacement, blocked address classes/DNS aliases, invalid certificates, redirects, upload/media/SSE and no token probe on failed health. Confirm the global settings action, responsive layout, theme/reduced motion, modal focus/ESC and cancel without requests, duplicate-submit protection, stale revision, active writes, unknown receipts and runtime-generation reload. No real metadata services or private collections in fixtures.
+
+### Branded loading and gallery presentation acceptance
+
+With motion enabled and a synthetic cached read, switch primary routes (02
+Semantic Relay), compact/detail routes (05 Living Monogram), and floating
+viewer selections (03 Visual Focus). Each successful route/selection has
+a 400ms visual floor measured from the latest navigation/selection; real
+requests proceed concurrently. The loading surface enters over 120ms
+(included in the floor) and exits over 180ms while real content becomes
+interactive. Explicit primary route fallbacks keep the same overlay
+mounted after the floor until the read settles; nested/background reads
+do not rearm it. Slow reads never wait a full additional floor. A fast
+route has about 580ms of total visual transition. Test a held primary
+read beyond 400ms, both overlay phases, and a viewer decode swap. Failed
+or concealed viewer media does not wait for a decorative exit. Exercise rapid
+navigation, Back/Forward, retained viewer return, failure, and toggling OS
+reduced motion mid-transition. The shell/navigation remains usable and no
+obsolete timer may reveal a prior selection. Existing viewer request dwell,
+authorization, decoder timeout and bounded inspector reveal stay independent.
+
+For Posts/Favorites/Pool thumbnails, verify the outer box is fixed and
+neutral gray even when a grade is cached. The verified grade transitions
+after 50ms gray hold, over 120ms, with a 10% tint over a neutral base (General
+green, Sensitive dark green, Questionable yellow, Explicit red). Unrated,
+invalid, failed or not-started analysis stays gray; a default General is
+not a verified grade. Ready authorized images fade from 0 to 1 over 180ms
+with collection-local 60ms slot spacing, capped at 240ms wait per ready
+image. Requests are parallel, slow or failed images cannot block others,
+and cached images wait until the page floor releases so the reveal is
+visible. Image inset is 5px and color remains around the image. Check 100
+cached tiles, out-of-order loads, filters, resize, both themes, keyboard
+focus and concealed/deleted items. Off/reduced motion removes all artificial
+holds and staggering but preserves the static inset and verified tint.
+Background refresh does not replay gray entry. No additional media reads.
+These source changes require typecheck, unit and browser acceptance.

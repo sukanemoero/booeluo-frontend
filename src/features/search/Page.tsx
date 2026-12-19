@@ -32,7 +32,7 @@ export function SearchPage({ api }: {
         </button>
       </div>
     </section>
-    {spaces.phase === 'loading' ? <Loading /> : <div className="panel">{spaces.phase === 'error' ? <OfflineState error={spaces.error} retry={spaces.refresh} compact /> : <div className="empty-state"><p>{t.advancedUnavailable}</p></div>}</div>}
+    {spaces.phase === 'loading' ? <Loading primary /> : <div className="panel">{spaces.phase === 'error' ? <OfflineState error={spaces.error} retry={spaces.refresh} compact /> : <div className="empty-state"><p>{t.advancedUnavailable}</p></div>}</div>}
     <Notice>{t.metricNote}</Notice>
   </>;
 }

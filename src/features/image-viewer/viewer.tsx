@@ -12,6 +12,7 @@ import { adjacentViewerEntry, extendViewerPage, viewerConcealed, viewerMediaPath
 import type { ViewerCollection, ViewerEntry, ViewerImage, ViewerPage, ViewerRatingMode } from './index.ts';
 import { bindViewerKeyboard, reducedViewerMotion, scheduleViewerSelection, viewerMotion } from './interaction.ts';
 import { useMotionAllowed } from '../../shared/ui/motion.ts';
+import { BrandedLoader,useLoadingPresence,useMinimumLoading } from '../../shared/ui/loading-motion.tsx';
 import { useAutoScrollbar } from '../../shared/ui/auto-scrollbar.ts';
 import { WorkspaceMotionContext,useWorkspaceToggle,useWorkspaceMotion } from '../../shared/ui/workspace-motion.ts';
 import { ImageZoomControls } from '../../shared/ui/ImageZoomControls.tsx';
@@ -33,7 +34,7 @@ export function useImageViewer() {
     setSession(restore);
     (route.openDetail ?? navigate)(href);
   }
-  return {session:route.active?session:null,open,close:()=>setSession(null),openDetail};
+  return {session:route.active&&!route.presenting?session:null,open,close:()=>setSession(null),openDetail};
 }
 
 function ImageStage({image,concealed,active,move,onSettled}: {image:ViewerImage;concealed:boolean;active:boolean;move:(direction:-1|1)=>void;onSettled:(decoded:boolean)=>void}) {
@@ -242,12 +243,12 @@ type ViewerReadState={key:string;attempt:number;image:ViewerImage|null;error:str
 type ToolbarSummary={attempt:number;summary:ReturnType<typeof useProcessingSummary>};
 type ViewerActions=(image:ViewerImage,remove:(predicate:(entry:ViewerEntry)=>boolean)=>void)=>ReactNode;
 
-function ViewerInformation({state,entry,pending,decoded,concealed,onReveal,onSummary,onOpen,onDetail,actions,remove}:{state:ViewerReadState;entry:ViewerEntry|undefined;pending:boolean;decoded:boolean;concealed:boolean;onReveal:()=>void;onSummary:(value:ToolbarSummary)=>void;onOpen:(href:string)=>void;onDetail:(href:string)=>void;actions:ViewerActions|undefined;remove:(predicate:(entry:ViewerEntry)=>boolean)=>void}){
+function ViewerInformation({state,entry,pending,decoded,minimumPending,concealed,onReveal,onSummary,onOpen,onDetail,actions,remove}:{state:ViewerReadState;entry:ViewerEntry|undefined;pending:boolean;decoded:boolean;minimumPending:boolean;concealed:boolean;onReveal:()=>void;onSummary:(value:ToolbarSummary)=>void;onOpen:(href:string)=>void;onDetail:(href:string)=>void;actions:ViewerActions|undefined;remove:(predicate:(entry:ViewerEntry)=>boolean)=>void}){
   const image=state.image!;
   const processing=useProcessingSummary(image.asset?.assetId??null,image.asset?Number(image.asset.contentRevision):null,!concealed&&!!entry);
   const gate=useCoordinatedReveal(!pending||decoded,processing.checking,state.attempt);
   const fired=useRef(false);
-  useLayoutEffect(()=>{if(pending&&decoded&&gate.revealed&&!fired.current){fired.current=true;onReveal();}},[pending,decoded,gate.revealed,onReveal]);
+  useLayoutEffect(()=>{if(pending&&decoded&&gate.revealed&&!minimumPending&&!fired.current){fired.current=true;onReveal();}},[pending,decoded,gate.revealed,minimumPending,onReveal]);
   useLayoutEffect(()=>{if(!pending&&!concealed&&entry)onSummary({attempt:state.attempt,summary:processing});},[pending,concealed,entry,state.attempt,processing,onSummary]);
   return <RevealContext.Provider value={gate.report}><div className="viewer-info-stage" data-info-pending={pending} inert={pending} aria-hidden={pending}>
     <div className="viewer-detail-heading"><span className="viewer-eyebrow">PICTURE DETAILS</span><h2>{image.title}</h2><span className="viewer-rating" data-rating={image.rating?.analysisState==='succeeded'?image.rating.rating:'unknown'}>{contentRatingLabel(image.rating)}</span>
@@ -288,6 +289,8 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
   const closeTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
   const closeFinish=useRef<(()=>void)|null>(null);
   const animateViewer=useMotionAllowed('viewer');
+  const animateLoading=useMotionAllowed('loading');
+  const minimumPending=useMinimumLoading(attempt,animateViewer&&animateLoading&&!closing,motionTiming.viewer.minLoading);
   const panelMotion=useWorkspaceToggle(!(session.panel??true),animateViewer);
   const panel=!panelMotion.full,panelMoving=panelMotion.moving,panelBusy=panelMotion.busy;
   const layoutRef=useRef<HTMLDivElement>(null);
@@ -319,6 +322,8 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
   const changing=!loaded||loaded.key!==current||loaded.attempt!==attempt;
   const isConcealed=(value:ViewerImage,item:ViewerEntry|undefined)=>viewerConcealed(value,ratingDisplay)||value.status==='deleted'||!item||visibility?.(item)==='blocked'||visibility?.(item)==='deleted';
   const concealed=!!image&&isConcealed(image,displayedEntry);
+  // Failed/concealed media never waits for a decorative exit.
+  const loaderPhase=useLoadingPresence(attempt,changing&&!closing,animateViewer&&animateLoading&&!closing&&(changing||!!image&&!concealed&&viewerMediaPaths(image).length>0),motionTiming.loading.fadeOut);
   const pendingCandidate=candidate&&candidate.key===current&&candidate.attempt===attempt?candidate:null;
   const candidateConcealed=!!pendingCandidate?.image&&isConcealed(pendingCandidate.image,entry);
   const candidateHasMedia=!!pendingCandidate?.image&&!candidateConcealed&&viewerMediaPaths(pendingCandidate.image).length>0;
@@ -517,13 +522,17 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
           onAnimationEnd={event=>{if(stage.outgoing&&event.target===event.currentTarget&&event.animationName==='viewer-image-swap')setOutgoing(old=>old===stage.state?null:old);}}>
           <ImageStage image={stage.image} concealed={stage.concealed} active={!stage.pending&&!stage.outgoing&&!changing&&!closing} move={d=>void move(d)} onSettled={decoded=>{if(!stage.pending||requested.current.attempt!==stage.state.attempt||closingRef.current)return;if(decoded)setDecodedAttempt(stage.state.attempt);else finishCandidate({...stage.state,image:null,error:'目前無可讀取的授權圖片。'});}}/>
         </div>)}
-        {changing&&image&&!concealed&&<span className="viewer-switch-status small" role="status">正在讀取選取圖片；暫時顯示上一張。</span>}
+        {loaderPhase!=='hidden'&&<div key={'loading:'+attempt} className="viewer-loading-overlay" data-loading-phase={loaderPhase}
+          role={loaderPhase==='enter'?'status':undefined} aria-label={loaderPhase==='enter'?'正在讀取選取圖片':undefined} aria-hidden={loaderPhase==='exit'||undefined} inert={loaderPhase==='exit'}>
+          <BrandedLoader variant="focus"/><span className="small">{changing&&image&&!concealed?'正在讀取下一張圖片…':'圖片載入中…'}</span>
+        </div>}
+        {changing&&image&&!concealed&&<span className="viewer-switch-status small" aria-hidden="true">正在讀取選取圖片；暫時顯示上一張。</span>}
       </div></WorkspaceMotionContext.Provider>
       <div className="viewer-info-clip" data-panel-visible={panel} data-panel-moving={panelMoving} inert={!panel} aria-hidden={!panel}>
       <aside ref={detailsRef} className="floating-image-details auto-scrollbar" data-panel-visible={panel} aria-label="圖片資訊">
         <div className="viewer-info-slot">
           {!image&&<ViewerInformationPlaceholder title={entry?.title??'圖片'} loading={changing} actions={!!actions}/>}
-          {stages.filter(stage=>!stage.outgoing).map(stage=><ViewerInformation key={stage.state.attempt} state={stage.state} entry={stage.pending?entry:displayedEntry} pending={stage.pending} decoded={!stage.pending||decodedAttempt===stage.state.attempt} concealed={stage.concealed}
+          {stages.filter(stage=>!stage.outgoing).map(stage=><ViewerInformation key={stage.state.attempt} state={stage.state} entry={stage.pending?entry:displayedEntry} pending={stage.pending} decoded={!stage.pending||decodedAttempt===stage.state.attempt} minimumPending={minimumPending} concealed={stage.concealed}
             onReveal={()=>finishCandidate(stage.state,true)} onSummary={setToolbarSummary} onOpen={openProcessing} onDetail={openInfo} actions={actions} remove={remove}/>)}
         </div>
       </aside>
