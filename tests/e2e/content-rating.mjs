@@ -57,6 +57,13 @@ try {
   assert.equal(await selector.inputValue(),'show');
   assert.equal(await cards.count(),9);
   assert.equal(await cards.locator('img').count(),8);
+  // Reduced motion preserves the static visual contract and exact grade mapping.
+  assert.deepEqual(await cards.locator('.rating-thumbnail').evaluateAll(nodes=>nodes.map(node=>node.dataset.placeholderRating)),['explicit','unknown','sensitive','unknown','general','questionable','unknown','unknown','unknown']);
+  const presentation=await cards.nth(4).locator('.rating-thumbnail').evaluate(node=>{
+    const tint=node.querySelector('.rating-placeholder-tint'),img=node.querySelector('img');
+    return {opacity:getComputedStyle(tint).opacity,inset:getComputedStyle(img).top,color:getComputedStyle(tint).backgroundColor};
+  });
+  assert.deepEqual(presentation,{opacity:'0.1',inset:'5px',color:'rgb(134, 201, 108)'});
   const order=await cards.evaluateAll(nodes=>nodes.map(node=>node.getAttribute('href')));
   const labels=await cards.getByTestId('content-rating').allTextContents();
   assert.match(labels[0],/Explicit.*細部分類失敗/);
@@ -155,8 +162,24 @@ try {
 
   // Actual keyboard events, decoded image swaps and history restoration.
   await page.emulateMedia({reducedMotion:'no-preference'});
+  await page.addInitScript(()=>{
+    const trace=[];
+    window.__brandTrace=trace;
+    const capture=()=>{
+      for(const node of document.querySelectorAll('.rating-thumbnail'))if(!node.dataset.fixtureObserved){
+        node.dataset.fixtureObserved='true';trace.push({kind:'initial-grade',value:node.dataset.placeholderRating});
+      }
+      const overlay=document.querySelector('.route-loading-overlay .branded-loading');
+      if(overlay&&!overlay.dataset.fixtureObserved){overlay.dataset.fixtureObserved='true';trace.push({kind:'loader',value:overlay.dataset.loadingVariant});}
+    };
+    new MutationObserver(capture).observe(document,{childList:true,subtree:true});
+  });
   await page.goto(new URL('/posts',origin).href);
   await cards.nth(8).waitFor();
+  await page.waitForFunction(()=>document.querySelector('.post-card .rating-thumbnail')?.dataset.placeholderRating==='questionable'||document.querySelector('.post-card .rating-thumbnail')?.dataset.placeholderRating==='explicit');
+  assert.ok(await page.evaluate(()=>window.__brandTrace.some(item=>item.kind==='loader'&&item.value==='relay')));
+  assert.ok(await page.evaluate(()=>window.__brandTrace.filter(item=>item.kind==='initial-grade').length===9&&window.__brandTrace.filter(item=>item.kind==='initial-grade').every(item=>item.value==='unknown')));
+  await page.waitForFunction(()=>Array.from(document.querySelectorAll('.post-card img')).every(img=>img.complete&&img.naturalWidth>0&&getComputedStyle(img).opacity==='1'));
   await selector.selectOption('show');
   const imageReady=async id=>{
     await viewer.getByRole('heading',{name:'#'+id,exact:true}).waitFor();
@@ -237,6 +260,7 @@ try {
   assert.equal(await previousImage.evaluate(el=>el.closest('.floating-image-viewport').dataset.zoom),previousZoom,'previous image never resets before the candidate decodes');
   assert.equal(await viewer.locator('.floating-image-layout').evaluate(el=>getComputedStyle(el).opacity),'1');
   await viewer.locator('.viewer-switch-status').waitFor();
+  assert.equal(await viewer.locator('.viewer-loading-overlay .branded-loader').getAttribute('data-loading-variant'),'focus');
   // Observe the bounded fade before releasing the delayed image response;
   // a later Playwright poll need not catch the short-lived outgoing node.
   const slot=viewer.locator('.viewer-media-slot');

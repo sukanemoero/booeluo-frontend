@@ -9,8 +9,8 @@ import { motionTiming } from '../../core/motion.ts';
 type RouteEntry = Readonly<{ key: string; location: string }>;
 type ReturnPair = Readonly<{ origin: RouteEntry; detail: RouteEntry; scroll: number }>;
 const same = (a: RouteEntry, b: RouteEntry) => a.key === b.key && a.location === b.location;
-type RouteContext = Readonly<{ active: boolean; openDetail: ((href: string) => void) | null; returnToViewer: (() => void) | null }>;
-const Context = createContext<RouteContext>({ active: true, openDetail: null, returnToViewer: null });
+type RouteContext = Readonly<{ active: boolean; presenting:boolean; openDetail: ((href: string) => void) | null; returnToViewer: (() => void) | null }>;
+const Context = createContext<RouteContext>({ active: true, presenting:false, openDetail: null, returnToViewer: null });
 export function useViewerRoute() { return useContext(Context); }
 
 /** Retain at most two inert source pages for exact, contiguous history entries. */
@@ -66,7 +66,7 @@ export function ViewerRouteFrame({ renderPage,presentation }: { renderPage: (loc
     const returning=valid&&active&&pairs.some(p=>same(entry,p.detail));
     const pending=active&&minimumPending;
     const variant=presentation(entry.location).variant;
-    return <Context.Provider key={entry.key} value={{ active, openDetail, returnToViewer: returning && navigation.back ? () => navigation.back!() : null }}>
+    return <Context.Provider key={entry.key} value={{ active, presenting:pending, openDetail, returnToViewer: returning && navigation.back ? () => navigation.back!() : null }}>
       <div className="viewer-route-frame" hidden={!active} inert={!active} data-route-loading={pending} aria-busy={pending} data-route-fade={active&&!pending?(valid?'in':'page'):'none'}>
         <PagePresentationProvider pending={pending} variant={variant}>
           <div className="route-transition-content" inert={pending} aria-hidden={pending||undefined}>{renderPage(entry.location)}</div>

@@ -34,7 +34,7 @@ export function useImageViewer() {
     setSession(restore);
     (route.openDetail ?? navigate)(href);
   }
-  return {session:route.active?session:null,open,close:()=>setSession(null),openDetail};
+  return {session:route.active&&!route.presenting?session:null,open,close:()=>setSession(null),openDetail};
 }
 
 function ImageStage({image,concealed,active,move,onSettled}: {image:ViewerImage;concealed:boolean;active:boolean;move:(direction:-1|1)=>void;onSettled:(decoded:boolean)=>void}) {
