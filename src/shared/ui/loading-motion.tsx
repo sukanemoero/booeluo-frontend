@@ -1,14 +1,26 @@
-import { createContext,useContext,useLayoutEffect,useRef,useState,type ReactNode } from 'react';
-import { minimumLoadingWaitMs } from '../../core/motion.ts';
+import { createContext,useContext,useId,useLayoutEffect,useRef,useState,type ReactNode } from 'react';
+import { loadingPresencePhase,minimumLoadingWaitMs,type LoadingPresencePhase } from '../../core/motion.ts';
 import { t } from '../text.ts';
 import './loading-motion.css';
 
 export type LoadingVariant='relay'|'monogram'|'focus';
 export type PagePresentation=Readonly<{identity:string;variant:LoadingVariant}>;
-const PagePresentationContext=createContext<{pending:boolean;variant:LoadingVariant}>({pending:false,variant:'monogram'});
+type PrimaryReport=(id:string,pending:boolean)=>void;
+const PagePresentationContext=createContext<{pending:boolean;variant:LoadingVariant;reportPrimary:PrimaryReport|null}>({pending:false,variant:'monogram',reportPrimary:null});
 export function usePagePresentation(){return useContext(PagePresentationContext);}
-export function PagePresentationProvider({pending,variant,children}:{pending:boolean;variant:LoadingVariant;children:ReactNode}){
-  return <PagePresentationContext.Provider value={{pending,variant}}>{children}</PagePresentationContext.Provider>;
+export function PagePresentationProvider({pending,variant,reportPrimary,children}:{pending:boolean;variant:LoadingVariant;reportPrimary:PrimaryReport;children:ReactNode}){
+  return <PagePresentationContext.Provider value={{pending,variant,reportPrimary}}>{children}</PagePresentationContext.Provider>;
+}
+
+/** Explicit initial-route readiness. Nested panels and background refreshes
+ * do not promote their loading indicators to whole-page transitions. */
+export function usePrimaryPageLoading(primary=true){
+  const {reportPrimary}=usePagePresentation(),id=useId();
+  useLayoutEffect(()=>{
+    if(!primary||!reportPrimary)return;
+    reportPrimary(id,true);
+    return ()=>reportPrimary(id,false);
+  },[primary,reportPrimary,id]);
 }
 
 /** Latest scope wins. Starts alongside real work; disabling motion releases
@@ -32,6 +44,26 @@ export function useMinimumLoading(scope:string|number,enabled:boolean,minimum:nu
     return()=>clearTimeout(timer);
   },[scope,enabled,minimum]);
   return enabled&&(finished.scope!==scope||!finished.done);
+}
+
+/** Retain only the decorative loader during exit. Real content is already
+ * interactive, and changing scope, closing, or reduced motion cancels it. */
+export function useLoadingPresence(scope:string|number,pending:boolean,animate:boolean,exitMs:number):LoadingPresencePhase{
+  const [retained,setRetained]=useState<{scope:string|number}|null>(()=>pending?{scope}:null);
+  const phase=loadingPresencePhase(pending,retained?.scope===scope,animate);
+  useLayoutEffect(()=>{
+    if(pending){
+      setRetained(old=>old?.scope===scope?old:{scope});
+      return;
+    }
+    if(phase!=='exit'){
+      if(retained)setRetained(null);
+      return;
+    }
+    const timer=setTimeout(()=>setRetained(old=>old?.scope===scope?null:old),exitMs);
+    return ()=>clearTimeout(timer);
+  },[scope,pending,phase,retained,exitMs]);
+  return phase;
 }
 
 const glyph='M9 8v16h7a6 6 0 0 0 0-12h-3V8zm4 8h3a2 2 0 1 1 0 4h-3z';

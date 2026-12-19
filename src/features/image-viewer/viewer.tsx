@@ -12,7 +12,7 @@ import { adjacentViewerEntry, extendViewerPage, viewerConcealed, viewerMediaPath
 import type { ViewerCollection, ViewerEntry, ViewerImage, ViewerPage, ViewerRatingMode } from './index.ts';
 import { bindViewerKeyboard, reducedViewerMotion, scheduleViewerSelection, viewerMotion } from './interaction.ts';
 import { useMotionAllowed } from '../../shared/ui/motion.ts';
-import { BrandedLoader,useMinimumLoading } from '../../shared/ui/loading-motion.tsx';
+import { BrandedLoader,useLoadingPresence,useMinimumLoading } from '../../shared/ui/loading-motion.tsx';
 import { useAutoScrollbar } from '../../shared/ui/auto-scrollbar.ts';
 import { WorkspaceMotionContext,useWorkspaceToggle,useWorkspaceMotion } from '../../shared/ui/workspace-motion.ts';
 import { ImageZoomControls } from '../../shared/ui/ImageZoomControls.tsx';
@@ -322,6 +322,8 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
   const changing=!loaded||loaded.key!==current||loaded.attempt!==attempt;
   const isConcealed=(value:ViewerImage,item:ViewerEntry|undefined)=>viewerConcealed(value,ratingDisplay)||value.status==='deleted'||!item||visibility?.(item)==='blocked'||visibility?.(item)==='deleted';
   const concealed=!!image&&isConcealed(image,displayedEntry);
+  // Failed/concealed media never waits for a decorative exit.
+  const loaderPhase=useLoadingPresence(attempt,changing&&!closing,animateViewer&&animateLoading&&!closing&&(changing||!!image&&!concealed&&viewerMediaPaths(image).length>0),motionTiming.loading.fadeOut);
   const pendingCandidate=candidate&&candidate.key===current&&candidate.attempt===attempt?candidate:null;
   const candidateConcealed=!!pendingCandidate?.image&&isConcealed(pendingCandidate.image,entry);
   const candidateHasMedia=!!pendingCandidate?.image&&!candidateConcealed&&viewerMediaPaths(pendingCandidate.image).length>0;
@@ -520,7 +522,10 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
           onAnimationEnd={event=>{if(stage.outgoing&&event.target===event.currentTarget&&event.animationName==='viewer-image-swap')setOutgoing(old=>old===stage.state?null:old);}}>
           <ImageStage image={stage.image} concealed={stage.concealed} active={!stage.pending&&!stage.outgoing&&!changing&&!closing} move={d=>void move(d)} onSettled={decoded=>{if(!stage.pending||requested.current.attempt!==stage.state.attempt||closingRef.current)return;if(decoded)setDecodedAttempt(stage.state.attempt);else finishCandidate({...stage.state,image:null,error:'目前無可讀取的授權圖片。'});}}/>
         </div>)}
-        {changing&&!closing&&<div className="viewer-loading-overlay" role="status" aria-label="正在讀取選取圖片"><BrandedLoader variant="focus"/><span className="small">{image&&!concealed?'正在讀取下一張圖片…':'圖片載入中…'}</span></div>}
+        {loaderPhase!=='hidden'&&<div key={'loading:'+attempt} className="viewer-loading-overlay" data-loading-phase={loaderPhase}
+          role={loaderPhase==='enter'?'status':undefined} aria-label={loaderPhase==='enter'?'正在讀取選取圖片':undefined} aria-hidden={loaderPhase==='exit'||undefined} inert={loaderPhase==='exit'}>
+          <BrandedLoader variant="focus"/><span className="small">{changing&&image&&!concealed?'正在讀取下一張圖片…':'圖片載入中…'}</span>
+        </div>}
         {changing&&image&&!concealed&&<span className="viewer-switch-status small" aria-hidden="true">正在讀取選取圖片；暫時顯示上一張。</span>}
       </div></WorkspaceMotionContext.Provider>
       <div className="viewer-info-clip" data-panel-visible={panel} data-panel-moving={panelMoving} inert={!panel} aria-hidden={!panel}>

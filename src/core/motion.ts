@@ -27,7 +27,7 @@ export const motionPolicy = {
 } as const satisfies Record<MotionEffect, 'guarded' | 'visual'>;
 export const motionTiming = {
   controls: { delay: 40, duration: 120, press: 80 },
-  page: { delay: 0, duration: 180, minLoading: 200 },
+  page: { delay: 0, duration: 180, minLoading: 400 },
   drawer: { delay: 20, duration: 200 },
   gallery: { delay: 30, duration: 180, placeholderDelay: 50, ratingFade: 120, stagger: 60, maxStagger: 240 },
   list: { delay: 40, duration: 180, reflow: 200 },
@@ -37,12 +37,12 @@ export const motionTiming = {
   tabs: { delay: 40, duration: 200 },
   uploadRow: { delay: 20, open: 280, close: 240, previewOpen: 260, previewClose: 240, pipeline: 220, reveal: 180, revealDelay: 60, exit: 160, icon: 160, cooldown: 320 },
   uploadProgress: { delay: 40, fill: 180, indeterminate: 1150, pipeline: 1050 },
-  viewer: { delay: 20, fadeOut: 120, fadeIn: 180, close: 150, minLoading: 200 },
+  viewer: { delay: 20, fadeOut: 120, fadeIn: 180, close: 150, minLoading: 400 },
   inspectorTab: { delay: 150, duration: 180, distance: 8 },
   inspectorCrop: { delay: 20, duration: 200 },
   annotation: { settle: 150, shade: 120, enter: 100, stagger: 60, maxStagger: 240, exit: 120, restore: 180, dim: 90, dimDelay: 40 },
   mediaViewport: { delay: 20, transform: 220, reveal: 160 },
-  loading: { delay: 120, duration: 1000, relay: 1100, monogram: 1100, focus: 1150 },
+  loading: { delay: 120, duration: 1000, fadeIn: 120, fadeOut: 180, relay: 1100, monogram: 1100, focus: 1150 },
   workspace: { delay: 20, duration: 280, panel: 180, cooldown: 320 },
   reveal: { settle: 80, maxWait: 300, delay: 20, duration: 180 },
   resize: { delay: 20, duration: 240 },
@@ -110,4 +110,11 @@ export function minimumLoadingWaitMs(elapsed:number,minimum:number):number {
 export function galleryStaggerWaitMs(now:number,previous:number|null):number {
   const t=motionTiming.gallery;
   return Math.min(t.maxStagger,Math.max(t.placeholderDelay,previous===null?0:previous+t.stagger-now));
+}
+
+/** A loader may stay mounted for its visual exit, never as a busy/permission
+ * gate. A different scope or disabled motion discards the old exit. */
+export type LoadingPresencePhase = 'enter' | 'exit' | 'hidden';
+export function loadingPresencePhase(pending:boolean,sameScopeRetained:boolean,animate:boolean):LoadingPresencePhase {
+  return pending?'enter':animate&&sameScopeRetained?'exit':'hidden';
 }

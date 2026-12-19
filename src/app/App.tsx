@@ -86,7 +86,7 @@ export function App({ scope }: { scope: AppScope }) {
   function page(location: string) {
     const route = parseRoute(location);
     switch (route.page) {
-      case 'home': return <Loading />;
+      case 'home': return <Loading primary />;
       case 'posts':
       case 'favorites': return <PostsPage key={location} api={scope.library} limit={config.modules.library.pageSize} tags={route.tags} favorites={route.page === 'favorites'} canUpload={config.modules.upload.enabled} initialSize={config.modules.library.thumbnailSize} {...ratingDisplayProps} deletion={scope.deletion} />;
       case 'post': {
@@ -112,5 +112,5 @@ export function App({ scope }: { scope: AppScope }) {
       case 'not-found': return <NotFound />;
     }
   }
-  return <RecoveryProvider api={scope.recovery} enabled={config.modules.jobs.enabled}><InformationDensityProvider><Shell config={config} status={scope.status} location={location} uploadPanel={config.modules.upload.enabled && route.page !== 'upload' ? <UploadPanel queue={scope.queue} /> : null}><ViewerRouteFrame presentation={routePresentation} renderPage={path=><ErrorBoundary key={parseRoute(path).page}><Suspense fallback={<Loading />}>{page(path)}</Suspense></ErrorBoundary>}/></Shell></InformationDensityProvider></RecoveryProvider>;
+  return <RecoveryProvider api={scope.recovery} enabled={config.modules.jobs.enabled}><InformationDensityProvider><Shell config={config} status={scope.status} location={location} uploadPanel={config.modules.upload.enabled && route.page !== 'upload' ? <UploadPanel queue={scope.queue} /> : null}><ViewerRouteFrame presentation={routePresentation} renderPage={path=><ErrorBoundary key={parseRoute(path).page}><Suspense fallback={<Loading primary />}>{page(path)}</Suspense></ErrorBoundary>}/></Shell></InformationDensityProvider></RecoveryProvider>;
 }

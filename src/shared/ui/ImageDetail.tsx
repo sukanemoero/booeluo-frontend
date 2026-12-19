@@ -1,6 +1,6 @@
 import { useLayoutEffect,useRef,useState,type ReactNode,type CSSProperties,type PointerEvent } from 'react';
 import { Icon } from './Icon.tsx';
-import { BrandedLoader } from './loading-motion.tsx';
+import { BrandedLoader,usePrimaryPageLoading } from './loading-motion.tsx';
 import { ImageFocusContext,ImageViewScopeContext,WorkspaceMotionContext,useWorkspaceToggle } from './workspace-motion.ts';
 import { useLocation } from '../navigation.tsx';
 import { useAutoScrollbar } from './auto-scrollbar.ts';
@@ -127,6 +127,7 @@ export function ImageDetail({media,summary,identity,tab,onTab,children,available
 
 /** The first server read reserves the workstation without inventing metadata. */
 export function ImageDetailPlaceholder(){
+  usePrimaryPageLoading();
   return <div className="image-annotation-root"><div className="image-workspace image-workspace-placeholder" data-testid="image-detail-placeholder" aria-busy="true">
     <div className="image-detail-layout">
       <section className="panel image-media"><div className="image-placeholder-message" role="status"><BrandedLoader variant="monogram"/><span>正在確認圖片資訊…</span></div></section>

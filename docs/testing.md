@@ -330,9 +330,15 @@ Use synthetic loopback/HTTPS Backends and verify native Docker and Podman separa
 With motion enabled and a synthetic cached read, switch primary routes (02
 Semantic Relay), compact/detail routes (05 Living Monogram), and floating
 viewer selections (03 Visual Focus). Each successful route/selection has
-a 200ms visual floor measured from the latest navigation/selection; real
-requests proceed concurrently. Slow reads remain in actual loading state;
-never wait a full additional floor after they finish. Exercise rapid
+a 400ms visual floor measured from the latest navigation/selection; real
+requests proceed concurrently. The loading surface enters over 120ms
+(included in the floor) and exits over 180ms while real content becomes
+interactive. Explicit primary route fallbacks keep the same overlay
+mounted after the floor until the read settles; nested/background reads
+do not rearm it. Slow reads never wait a full additional floor. A fast
+route has about 580ms of total visual transition. Test a held primary
+read beyond 400ms, both overlay phases, and a viewer decode swap. Failed
+or concealed viewer media does not wait for a decorative exit. Exercise rapid
 navigation, Back/Forward, retained viewer return, failure, and toggling OS
 reduced motion mid-transition. The shell/navigation remains usable and no
 obsolete timer may reveal a prior selection. Existing viewer request dwell,

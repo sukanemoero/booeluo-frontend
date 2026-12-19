@@ -595,9 +595,12 @@ The Connection Manager summary includes networkMode (native, host, bridge, none)
 Presentation-only changes: primary pages use Semantic Relay, compact
 subpages use Living Monogram, and floating viewer selection/loading uses
 Visual Focus. The existing `src/core/motion.ts` flags/timing/CSS token
-source controls the 200ms floor, loader loops, and bounded gallery
-reveal. The actual incoming route mounts/reads immediately; its loading
-fallbacks remain truthful if the read exceeds the visual floor.
+source controls the 400ms floor for both page sizes and viewer selection,
+120ms loader entry and 180ms loader exit, loader loops, and bounded gallery
+reveal. The incoming route mounts/reads immediately; explicitly marked
+primary fallbacks retain the same overlay if their read exceeds the floor.
+The decorative exit never gates actual ready content or replays an obsolete
+route; gallery begins its gray/reveal sequence after that exit.
 Existing viewer decode, identity, permission and metadata gates remain
 authoritative. Query-only gallery filters do not restart a page floor.
 
