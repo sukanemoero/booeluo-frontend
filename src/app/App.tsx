@@ -12,7 +12,7 @@ import type { Job } from '../features/jobs/index.ts';
 import { Shell } from './Shell.tsx';
 import { SettingsPage } from './SettingsPage.tsx';
 import type { AppScope } from './composition.ts';
-import { parseRoute } from './route.ts';
+import { parseRoute,routePresentation } from './route.ts';
 const PostsPage = lazy(() => import('../features/library/ui.ts').then((m) => ({ default: m.PostsPage })));
 const PostDetailPage = lazy(() => import('../features/library/ui.ts').then((m) => ({ default: m.PostDetailPage })));
 const TagsPage = lazy(() => import('../features/library/ui.ts').then((m) => ({ default: m.TagsPage })));
@@ -112,5 +112,5 @@ export function App({ scope }: { scope: AppScope }) {
       case 'not-found': return <NotFound />;
     }
   }
-  return <RecoveryProvider api={scope.recovery} enabled={config.modules.jobs.enabled}><InformationDensityProvider><Shell config={config} status={scope.status} location={location} uploadPanel={config.modules.upload.enabled && route.page !== 'upload' ? <UploadPanel queue={scope.queue} /> : null}><ViewerRouteFrame renderPage={path=><ErrorBoundary key={parseRoute(path).page}><Suspense fallback={<Loading />}>{page(path)}</Suspense></ErrorBoundary>}/></Shell></InformationDensityProvider></RecoveryProvider>;
+  return <RecoveryProvider api={scope.recovery} enabled={config.modules.jobs.enabled}><InformationDensityProvider><Shell config={config} status={scope.status} location={location} uploadPanel={config.modules.upload.enabled && route.page !== 'upload' ? <UploadPanel queue={scope.queue} /> : null}><ViewerRouteFrame presentation={routePresentation} renderPage={path=><ErrorBoundary key={parseRoute(path).page}><Suspense fallback={<Loading />}>{page(path)}</Suspense></ErrorBoundary>}/></Shell></InformationDensityProvider></RecoveryProvider>;
 }

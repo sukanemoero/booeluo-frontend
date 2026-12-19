@@ -1,5 +1,6 @@
 import { useLayoutEffect,useRef,useState,type ReactNode,type CSSProperties,type PointerEvent } from 'react';
 import { Icon } from './Icon.tsx';
+import { BrandedLoader } from './loading-motion.tsx';
 import { ImageFocusContext,ImageViewScopeContext,WorkspaceMotionContext,useWorkspaceToggle } from './workspace-motion.ts';
 import { useLocation } from '../navigation.tsx';
 import { useAutoScrollbar } from './auto-scrollbar.ts';
@@ -128,7 +129,7 @@ export function ImageDetail({media,summary,identity,tab,onTab,children,available
 export function ImageDetailPlaceholder(){
   return <div className="image-annotation-root"><div className="image-workspace image-workspace-placeholder" data-testid="image-detail-placeholder" aria-busy="true">
     <div className="image-detail-layout">
-      <section className="panel image-media"><div className="image-placeholder-message" role="status"><Icon name="image"/><span>正在確認圖片資訊…</span></div></section>
+      <section className="panel image-media"><div className="image-placeholder-message" role="status"><BrandedLoader variant="monogram"/><span>正在確認圖片資訊…</span></div></section>
       <div className="image-splitter" aria-hidden="true"/>
       <div className="image-inspector-slot"><section className="panel image-inspector"><div className="image-placeholder-lines" aria-hidden="true"><span/><span/><span/><span/><span/><span/></div></section></div>
     </div>

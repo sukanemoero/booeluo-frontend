@@ -64,3 +64,12 @@ export function parseRoute(location: string): Route {
     return { page: 'not-found' };
   }
 }
+
+/** The shell is stable. Filter/query-only updates do not restart navigation
+ * motion; revision changes do represent a different image workspace. */
+export function routePresentation(location:string):{identity:string;variant:'relay'|'monogram'}{
+  const route=parseRoute(location);
+  const compact=route.page==='post'||route.page==='asset'||route.page==='pool'||route.page==='job'||route.page==='processing'||route.page==='connection'||route.page==='settings'||route.page==='not-found';
+  const identity=location.split(/[?#]/,1)[0]??location;
+  return {identity:route.page==='asset'||route.page==='processing'?identity+':'+(route.revision??'current'):identity,variant:compact?'monogram':'relay'};
+}

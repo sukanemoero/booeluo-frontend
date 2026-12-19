@@ -36,7 +36,7 @@ export function useThumbnailSource(sources:readonly (string|null|undefined)[],ob
   return {src,onError};
 }
 type Props=Omit<ComponentPropsWithoutRef<'img'>,'src'|'onError'> & {
-  sources:readonly (string|null|undefined)[];observation?:unknown;scope?:string;fallback:ReactNode;
+  sources:readonly (string|null|undefined)[];observation?:unknown;scope?:string;fallback:ReactNode;stagger?:boolean;
 };
 export function ThumbnailImage({sources,observation,scope,fallback,...props}:Props){
   const {src,onError}=useThumbnailSource(sources,observation,scope);

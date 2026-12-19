@@ -1,4 +1,5 @@
 import { ThumbnailImage } from '../../shared/ui/ThumbnailImage.tsx';
+import { RatingThumbnailFrame } from '../../shared/ui/RatingThumbnailFrame.tsx';
 import { Badge } from '../../shared/ui/common.tsx';
 import { Icon } from '../../shared/ui/Icon.tsx';
 import { contentRatingDisplayOptions,type ContentRatingDisplayProps,type ContentRatingSummary,type Post } from './contract.ts';
@@ -30,6 +31,6 @@ export function ConcealedMedia() {
 /** Preserve the card/ID/order; do not mount a media element when concealed. */
 export function PostPreview({ post, ratingDisplay }: Pick<ContentRatingDisplayProps, 'ratingDisplay'> & { post: Post }) {
   const concealed=concealContentRating(post.nsfw,ratingDisplay)||post.status==='deleted';
-  return <div className="post-placeholder thumbnail-frame">{concealed?<ConcealedMedia/>
-    : <ThumbnailImage className="live-thumbnail" sources={[post.media?.preview,post.media?.sample]} scope={post.ref.instanceId+':'+post.ref.postId+':'+(post.asset?.contentRevision??post.change??'unknown')} observation={post} alt={`#${post.ref.postId}`} loading="lazy" decoding="async" referrerPolicy="no-referrer" fallback={<Icon name="image"/>}/>} </div>;
+  return <RatingThumbnailFrame key={post.ref.instanceId+':'+post.ref.postId+':'+(post.asset?.contentRevision??post.change??'unknown')} summary={post.nsfw}>{concealed?<ConcealedMedia/>
+    : <ThumbnailImage stagger className="live-thumbnail" sources={[post.media?.preview,post.media?.sample]} scope={post.ref.instanceId+':'+post.ref.postId+':'+(post.asset?.contentRevision??post.change??'unknown')} observation={post} alt={`#${post.ref.postId}`} loading="lazy" decoding="async" referrerPolicy="no-referrer" fallback={<Icon name="image"/>}/>}</RatingThumbnailFrame>;
 }

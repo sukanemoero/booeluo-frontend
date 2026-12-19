@@ -27,7 +27,7 @@
 .viewer-route-frame[data-route-fade="page"] {
   animation: motion-page-enter var(--motion-page-duration) var(--motion-easing-standard) var(--motion-page-delay) backwards;
 }
-@keyframes motion-page-enter { from { opacity: .94; } to { opacity: 1; } }
+@keyframes motion-page-enter { from { opacity: .25; } to { opacity: 1; } }
 
 /* Native dialogs own the modal/focus lifecycle. The enter effect is visual only;
  * close immediately unless a feature already has its own safe exit lifecycle. */

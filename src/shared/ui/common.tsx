@@ -3,6 +3,7 @@ import type { AppError } from '../../core/errors.ts';
 import { t } from '../text.ts';
 import { Link } from '../navigation.tsx';
 import { Icon, type IconName } from './Icon.tsx';
+import { BrandedLoading,usePagePresentation,type LoadingVariant } from './loading-motion.tsx';
 export function PageHeader({ eyebrow, title, description, action }: { eyebrow: string; title: string; description: string; action?: ReactNode }) {
   return <header className="page-header"><div><p className="eyebrow">{eyebrow}</p><h1>{title}</h1><p className="muted page-description">{description}</p></div>{action}</header>;
 }
@@ -28,7 +29,7 @@ export function OfflineState({ error, retry, compact = false }: { error?: AppErr
     <div className="button-row">{retry && <button className="button" onClick={retry}><Icon name="refresh" />{t.retry}</button>}<Link className="text-link" href="/system">{t.system}<Icon name="arrow" /></Link></div>
   </section>;
 }
-export function Loading() { return <div className="loading" role="status"><span className="spinner" />{t.loading}</div>; }
+export function Loading({variant}:{variant?:LoadingVariant}={}) { const page=usePagePresentation(); return <BrandedLoading variant={variant??page.variant}/>; }
 export function Notice({ children }: { children: ReactNode }) { return <div className="notice"><Icon name="shield" /><p>{children}</p></div>; }
 export function DisabledPage() { return <EmptyState icon="settings" title={t.disabledPage} description={t.configRestart} action={<Link className="button" href="/posts">{t.back}</Link>} />; }
 export function NotFound() { return <EmptyState title={t.notFound} description="404" action={<Link className="button" href="/posts">{t.back}</Link>} />; }

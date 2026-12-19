@@ -1,0 +1,35 @@
+/* Brand motifs follow the existing theme and global Motion System. */
+.branded-loading { flex-direction:column; gap:8px; }
+.branded-loader { display:block; width:72px; height:auto; max-width:100%; flex:none; color:var(--focus); }
+.branded-loader[data-loading-variant=relay] { width:128px; }
+.branded-loader[data-loading-variant=monogram] { width:72px; }
+.branded-loader[data-loading-variant=focus] { width:88px; }
+.loader-network { stroke:var(--muted); stroke-width:1.2; opacity:.55; }
+.loader-flow { stroke:var(--focus-marker); stroke-width:2; }
+.loader-flow path { stroke-dasharray:23 77; animation:loader-trace var(--motion-loading-relay) var(--motion-easing-linear) infinite; }
+.loader-nodes { fill:var(--focus); }
+.loader-nodes circle { transform-box:fill-box; transform-origin:center; animation:loader-pulse var(--motion-loading-relay) var(--motion-easing-standard) infinite; }
+.loader-beat-b { animation-delay:calc(var(--motion-loading-relay) / -3) !important; }
+.loader-beat-c { animation-delay:calc(var(--motion-loading-relay) / -1.5) !important; }
+.loader-brand { fill:var(--strong); stroke:var(--focus); stroke-width:1; }
+.loader-glyph { fill:var(--on-strong); }
+.loader-monogram-outline { stroke:var(--focus-marker); stroke-width:2; stroke-dasharray:32 68; animation:loader-trace var(--motion-loading-monogram) var(--motion-easing-linear) infinite; }
+.loader-monogram-glyph { animation:loader-breathe var(--motion-loading-monogram) var(--motion-easing-standard) infinite; }
+.loader-monogram-line { stroke:var(--focus); stroke-width:2; transform-origin:80px 107px; animation:loader-line var(--motion-loading-monogram) var(--motion-easing-standard) infinite; }
+.loader-picture-bg { fill:var(--focus-tint); }
+.loader-focus-picture { fill:var(--focus); animation:loader-breathe var(--motion-loading-focus) var(--motion-easing-standard) infinite; }
+.loader-focus-brackets { stroke:var(--focus-marker); stroke-width:2.3; transform-origin:80px 63px; animation:loader-focus var(--motion-loading-focus) var(--motion-easing-standard) infinite; }
+.loader-focus-point { fill:var(--text); animation:loader-focus-dot var(--motion-loading-focus) var(--motion-easing-standard) infinite; }
+@keyframes loader-trace { from{stroke-dashoffset:100} to{stroke-dashoffset:0} }
+@keyframes loader-pulse { 0%,100%{opacity:.45;transform:scale(.8)} 45%{opacity:1;transform:scale(1.25)} }
+@keyframes loader-breathe { 0%,100%{opacity:.55} 45%,65%{opacity:1} }
+@keyframes loader-line { 0%,100%{opacity:.5;transform:scaleX(.3)} 50%{opacity:1;transform:scaleX(1)} }
+@keyframes loader-focus { 0%,100%{transform:scale(1.12);opacity:.65} 45%,65%{transform:scale(.9);opacity:1} }
+@keyframes loader-focus-dot { 0%,100%{opacity:.2} 45%{opacity:1} 65%{opacity:.2} }
+:root[data-motion-loading=false] .branded-loader * { animation:none !important; }
+.route-transition-content { display:contents; }
+.viewer-route-frame[data-route-loading=true] { position:relative; min-height:min(52dvh,420px); }
+.viewer-route-frame[data-route-loading=true] > .route-transition-content { visibility:hidden; }
+.route-loading-overlay { position:absolute; z-index:4; inset:0 0 auto; min-height:min(52dvh,420px); background:var(--bg); display:grid; place-items:center; }
+.viewer-loading-overlay { position:absolute; z-index:3; inset:0; display:grid; place-content:center; justify-items:center; gap:8px; background:color-mix(in srgb,var(--bg) 70%,transparent); pointer-events:none; color:var(--text); text-align:center; }
+.viewer-loading-overlay .branded-loader { width:88px; }

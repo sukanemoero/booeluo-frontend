@@ -2,6 +2,9 @@ import { createContext, useContext, useLayoutEffect, useMemo, useState, useSyncE
 import { flushSync } from 'react-dom';
 import { Link, useNavigation } from '../../shared/navigation.tsx';
 import './viewer.css';
+import { BrandedLoading,PagePresentationProvider,useMinimumLoading,type PagePresentation } from '../../shared/ui/loading-motion.tsx';
+import { useMotionAllowed } from '../../shared/ui/motion.ts';
+import { motionTiming } from '../../core/motion.ts';
 
 type RouteEntry = Readonly<{ key: string; location: string }>;
 type ReturnPair = Readonly<{ origin: RouteEntry; detail: RouteEntry; scroll: number }>;
@@ -11,7 +14,7 @@ const Context = createContext<RouteContext>({ active: true, openDetail: null, re
 export function useViewerRoute() { return useContext(Context); }
 
 /** Retain at most two inert source pages for exact, contiguous history entries. */
-export function ViewerRouteFrame({ renderPage }: { renderPage: (location: string) => ReactNode }) {
+export function ViewerRouteFrame({ renderPage,presentation }: { renderPage: (location: string) => ReactNode;presentation:(location:string)=>PagePresentation }) {
   const navigation = useNavigation();
   const getEntry = useMemo(() => {
     let entry: RouteEntry | undefined;
@@ -26,12 +29,14 @@ export function ViewerRouteFrame({ renderPage }: { renderPage: (location: string
   }, [navigation]);
   const actual = useSyncExternalStore(navigation.subscribe, getEntry);
   const { key, location } = actual;
+  const pageMotion=useMotionAllowed('page'),loadingMotion=useMotionAllowed('loading');
+  const minimumPending=useMinimumLoading(presentation(location).identity,pageMotion&&loadingMotion,motionTiming.page.minLoading);
   const [pairs,setPairs]=useState<readonly ReturnPair[]>([]);
   const chain=pairs.length?[pairs[0]!.origin,...pairs.map(p=>p.detail)]:[];
   const actualIndex=chain.findIndex(e=>same(e,actual));
   const valid=actualIndex>=0;
-  // The current history entry is always interactive immediately. Do not
-  // leave a visible page inert while waiting for a transition timer.
+  // The URL and active history entry commit immediately. Only the incoming
+  // content has a visual floor; retained history identity is never delayed.
   useLayoutEffect(()=>{if(pairs.length&&!valid)setPairs([]);},[pairs,valid]);
   useLayoutEffect(()=>{
     if(!valid)return;
@@ -59,9 +64,14 @@ export function ViewerRouteFrame({ renderPage }: { renderPage: (location: string
   return <>{entries.map(entry => {
     const active=same(entry,actual);
     const returning=valid&&active&&pairs.some(p=>same(entry,p.detail));
+    const pending=active&&minimumPending;
+    const variant=presentation(entry.location).variant;
     return <Context.Provider key={entry.key} value={{ active, openDetail, returnToViewer: returning && navigation.back ? () => navigation.back!() : null }}>
-      <div className="viewer-route-frame" hidden={!active} inert={!active} data-route-fade={active?(valid?'in':'page'):'none'}>
-        {renderPage(entry.location)}
+      <div className="viewer-route-frame" hidden={!active} inert={!active} data-route-loading={pending} aria-busy={pending} data-route-fade={active&&!pending?(valid?'in':'page'):'none'}>
+        <PagePresentationProvider pending={pending} variant={variant}>
+          <div className="route-transition-content" inert={pending} aria-hidden={pending||undefined}>{renderPage(entry.location)}</div>
+          {pending&&<div className="route-loading-overlay"><BrandedLoading variant={variant}/></div>}
+        </PagePresentationProvider>
       </div>
     </Context.Provider>;
   })}</>;
