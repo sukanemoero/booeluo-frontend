@@ -8,7 +8,18 @@ test('shell overrides root env and defaults; no implicit fallback on empty value
 test('launch env accepts comments, CRLF, and literal values', () => { assert.equal(parseEnv('# comment\r\nBOOELUO_WEB_DEV_PORT=5200\r\n').BOOELUO_WEB_DEV_PORT, '5200'); });
 for (const source of ['VITE_TOKEN=secret', 'BOOELUO_WEB_DEV_PORT=${PORT}', 'BOOELUO_WEB_DEV_PORT="5200"', 'export BOOELUO_WEB_DEV_PORT=5200', 'BOOELUO_WEB_DEV_PORT=5200\nBOOELUO_WEB_DEV_PORT=5300'])
   test(`invalid env subset: ${source.slice(0, 25)}`, () => assert.throws(() => parseEnv(source)));
-test('public bind and backend project namespace reject', () => { assert.throws(() => resolveLaunch({}, { BOOELUO_WEB_BIND_HOST: '0.0.0.0' })); assert.throws(() => resolveLaunch({}, { COMPOSE_PROJECT_NAME: 'booeluo' })); });
+test('configurable IPv4 binding requires exact browser host for wildcard', () => {
+  assert.equal(resolveLaunch({}, {}).BOOELUO_WEB_PUBLIC_HOST, '127.0.0.1');
+  assert.equal(resolveLaunch({}, { BOOELUO_WEB_BIND_HOST: '192.168.1.55' }).BOOELUO_WEB_PUBLIC_HOST, '192.168.1.55');
+  assert.equal(resolveLaunch({}, { BOOELUO_WEB_BIND_HOST: '0.0.0.0', BOOELUO_WEB_PUBLIC_HOST: '192.168.1.55' }).BOOELUO_WEB_PUBLIC_HOST, '192.168.1.55');
+  assert.equal(resolveLaunch({}, { BOOELUO_WEB_BIND_HOST: '0.0.0.0', BOOELUO_WEB_PUBLIC_HOST: 'booru.lan' }).BOOELUO_WEB_PUBLIC_HOST, 'booru.lan');
+  assert.throws(() => resolveLaunch({}, { BOOELUO_WEB_BIND_HOST: '0.0.0.0' }), /BOOELUO_WEB_PUBLIC_HOST/);
+  assert.throws(() => resolveLaunch({}, { COMPOSE_PROJECT_NAME: 'booeluo' }));
+});
+for (const bind of ['localhost', '::', '127.0.0.01', '192.168.1', '192.168.1.999', '255.255.255.255', '224.1.2.3', '0.1.2.3', '1.2.3.4:5', '1.2.3.4/24'])
+  test('reject invalid or noncanonical IPv4 binding ' + bind, () => assert.throws(() => resolveLaunch({}, { BOOELUO_WEB_BIND_HOST: bind })));
+for (const host of ['0.0.0.0', '999.1.2.3', '127.0.0.01', '192.168.1.2:3000', 'https://example.com', 'bad_host', '-broken.test', 'bad..host', 'foo.test/other'])
+  test('reject invalid browser host ' + host, () => assert.throws(() => resolveLaunch({}, { BOOELUO_WEB_PUBLIC_HOST: host })));
 for (const port of ['80', '0', '-1', '65536', '3e3', '3000; echo secret'])
   test(`invalid port ${port}`, () => assert.throws(() => resolveLaunch({}, { BOOELUO_WEB_HOST_PORT: port })));
 test('ambient Compose settings cannot change the resolved launch file', () => { const v = resolveLaunch({}, { COMPOSE_FILE: '/tmp/backend.yaml', VITE_TOKEN: 'sentinel' }); assert.equal(v.BOOELUO_WEB_CONFIG_FILE, './conf/frontend.yaml'); assert.ok(!JSON.stringify(v).includes('sentinel')); });
