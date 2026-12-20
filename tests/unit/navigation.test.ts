@@ -34,3 +34,21 @@ test('external, protocol-relative and relative imperative navigation reject',()=
   for(const value of ['https://example.com','//example.com/path','jobs/1','javascript:alert(1)'])assert.throws(()=>nav.navigate(value));
   assert.equal(f.entries.length,1);
 });
+
+test('browser history initializes on private HTTP LAN without crypto.randomUUID', () => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis.crypto, 'randomUUID');
+  Object.defineProperty(globalThis.crypto, 'randomUUID', { value: undefined, configurable: true });
+  try {
+    const f = browserFixture();
+    f.location.origin = 'http://192.168.0.126:3000';
+    const nav = createBrowserNavigation(f.browser);
+    const first = nav.getEntryKey!();
+    assert.match(first, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    nav.navigate('/system');
+    assert.equal(nav.getLocation(), '/system');
+    assert.notEqual(first, nav.getEntryKey!());
+  } finally {
+    if (descriptor) Object.defineProperty(globalThis.crypto, 'randomUUID', descriptor);
+    else Reflect.deleteProperty(globalThis.crypto, 'randomUUID');
+  }
+});

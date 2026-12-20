@@ -316,7 +316,10 @@ and Host values, including wildcard+auto, must fail before container changes.
 Check Caddy static routes and health, Gateway routing, exact Host/Origin
 on GET and POST, rejection of wrong Origin/port/Host and cross-site requests,
 and that Gateway has no published TCP listener. Verify firewall isolation
-and no Internet reachability. Cover Offline and Live paths with synthetic
+and no Internet reachability. On non-loopback HTTP, ensure browser startup,
+navigation and upload identifiers work without secure-context-only
+`crypto.randomUUID()`; the cryptographic `getRandomValues()` source must
+remain mandatory. Cover Offline and Live paths with synthetic
 Backend and vault only; no real credentials or private collections.
 Run pinned typecheck/build/privacy, engine and browser acceptance on the
 final reviewed commit; no such acceptance is claimed by this note.
