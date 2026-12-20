@@ -36,7 +36,7 @@ fi
 # Reset deployment keys; the file is the sole deployment input. Keep engine
 # connectivity settings (e.g. DOCKER_HOST), but never ambient Compose routing.
 unset COMPOSE_FILE COMPOSE_PROFILES COMPOSE_PROJECT_NAME COMPOSE_ENV_FILES COMPOSE_PATH_SEPARATOR COMPOSE_PROJECT_DIRECTORY COMPOSE_COMPATIBILITY
-unset BOOELUO_GATEWAY_NETWORK_MODE BOOELUO_CONTAINER_ENGINE BOOELUO_PODMAN_PROVIDER BOOELUO_DEPLOY_MODE BOOELUO_IMAGE_SOURCE BOOELUO_WEB_IMAGE BOOELUO_GATEWAY_IMAGE BOOELUO_WEB_BIND_HOST BOOELUO_WEB_HOST_PORT BOOELUO_STORAGE_DRIVER BOOELUO_STORAGE_TYPE BOOELUO_CRYPTO_PROVIDER BOOELUO_KEY_PROVIDER BOOELUO_BACKEND_NETWORK BOOELUO_WEB_ADMIN_WRITES BOOELUO_COMPOSE_CONFIG_FILE
+unset BOOELUO_GATEWAY_NETWORK_MODE BOOELUO_CONTAINER_ENGINE BOOELUO_PODMAN_PROVIDER BOOELUO_DEPLOY_MODE BOOELUO_IMAGE_SOURCE BOOELUO_WEB_IMAGE BOOELUO_GATEWAY_IMAGE BOOELUO_WEB_BIND_HOST BOOELUO_WEB_PUBLIC_HOST BOOELUO_WEB_HOST_PORT BOOELUO_STORAGE_DRIVER BOOELUO_STORAGE_TYPE BOOELUO_CRYPTO_PROVIDER BOOELUO_KEY_PROVIDER BOOELUO_BACKEND_NETWORK BOOELUO_WEB_ADMIN_WRITES BOOELUO_COMPOSE_CONFIG_FILE
 seen=' '
 while IFS= read -r line || [ -n "$line" ]; do
   # Accept Windows CRLF but no shell syntax.
@@ -44,7 +44,7 @@ while IFS= read -r line || [ -n "$line" ]; do
   case "$line" in ''|\#*) continue;; *=*) ;; *) die 'Invalid .env line; use KEY=value.';; esac
   key="${line%%=*}"; value="${line#*=}"
   case "$key" in
-    COMPOSE_PROJECT_NAME|BOOELUO_GATEWAY_NETWORK_MODE|BOOELUO_CONTAINER_ENGINE|BOOELUO_PODMAN_PROVIDER|BOOELUO_DEPLOY_MODE|BOOELUO_IMAGE_SOURCE|BOOELUO_WEB_IMAGE|BOOELUO_GATEWAY_IMAGE|BOOELUO_WEB_BIND_HOST|BOOELUO_WEB_HOST_PORT|BOOELUO_STORAGE_DRIVER|BOOELUO_STORAGE_TYPE|BOOELUO_CRYPTO_PROVIDER|BOOELUO_KEY_PROVIDER|BOOELUO_BACKEND_NETWORK|BOOELUO_WEB_ADMIN_WRITES|BOOELUO_COMPOSE_CONFIG_FILE|BOOELUO_WEB_DEV_PORT|BOOELUO_WEB_CONFIG_FILE|BOOELUO_WEB_IMAGE_TAG) ;;
+    COMPOSE_PROJECT_NAME|BOOELUO_GATEWAY_NETWORK_MODE|BOOELUO_CONTAINER_ENGINE|BOOELUO_PODMAN_PROVIDER|BOOELUO_DEPLOY_MODE|BOOELUO_IMAGE_SOURCE|BOOELUO_WEB_IMAGE|BOOELUO_GATEWAY_IMAGE|BOOELUO_WEB_BIND_HOST|BOOELUO_WEB_PUBLIC_HOST|BOOELUO_WEB_HOST_PORT|BOOELUO_STORAGE_DRIVER|BOOELUO_STORAGE_TYPE|BOOELUO_CRYPTO_PROVIDER|BOOELUO_KEY_PROVIDER|BOOELUO_BACKEND_NETWORK|BOOELUO_WEB_ADMIN_WRITES|BOOELUO_COMPOSE_CONFIG_FILE|BOOELUO_WEB_DEV_PORT|BOOELUO_WEB_CONFIG_FILE|BOOELUO_WEB_IMAGE_TAG) ;;
     *) die "Unknown .env setting: $key";;
   esac
   case "$seen" in *" $key "*) die "Duplicate .env setting: $key";; esac
@@ -59,6 +59,7 @@ export BOOELUO_PODMAN_PROVIDER="${BOOELUO_PODMAN_PROVIDER:-podman-compose}"
 export BOOELUO_DEPLOY_MODE="${BOOELUO_DEPLOY_MODE:-live}"
 export BOOELUO_IMAGE_SOURCE="${BOOELUO_IMAGE_SOURCE:-build}"
 export BOOELUO_WEB_BIND_HOST="${BOOELUO_WEB_BIND_HOST:-127.0.0.1}"
+export BOOELUO_WEB_PUBLIC_HOST="${BOOELUO_WEB_PUBLIC_HOST:-auto}"
 export BOOELUO_WEB_HOST_PORT="${BOOELUO_WEB_HOST_PORT:-3000}"
 export BOOELUO_STORAGE_DRIVER="${BOOELUO_STORAGE_DRIVER:-sqlite}"
 export BOOELUO_STORAGE_TYPE="${BOOELUO_STORAGE_TYPE:-volume}"
@@ -75,7 +76,44 @@ case "$BOOELUO_DEPLOY_MODE" in live|offline) ;; *) die 'Unsupported deployment m
 case "$BOOELUO_GATEWAY_NETWORK_MODE" in auto|host|bridge|none) ;; *) die 'Unsupported network mode.';; esac
 case "$BOOELUO_STORAGE_TYPE" in volume|bind) ;; *) die 'Unsupported storage type.';; esac
 [ "$BOOELUO_STORAGE_DRIVER" = sqlite ] && [ "$BOOELUO_CRYPTO_PROVIDER" = age ] && [ "$BOOELUO_KEY_PROVIDER" = secret-file ] || die 'Selected adapter is not implemented.'
-[ "$BOOELUO_WEB_BIND_HOST" = 127.0.0.1 ] || die 'Only numeric loopback is supported.'
+# The host-port publisher only accepts canonical IPv4 (IPv6 is deferred).
+valid_ipv4() {
+  printf '%s\n' "$1" | awk -F. '
+    NF != 4 { exit 1 }
+    { for (i=1; i<=4; i++) {
+        if ($i !~ /^[0-9]+$/ || length($i) > 3 ||
+            (length($i) > 1 && substr($i,1,1) == "0") || $i+0 > 255) exit 1
+      }
+    }'
+}
+valid_public_host() {
+  if valid_ipv4 "$1"; then
+    case "$1" in 0.0.0.0) return 1;; esac
+    first=$(printf '%s\n' "$1" | cut -d. -f1)
+    [ "$first" -ge 1 ] && [ "$first" -le 223 ]
+    return
+  fi
+  # An invalid numeric address cannot be reinterpreted as a DNS label.
+  case "$1" in *[!0-9.]*) ;; *) return 1;; esac
+  printf '%s\n' "$1" | awk -F. '
+    length($0) > 253 { exit 1 }
+    { for (i=1; i<=NF; i++) {
+        if (length($i) < 1 || length($i) > 63 ||
+            $i !~ /^[a-z0-9-]+$/ || $i ~ /^-/ || $i ~ /-$/) exit 1
+      }
+    }'
+}
+valid_ipv4 "$BOOELUO_WEB_BIND_HOST" || die 'Web bind address must be canonical IPv4.'
+if [ "$BOOELUO_WEB_BIND_HOST" != 0.0.0.0 ]; then
+  first=$(printf '%s\n' "$BOOELUO_WEB_BIND_HOST" | cut -d. -f1)
+  [ "$first" -ge 1 ] && [ "$first" -le 223 ] || die 'Web bind address must be unicast IPv4 or 0.0.0.0.'
+fi
+if [ "$BOOELUO_WEB_PUBLIC_HOST" = auto ]; then
+  [ "$BOOELUO_WEB_BIND_HOST" != 0.0.0.0 ] || die 'Set BOOELUO_WEB_PUBLIC_HOST to the browser-visible IPv4 address or DNS host when binding 0.0.0.0.'
+  BOOELUO_WEB_PUBLIC_HOST=$BOOELUO_WEB_BIND_HOST
+fi
+valid_public_host "$BOOELUO_WEB_PUBLIC_HOST" || die 'Invalid browser-visible BOOELUO_WEB_PUBLIC_HOST.'
+export BOOELUO_WEB_PUBLIC_HOST
 case "$BOOELUO_WEB_HOST_PORT" in ''|0*|*[!0-9]*) die 'Invalid web port.';; esac
 [ "${#BOOELUO_WEB_HOST_PORT}" -le 5 ] && [ "$BOOELUO_WEB_HOST_PORT" -ge 1024 ] && [ "$BOOELUO_WEB_HOST_PORT" -le 65535 ] || die 'Use a port in 1024..65535.'
 case "$BOOELUO_WEB_ADMIN_WRITES" in 0|1) ;; *) die 'Admin writes must be 0 or 1.';; esac

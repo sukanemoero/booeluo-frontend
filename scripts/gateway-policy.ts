@@ -86,10 +86,15 @@ export function isTrustedGatewayPeer(req: IncomingMessage): boolean {
     ? req.socket.remoteAddress === undefined && req.socket.remoteFamily === undefined
     : ['127.0.0.1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '');
 }
-export function isLocalRequest(headers: IncomingMessage['headers'], port: number, method = 'GET'): boolean {
-  const host = '127.0.0.1:' + port;
-  const origin = 'http://' + host;
-  if (headers.host !== host || (headers.origin !== undefined && headers.origin !== origin)) return false;
+export function isAllowedFrontendHost(host: string | undefined, port: number, publicHost = '127.0.0.1'): boolean {
+  return host === '127.0.0.1:' + port || host === publicHost + ':' + port;
+}
+/** Host allowlist is explicit, and every mutation requires the exact matching HTTP Origin.
+ * A matching Origin is CSRF protection, not user authentication on a shared network. */
+export function isLocalRequest(headers: IncomingMessage['headers'], port: number, method = 'GET', publicHost = '127.0.0.1'): boolean {
+  if (!isAllowedFrontendHost(headers.host, port, publicHost)) return false;
+  const origin = 'http://' + headers.host;
+  if (headers.origin !== undefined && headers.origin !== origin) return false;
   if (method !== 'GET' && method !== 'HEAD' && headers.origin !== origin) return false;
   const site = headers['sec-fetch-site'];
   return site === undefined || site === 'same-origin' || site === 'none';
