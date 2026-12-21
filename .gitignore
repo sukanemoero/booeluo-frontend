@@ -19,4 +19,5 @@ playwright-report/
 # Local encrypted connection vault (never commit)
 /.vault/
 /secrets/
+.serena/
 
