@@ -22,7 +22,8 @@ still selects Live Mode explicitly with `--live`.
 | BOOELUO_GATEWAY_NETWORK_MODE | bridge | bridge, host, auto (explicit opt-in); none for offline only |
 | BOOELUO_BACKEND_NETWORK | none | optional dedicated external network name for legacy bridge alias |
 | BOOELUO_WEB_HOST_PORT | 3000 | 1024..65535 |
-| BOOELUO_WEB_BIND_HOST | 127.0.0.1 | loopback only |
+| BOOELUO_WEB_BIND_HOST | 127.0.0.1 | canonical IPv4: loopback, chosen local interface, or 0.0.0.0 |
+| BOOELUO_WEB_PUBLIC_HOST | auto | explicit browser-visible IPv4/DNS host when bind is 0.0.0.0 |
 | BOOELUO_WEB_ADMIN_WRITES | 0 | 0, 1 |
 | BOOELUO_COMPOSE_CONFIG_FILE | builtin | existing public YAML/JSON path |
 
@@ -67,7 +68,52 @@ manually add compose.backend.yaml, compose.bind.yaml or compose.config.yaml
 when needed; the launcher selects these files from .env instead.
 For offline use, omit the live and bridge overlays, add compose.offline.yaml and explicitly set
 BOOELUO_DEPLOY_MODE=offline. Do not run vault-init. The default UI host is
-127.0.0.1:3000; do not use a public bind or an external reverse proxy.
+127.0.0.1:3000; non-loopback publishing is an explicit trusted-network option, not approval for Internet hosting or an unreviewed external proxy.
+
+### Compose Web listener and browser Host
+
+The Compose Web host port supports a canonical IPv4 bind (`127.0.0.1`,
+a local interface IP, or `0.0.0.0`). `BOOELUO_WEB_PUBLIC_HOST`
+identifies the exact browser-visible IPv4 address or lowercase DNS name.
+An omitted or `auto` public host uses the bind IP except when the bind
+is `0.0.0.0`; wildcard binding requires an explicit public host.
+The wildcard is never accepted as a browser HTTP Host.
+
+Example in the existing ignored root `.env` (replace the example IP with
+the actual host LAN address):
+
+```dotenv
+BOOELUO_WEB_BIND_HOST=0.0.0.0
+BOOELUO_WEB_PUBLIC_HOST=192.168.1.55
+BOOELUO_WEB_HOST_PORT=3000
+```
+
+```bash
+./booeluo config
+./booeluo sync
+```
+
+Browse `http://192.168.1.55:3000/system/connection`.
+With a specific interface bind, leaving `BOOELUO_WEB_PUBLIC_HOST=auto`
+uses that IP. Existing `.env` files without the new key remain loopback.
+Only canonical IPv4 bind addresses are supported (no IPv6); the public
+host accepts one validated IPv4 or lowercase DNS hostname, not a URL.
+The launcher rejects invalid values before starting Compose. For direct
+Compose invocations, supply the same resolved environment variables.
+
+Caddy checks the browser Host; Gateway checks the same Host and exact
+`http://` Origin on each mutation. The private Unix-socket Gateway has
+no externally published TCP port. The listener is **only for explicitly
+trusted, firewall-isolated private LAN/VPN deployments**. No login,
+remote-user authorization or HTTPS has been added. Origin validation is
+not authentication, and HTTP carries sensitive content unencrypted.
+Do not port-forward or expose the service to untrusted networks, and
+keep `BOOELUO_WEB_ADMIN_WRITES=0`. A remotely authenticated HTTPS
+ingress would require a separate review before broader use.
+
+Native `yarn dev` and native Live Mode remain loopback-only; this
+configuration is intended for Compose. Native offline preview can
+use a selected IPv4 bind but has not been acceptance-tested.
 
 ### Compose backend network
 
@@ -345,6 +391,7 @@ local admission configuration, not backend permission or user identity. See
 | COMPOSE_PROJECT_NAME | booeluo-frontend |
 | BOOELUO_WEB_IMAGE_TAG | 0.3.0-offline |
 | BOOELUO_WEB_BIND_HOST | 127.0.0.1 |
+| BOOELUO_WEB_PUBLIC_HOST | auto (bind IP except when wildcard) |
 | BOOELUO_WEB_HOST_PORT | 3000 |
 | BOOELUO_WEB_DEV_PORT | 5173 |
 | BOOELUO_WEB_CONFIG_FILE | ./conf/frontend.yaml |

@@ -67,7 +67,7 @@ export function createLocalGateway(port: number, root: string, env: NodeJS.Proce
   return (req: IncomingMessage, res: ServerResponse): boolean => {
     const raw = req.url ?? '';
     if (!/^\/(?:v1|health)(?:\/|\?|$)/.test(raw)) return false;
-    if (!isTrustedGatewayPeer(req) || !isLocalRequest(req.headers, port, req.method ?? '')) { fail(res, 403, 'origin_not_allowed'); return true; }
+    if (!isTrustedGatewayPeer(req) || !isLocalRequest(req.headers, port, req.method ?? '', env.BOOELUO_WEB_PUBLIC_HOST)) { fail(res, 403, 'origin_not_allowed'); return true; }
     if (raw.length > 8192 || /[\u0000-\u0020\u007f\\#]/.test(raw)) { fail(res, 400, 'invalid_path'); return true; }
     const pathname = raw.split('?')[0] ?? '';
     const route = classifyGatewayRoute(req.method ?? '', pathname);

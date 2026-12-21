@@ -173,8 +173,14 @@ it retains the original and never copies a key or lock. SQLite now provides an e
 
 ## Compose-first security boundary (candidate)
 
-The public port binds to 127.0.0.1. Caddy runs non-root, with its admin API
-disabled and a fixed Unix socket upstream; Gateway has no TCP listener.
+Web binds to 127.0.0.1 by default. An explicit canonical IPv4 bind can
+select a private interface or 0.0.0.0 with a separate exact browser Host.
+Caddy checks this Host; Gateway requires matching HTTP Origin on mutations.
+This does not authenticate users or encrypt traffic. Only trusted, firewall-
+isolated private LAN/VPN access is in scope; no Internet publication or
+untrusted client access. Admin writes stay disabled by default. Caddy runs
+non-root, with its admin API disabled and a fixed Unix socket upstream;
+Gateway still has no TCP listener.
 Only Gateway has Backend egress, using default bridge with an optional dedicated API network or explicit native Linux host networking. Host mode reduces network isolation and is not silently enabled. The Caddy process, the local operator and the
 container engine remain trusted; this is not multi-user authentication.
 The proxy does not authorize requests using forwarded peer headers. Preserve

@@ -15,7 +15,7 @@ P0-P3 roadmap remains separate from the three frontend integration patches.
 | Repository and toolchain | Independent `booeluo-frontend`, React/TypeScript/Vite, committed lockfile and pinned Yarn through Corepack |
 | Documentation and installation | Main is the normal installation and integrated alpha evaluation branch; dev is for development only; preserve historical branch names in dated evidence, not active setup instructions; copy and edit ignored local .env and YAML before launching; use a separate copied offline fixture for tests |
 | Configuration | Default offline; explicit `--live` launch flag for dev/preview/config:check; source YAML mode no longer selects runtime mode (valid legacy values accepted); absolute or checkout-relative external token files; private backend block never serialized to the browser |
-| Access | One fixed loopback gateway, existing client/admin bearer principals; no login or public exposure; admin reads by default, narrow admin writes by explicit shell opt-in only |
+| Access | Fixed private-Unix-socket Gateway, default loopback Web publishing, opt-in trusted private IPv4 Web binding with exact browser Host; no login or Internet-safe public exposure; narrow admin writes remain opt-in |
 | Health | Shared observed health, independently loaded operational panels; distinguish unavailable, disabled and unknown; readiness is not inference proof |
 | Upload | Bounded raw JPEG/PNG to backend safety gateway; catalog-intersected v2 storage and v3/v4/v5 semantic plans; fixed consent and writeback opt-out, receipt reconciliation, verified preview only |
 | Jobs | Backend snapshots and fenced step/event evidence; preserve dynamic fan-out, partial outcomes, capacity waits, request diagnostics and failure history |
@@ -114,6 +114,17 @@ The existing root package and generated yarn.lock are retained because
 registry access was unavailable. Major dependency upgrades, a physical
 Yarn workspace move and async remote adapter support remain pending.
 No release, container or live acceptance is implied.
+
+### Configurable private-network Web bind (2026-12-20 candidate)
+
+The owner selected an explicitly configurable IPv4 Web bind, including
+`0.0.0.0`, or a specific local interface, while retaining loopback defaults.
+The browser Host is separately validated and must be explicit for wildcard
+binding. Caddy and Gateway retain exact Host and Origin gates, one Web
+published port and the private Unix socket Gateway. This is not account
+authentication, remote administrative authorization, HTTPS or public
+deployment approval. Docker/Podman, network, browser and live acceptance
+are pending. Backend Caddy and Backend API are unchanged.
 
 ### Managed Backend endpoint and connection workspace
 

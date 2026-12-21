@@ -20,6 +20,20 @@ test('gateway rejects DNS rebinding and other origins', () => {
   assert.equal(isLocalRequest({ host: '127.0.0.1:3000', origin: 'http://127.0.0.1:8000' }, 3000), false);
   assert.equal(isLocalRequest({ host: '127.0.0.1:3000', 'sec-fetch-site': 'cross-site' }, 3000), false);
 });
+test('LAN Host/Origin policy accepts configured host and rejects arbitrary origins', () => {
+  const publicHost = '192.168.1.55';
+  const host = publicHost + ':3000';
+  assert.equal(isLocalRequest({ host }, 3000, 'GET', publicHost), true);
+  assert.equal(isLocalRequest({ host, origin: 'http://' + host, 'sec-fetch-site': 'same-origin' }, 3000, 'POST', publicHost), true);
+  assert.equal(isLocalRequest({ host }, 3000, 'POST', publicHost), false);
+  assert.equal(isLocalRequest({ host, origin: 'http://127.0.0.1:3000' }, 3000, 'POST', publicHost), false);
+  assert.equal(isLocalRequest({ host, origin: 'https://' + host }, 3000, 'POST', publicHost), false);
+  assert.equal(isLocalRequest({ host, origin: 'http://' + host, 'sec-fetch-site': 'cross-site' }, 3000, 'POST', publicHost), false);
+  assert.equal(isLocalRequest({ host: 'attacker.test:3000', origin: 'http://attacker.test:3000' }, 3000, 'POST', publicHost), false);
+  assert.equal(isLocalRequest({ host: '0.0.0.0:3000' }, 3000, 'GET', publicHost), false);
+  assert.equal(isLocalRequest({ host: '192.168.1.55:3001' }, 3000, 'GET', publicHost), false);
+  assert.equal(isLocalRequest({ host: '127.0.0.1:3000', origin: 'http://127.0.0.1:3000' }, 3000, 'POST', publicHost), true);
+});
 test('upstream cannot be arbitrary, credentialed or recursive', () => {
   assert.equal(parseUpstream('http://127.0.0.1:46273', 3000).port, '46273');
   for (const url of ['https://127.0.0.1:46273', 'http://localhost:46273', 'http://127.0.0.1:3000', 'http://user@127.0.0.1:46273', 'http://127.0.0.1:46273/a', 'http://127.0.0.1:46273?q=x'])

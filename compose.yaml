@@ -4,8 +4,9 @@ services:
     image: ${BOOELUO_WEB_IMAGE:-localhost/booeluo/frontend-web:0.3.0-compose}
     environment:
       BOOELUO_WEB_HOST_PORT: "${BOOELUO_WEB_HOST_PORT:-3000}"
+      BOOELUO_WEB_PUBLIC_HOST: "${BOOELUO_WEB_PUBLIC_HOST:-127.0.0.1}"
     ports:
-      - "127.0.0.1:${BOOELUO_WEB_HOST_PORT:-3000}:8080"
+      - "${BOOELUO_WEB_BIND_HOST:-127.0.0.1}:${BOOELUO_WEB_HOST_PORT:-3000}:8080"
     volumes:
       - gateway-socket:/run/booeluo-gateway:ro,z
     read_only: true
@@ -28,6 +29,7 @@ services:
       BOOELUO_WEB_HOST_PORT: "${BOOELUO_WEB_HOST_PORT:-3000}"
       BOOELUO_GATEWAY_BACKEND_ENABLED: "0"
       BOOELUO_GATEWAY_NETWORK_MODE: bridge
+      BOOELUO_WEB_PUBLIC_HOST: "${BOOELUO_WEB_PUBLIC_HOST:-127.0.0.1}"
       BOOELUO_WEB_ADMIN_WRITES: "${BOOELUO_WEB_ADMIN_WRITES:-0}"
     read_only: true
     tmpfs:
