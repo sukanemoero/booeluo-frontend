@@ -1,26 +1,70 @@
 # Configuration
 
-## Compose-first deployment (candidate)
+## Integrated Rootless Podman and Quadlet deployment
 
-Use the checked-out revision's `.env.example` and `./booeluo init podman`
-or `./booeluo init docker`. Existing `.env` is never overwritten.
-The launcher accepts an explicit list of literal keys and does not source
-the file. Set the deployment direction in `.env`; tokens, passphrases and
-private identities are not allowed there. The native developer launcher
-still selects Live Mode explicitly with `--live`.
+Integrated four-service deployment uses a single hardened Rootless Podman image
+(`deploy/frontend/Containerfile`) managed by systemd user Quadlets
+(`deploy/quadlet/` and `scripts/quadlet.ts`). Main `booeluo` owns public Caddy
+HTTPS ingress, Kuma/Envoy mesh configuration, shared network names, and mounted
+secret/TLS directories. Frontend does not embed a Kuma control plane or
+duplicate public Caddy in integrated mode.
+
+1. Copy `deploy/quadlet/frontend.env.example` outside the checkout (for example
+   `~/.config/booeluo/frontend.env`, mode `0600`) and configure endpoints:
+   - `BOOELUO_PUBLIC_ORIGIN`: exact public browser origin (`https://...`)
+   - `BOOELUO_TRUSTED_PROXY_MODE`: `caddy-unix-socket` (default in container) or `loopback-proxy`
+   - `BOOELUO_SECURITY_ISSUER`, `BOOELUO_CORE_URL`, `BOOELUO_BACKEND_URL`
+   - `BOOELUO_OIDC_CLIENT_ID`, `BOOELUO_OIDC_CLIENT_SECRET_FILE`,
+     `BOOELUO_OIDC_REDIRECT_URI`, `BOOELUO_OIDC_CORE_AUDIENCE` (`core-api`),
+     optional distinct `BOOELUO_OIDC_BACKEND_AUDIENCE`
+   - `BOOELUO_TLS_CA_FILE` (or per-service `BOOELUO_{CORE,BACKEND,SECURITY}_CA_FILE`)
+     and optional paired mTLS `*_TLS_CERT_FILE` / `*_TLS_KEY_FILE`
+   - Optional explicit `BOOELUO_EGRESS_PROXY_URL` (or per-service `*_PROXY_URL`)
+     for mesh egress routing (never silently bypassed on failure)
+2. Build, validate, render, and start:
+
+```bash
+make image-build
+make quadlet-check
+make quadlet-render
+make up
+```
+
+### Migration from Docker Engine or host-network Compose
+
+Docker Engine (`BOOELUO_CONTAINER_ENGINE=docker`), `docker-compose`, and host
+networking (`compose.host.yaml`, `BOOELUO_GATEWAY_NETWORK_MODE=host|auto`) are
+removed from the supported target architecture.
+
+- **Existing local `.env`:** Keep your existing local files and volumes intact.
+  Update `BOOELUO_CONTAINER_ENGINE=podman`,
+  `BOOELUO_PODMAN_PROVIDER=podman-compose`, and
+  `BOOELUO_GATEWAY_NETWORK_MODE=bridge` before running `./booeluo up`.
+- **Rollback:** Local encrypted vaults (`sqlite` + `age`) and `.env` are not
+  mutated by upgrade. To roll back to an earlier release revision, check out
+  the prior Git commit and restart services without deleting volumes or vault
+  identities.
+
+## Standalone Rootless Podman Compose deployment
+
+Use the checked-out revision's `.env.example` and `./booeluo init`. Existing
+`.env` is never overwritten. The launcher accepts an explicit list of literal
+keys and does not source the file. Set the deployment direction in `.env`;
+tokens, passphrases and private identities are not allowed there. The native
+developer launcher still selects Live Mode explicitly with `--live`.
 
 | Setting | Default | Supported choices |
 |---|---|---|
-| BOOELUO_CONTAINER_ENGINE | podman | podman, docker |
-| BOOELUO_PODMAN_PROVIDER | podman-compose | podman-compose, docker-compose |
+| BOOELUO_CONTAINER_ENGINE | podman | podman (Rootless Podman only) |
+| BOOELUO_PODMAN_PROVIDER | podman-compose | podman-compose |
 | BOOELUO_DEPLOY_MODE | live | live, offline |
 | BOOELUO_IMAGE_SOURCE | build | build, registry |
 | BOOELUO_STORAGE_DRIVER | sqlite | sqlite |
 | BOOELUO_STORAGE_TYPE | volume | volume, bind |
 | BOOELUO_CRYPTO_PROVIDER | age | age |
 | BOOELUO_KEY_PROVIDER | secret-file | secret-file |
-| BOOELUO_GATEWAY_NETWORK_MODE | bridge | bridge, host, auto (explicit opt-in); none for offline only |
-| BOOELUO_BACKEND_NETWORK | none | optional dedicated external network name for legacy bridge alias |
+| BOOELUO_GATEWAY_NETWORK_MODE | bridge | bridge; none for offline only |
+| BOOELUO_BACKEND_NETWORK | none | optional dedicated external network name for peer containers |
 | BOOELUO_WEB_HOST_PORT | 3000 | 1024..65535 |
 | BOOELUO_WEB_BIND_HOST | 127.0.0.1 | canonical IPv4: loopback, chosen local interface, or 0.0.0.0 |
 | BOOELUO_WEB_PUBLIC_HOST | auto | explicit browser-visible IPv4/DNS host when bind is 0.0.0.0 |

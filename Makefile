@@ -1,4 +1,5 @@
-.PHONY: init dev check build test test-e2e config-check compose-config up down restart status logs
+DEPLOY_DRIVER ?= quadlet
+.PHONY: init dev check build image-build quadlet-check quadlet-render test test-e2e config-check compose-config up down restart status logs
 init:
 	node scripts/init.mjs
 dev:
@@ -7,8 +8,14 @@ check:
 	corepack yarn check
 build:
 	corepack yarn build
+image-build:
+	node scripts/quadlet.ts build
+quadlet-check:
+	node scripts/quadlet.ts check
+quadlet-render:
+	node scripts/quadlet.ts render
 test:
-	corepack yarn test
+	corepack yarn check && corepack yarn test:build-privacy
 test-e2e:
 	corepack yarn test:e2e
 config-check:
@@ -16,12 +23,12 @@ config-check:
 compose-config:
 	./booeluo config
 up:
-	./booeluo up
+	@if [ "$(DEPLOY_DRIVER)" = "quadlet" ]; then node scripts/quadlet.ts up; else ./booeluo up; fi
 down:
-	./booeluo down
+	@if [ "$(DEPLOY_DRIVER)" = "quadlet" ]; then node scripts/quadlet.ts down; else ./booeluo down; fi
 restart:
-	./booeluo down && ./booeluo up
+	@if [ "$(DEPLOY_DRIVER)" = "quadlet" ]; then node scripts/quadlet.ts restart; else ./booeluo down && ./booeluo up; fi
 status:
-	./booeluo status
+	@if [ "$(DEPLOY_DRIVER)" = "quadlet" ]; then node scripts/quadlet.ts status; else ./booeluo status; fi
 logs:
-	./booeluo logs
+	@if [ "$(DEPLOY_DRIVER)" = "quadlet" ]; then node scripts/quadlet.ts logs; else ./booeluo logs; fi

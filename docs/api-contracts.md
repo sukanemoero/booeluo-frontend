@@ -10,6 +10,29 @@ The full backend schema is in
 Check the actual deployed version, configuration and permission before use.
 Source integration is not live acceptance.
 
+## Multi-service BFF routes (four-service mesh)
+
+When configured with Security, Core, and/or Backend peers, the BFF exposes the
+following additional allowlisted routes strictly matching pinned peer contracts
+(see [Peer contract proposals](peer-contracts.md) for unresolved peer items):
+
+| Method | Path | Target / Auth | Purpose |
+|---|---|---|---|
+| GET | `/auth/session` | BFF (session cookie) | Safe non-secret session, CSRF token, and audience availability summary |
+| GET | `/auth/login` | BFF -> Security | Initiate OIDC Authorization Code + PKCE S256 login (fails closed `503` if Security is unavailable) |
+| GET | `/auth/callback` | BFF -> Security | Verify `state`, binding cookie, RFC 9207 `iss`, RS256 ID/access tokens, regenerate session ID |
+| POST | `/auth/refresh` | BFF -> Security (CSRF) | Single-flight refresh token rotation for Core audience |
+| POST | `/auth/logout` | BFF -> Security (CSRF) | Terminate local session, clear cookie, best-effort RFC 7009 revocation |
+| GET | `/v1/frontend/readiness` | BFF (public) | Independent Security, Core (with capabilities), and Backend readiness aggregation |
+| GET | `/core/v1/capabilities`, `/core/v1/readiness` | Core (public) | Core feature flags and readiness |
+| GET | `/core/v1/resources`, `/core/v1/resources/{id}`, `/core/v1/resources/{id}/revisions`, `/core/v1/resources/{id}/revisions/{rev}`, `/core/v1/resources/{id}/dependencies` | Core (`aud=core-api`, `core.registry.read`) | Read-only Core Resource Registry inspection |
+| GET | `/core/v1/resources/{id}/resolution`, `/core/v1/resources/{id}/snapshot` | Core (`aud=core-api`, `core.registry.use`) | Active revision resolution and non-secret snapshot read |
+| POST | `/core/v1/resources*` | Rejected (`501`) | BrowserSession+CSRF-only in Core 1.1.0; pending Core Bearer write contract |
+
+Backend routes (`/v1/*`) in integrated OIDC mode require a verified
+Backend-audience token strictly distinct from `core-api` plus CSRF protection on
+mutations. Core-only tokens are never forwarded to Backend.
+
 ## Access and transport
 
 All live API requests use the same-origin local gateway; no direct browser
