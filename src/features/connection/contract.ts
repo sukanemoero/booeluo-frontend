@@ -1,6 +1,6 @@
 export type ProfileSummary = Readonly<{ id: string; name: string; url: string; clientConfigured: boolean; adminConfigured: boolean; privateCA: boolean }>;
 export type ProbeState = 'accepted' | 'denied' | 'unavailable' | 'invalid_response' | 'not_configured' | 'not_checked' | 'not_applicable';
-export type NetworkMode = 'native' | 'host' | 'bridge' | 'none';
+export type NetworkMode = 'native' | 'bridge' | 'none';
 export type ConnectionDiagnostics = Readonly<{ policy: ProbeState; dns: ProbeState; tcp: ProbeState; tls: ProbeState }>;
 export type KeyProvider = 'passphrase' | 'secret-service' | 'secret-file';
 export type ConnectionSnapshot = Readonly<{

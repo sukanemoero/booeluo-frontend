@@ -24,7 +24,7 @@ export function readConnection(value: unknown): ConnectionSnapshot {
   const activeWrites = integer(data.activeWrites);
   if (activeWrites < 0) return invalidResponse();
   const networkMode = data.networkMode;
-  if (networkMode !== 'native' && networkMode !== 'host' && networkMode !== 'bridge' && networkMode !== 'none') return invalidResponse();
+  if (networkMode !== 'native' && networkMode !== 'bridge' && networkMode !== 'none') return invalidResponse();
   const result = { keyProvider, networkMode, state: data.state, revision, activeId: optionalId(data.activeId), runningId: optionalId(data.runningId), applyRequired: bool(data.applyRequired), activeWrites, uncertainWrites: bool(data.uncertainWrites), legacyAvailable: bool(data.legacyAvailable), recoveryRequired: bool(data.recoveryRequired), profiles } as const;
   if (data.probe === undefined) return result;
   const p = record(data.probe);
