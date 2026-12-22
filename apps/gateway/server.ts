@@ -1,36 +1,79 @@
 import http from 'node:http';
 import net from 'node:net';
-import { lstatSync, realpathSync, unlinkSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, realpathSync, unlinkSync } from 'node:fs';
+import path from 'node:path';
 import { isTrustedGatewayPeer } from '../../scripts/gateway-policy.ts';
 process.umask(0o077);
 import { createFrontendRuntime } from '../../scripts/connection/runtime.ts';
+import { forbiddenPath, isAppPath, safePath, staticHeaders } from '../../scripts/http-policy.ts';
 import { loadLaunch, readLaunchConfig, ROOT } from '../../scripts/launch.ts';
 import { parseConfig } from '../../src/app/config.ts';
 import { connectionFailure } from '../../scripts/connection/manager.ts';
 
 const mode = process.env.BOOELUO_DEPLOY_MODE;
 if (mode !== 'live' && mode !== 'offline') throw new Error('Select live or offline.');
-if (process.env.BOOELUO_GATEWAY_CONTAINER !== '1') throw new Error('Use the Compose gateway launcher.');
+if (process.env.BOOELUO_GATEWAY_CONTAINER !== '1') throw new Error('Use the container gateway launcher.');
+const integrated = process.env.BOOELUO_INTEGRATED_MODE === '1';
 const settings = loadLaunch();
 const live = mode === 'live';
 const { config, gatewayEnv } = readLaunchConfig(settings, ROOT, process.env, live);
-if (gatewayEnv.BOOELUO_API_URL || gatewayEnv.BOOELUO_API_CLIENT_TOKEN_FILE || gatewayEnv.BOOELUO_API_ADMIN_TOKEN_FILE) throw new Error('Container mode uses the encrypted connection manager, not legacy token files.');
-if (live && (process.env.BOOELUO_WEB_VAULT_KEY_PROVIDER !== 'secret-file' || !process.env.BOOELUO_WEB_VAULT_DIR || !process.env.BOOELUO_WEB_VAULT_IDENTITY_FILE)) throw new Error('Run the explicit vault initializer before Live Mode.');
-const runtime = createFrontendRuntime(parseConfig({ ...config, app: { ...config.app, initialRoute: live ? '/system' : config.app.initialRoute } }), Number(settings.BOOELUO_WEB_HOST_PORT), ROOT, gatewayEnv);
+if (gatewayEnv.BOOELUO_API_URL || gatewayEnv.BOOELUO_API_CLIENT_TOKEN_FILE || gatewayEnv.BOOELUO_API_ADMIN_TOKEN_FILE) throw new Error('Container mode uses the multi-service BFF or encrypted connection manager, not legacy token files.');
+const multiServiceConfigured = !!(gatewayEnv.BOOELUO_CORE_URL || gatewayEnv.BOOELUO_SECURITY_ISSUER || gatewayEnv.BOOELUO_BACKEND_URL);
+if (live && !multiServiceConfigured && (process.env.BOOELUO_WEB_VAULT_KEY_PROVIDER !== 'secret-file' || !process.env.BOOELUO_WEB_VAULT_DIR || !process.env.BOOELUO_WEB_VAULT_IDENTITY_FILE)) {
+  throw new Error('Run the explicit vault initializer before standalone Live Mode, or configure multi-service BFF endpoints.');
+}
+const initialRoute = live && !multiServiceConfigured ? '/system' : config.app.initialRoute;
+const runtime = createFrontendRuntime(parseConfig({ ...config, app: { ...config.app, initialRoute } }), Number(settings.BOOELUO_WEB_HOST_PORT), ROOT, gatewayEnv);
+const staticDir = integrated ? path.resolve(ROOT, process.env.BOOELUO_STATIC_DIR || 'dist') : null;
+const hasStaticBundle = !!staticDir && existsSync(path.join(staticDir, 'index.html'));
+const mimeTypes: Readonly<Record<string, string>> = {
+  '.txt': 'text/plain; charset=utf-8', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2',
+};
+
+function serveStaticAsset(req: http.IncomingMessage, res: http.ServerResponse): boolean {
+  if (!staticDir || !hasStaticBundle) return false;
+  if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, { Allow: 'GET, HEAD', ...staticHeaders }); res.end(); return true; }
+  const pathname = safePath(req.url ?? '/');
+  if (!pathname || forbiddenPath(pathname)) { res.writeHead(404, { 'Content-Type': 'text/plain', ...staticHeaders }); res.end('Not found'); return true; }
+  const app = isAppPath(pathname);
+  const asset = /^\/assets\/[a-zA-Z0-9_.-]+\.(?:js|css|svg|png|webp|woff2)$/.test(pathname);
+  const favicon = pathname === '/favicon.svg';
+  const license = pathname === '/LICENSE.txt' || pathname === '/THIRD_PARTY_LICENSES.txt';
+  if (!app && !asset && !favicon && !license) return false;
+  const file = path.join(staticDir, app ? 'index.html' : pathname.slice(1));
+  try {
+    const bytes = readFileSync(file);
+    const ext = path.extname(file);
+    res.writeHead(200, {
+      ...staticHeaders,
+      'Content-Type': mimeTypes[ext] ?? 'application/octet-stream',
+      'Cache-Control': asset ? 'public, max-age=31536000, immutable' : 'no-store',
+      'Content-Length': bytes.byteLength,
+    });
+    res.end(req.method === 'HEAD' ? undefined : bytes);
+    return true;
+  } catch { return false; }
+}
+
+const listenTcpHost = process.env.BOOELUO_GATEWAY_LISTEN_HOST?.trim() || null;
+const listenTcpPort = process.env.BOOELUO_GATEWAY_LISTEN_PORT?.trim() || null;
+if (listenTcpHost && listenTcpHost !== '127.0.0.1') throw new Error('Gateway TCP listener is restricted to 127.0.0.1; use Main Caddy ingress for external access.');
 const server = http.createServer({ requestTimeout: 180000, headersTimeout: 10000 }, (req, res) => {
-  // Only the private socket mounted into Caddy is accepted.
-  if (!isTrustedGatewayPeer(req)) { connectionFailure(res, 403, 'origin_not_allowed'); return; }
+  const peerAllowed = listenTcpHost ? ['127.0.0.1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '') : isTrustedGatewayPeer(req);
+  if (!peerAllowed) { connectionFailure(res, 403, 'origin_not_allowed'); return; }
   if (runtime.handle(req, res)) return;
   if ((req.url === '/runtime-config.json' || req.url === '/healthz') && (req.method === 'GET' || req.method === 'HEAD')) {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
     res.end(req.method === 'HEAD' ? undefined : JSON.stringify(req.url === '/healthz' ? { status: 'ok', scope: 'gateway-http-only' } : runtime.config));
     return;
   }
+  if (serveStaticAsset(req, res)) return;
   connectionFailure(res, 404, 'gateway_route_not_allowed');
 });
 server.on('error', () => { runtime.close(); process.exitCode = 1; console.error('Gateway listener failed.'); });
-const dir = '/run/booeluo-gateway';
-const socket = dir + '/gateway.sock';
+const socket = process.env.BOOELUO_GATEWAY_SOCKET?.trim() || '/run/booeluo-gateway/gateway.sock';
+const dir = path.dirname(socket);
 async function prepareSocket(): Promise<void> {
   const st = lstatSync(dir);
   if (!st.isDirectory() || st.uid !== process.getuid?.() || (st.mode & 0o077) !== 0 || realpathSync(dir) !== dir) throw new Error('Gateway socket directory must be owner-private.');
@@ -38,7 +81,6 @@ async function prepareSocket(): Promise<void> {
   try { old = lstatSync(socket); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return; throw error; }
   if (!old.isSocket() || old.uid !== process.getuid?.()) throw new Error('Unsafe gateway socket path.');
   // Only remove the exact stale socket after the OS refuses a connection.
-  // Live mode already owns the exclusive database session.
   const stale = await new Promise<boolean>((resolve) => {
     const probe = net.createConnection(socket);
     const timer = setTimeout(() => { probe.destroy(); resolve(false); }, 1000);
@@ -51,8 +93,13 @@ async function prepareSocket(): Promise<void> {
   unlinkSync(socket);
 }
 try {
-  await prepareSocket();
-  server.listen(socket, () => console.log('Gateway ready on private Unix socket; mode=' + mode));
+  if (listenTcpHost && listenTcpPort) {
+    if (!/^[1-9][0-9]{3,4}$/.test(listenTcpPort) || Number(listenTcpPort) < 1024 || Number(listenTcpPort) > 65535) throw new Error('Invalid BOOELUO_GATEWAY_LISTEN_PORT.');
+    server.listen(Number(listenTcpPort), listenTcpHost, () => console.log(`Gateway ready on loopback ${listenTcpHost}:${listenTcpPort}; mode=${mode}; integrated=${integrated}`));
+  } else {
+    await prepareSocket();
+    server.listen(socket, () => console.log(`Gateway ready on private Unix socket; mode=${mode}; integrated=${integrated}`));
+  }
 } catch (error) { runtime.close(); throw error; }
 let stopping = false;
 function stop() {
