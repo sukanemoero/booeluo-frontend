@@ -354,8 +354,11 @@ export function createMultiServiceBff(
     if (decision.kind === 'unsupported-bearer-write') { fail(res, 501, decision.code); return; }
     if (decision.kind === 'deny') { fail(res, 404, 'gateway_route_not_allowed'); return; }
     if (!validateCoreQuery(decision.route, query)) { fail(res, 400, 'invalid_parameter'); return; }
-    if (req.headers['transfer-encoding']) { fail(res, 411, 'length_required'); return; }
-    if (req.headers['content-length'] && req.headers['content-length'] !== '0') { fail(res, 400, 'unexpected_body'); return; }
+    const isUpload = decision.route.operation === 'create-ingestion';
+    if (!isUpload) {
+      if (req.headers['transfer-encoding']) { fail(res, 411, 'length_required'); return; }
+      if (req.headers['content-length'] && req.headers['content-length'] !== '0') { fail(res, 400, 'unexpected_body'); return; }
+    }
 
     if (decision.route.access === 'public') {
       proxyToTarget(config.core, req, res, rawUrl, { bearerToken: null, responseKind: 'json', bodyKind: 'none', extraHeaders: {} });
@@ -364,6 +367,21 @@ export function createMultiServiceBff(
     if (!store || !oidc) { fail(res, 503, 'auth_not_configured'); return; }
     const session = store.getSession(req.headers.cookie, true);
     if (!session) { fail(res, 401, 'unauthenticated'); return; }
+    if (method !== 'GET' && method !== 'HEAD' && !requireCsrf(req, session)) {
+      fail(res, 403, 'csrf_invalid');
+      return;
+    }
+    const extraHeaders: Record<string, string> = {};
+    if (isUpload) {
+      const idem = req.headers['idempotency-key'];
+      if (typeof idem !== 'string' || !/^[a-zA-Z0-9._:-]{1,128}$/.test(idem)) {
+        fail(res, 400, 'invalid_idempotency_key');
+        return;
+      }
+      extraHeaders['Idempotency-Key'] = idem;
+      if (typeof req.headers['content-type'] === 'string') extraHeaders['Content-Type'] = req.headers['content-type'];
+      if (typeof req.headers['content-length'] === 'string') extraHeaders['Content-Length'] = req.headers['content-length'];
+    }
     const forwardWithCoreToken = (activeSession: SessionRecord) => {
       const token = store.getServiceToken(activeSession, 'core');
       if (!token) { fail(res, 401, 'core_token_unavailable'); return; }
@@ -373,9 +391,9 @@ export function createMultiServiceBff(
       }
       proxyToTarget(config.core!, req, res, rawUrl, {
         bearerToken: token.token,
-        responseKind: 'json',
-        bodyKind: 'none',
-        extraHeaders: {},
+        responseKind: decision.route.operation === 'get-post-original' ? 'media' : 'json',
+        bodyKind: isUpload ? 'upload' : 'none',
+        extraHeaders,
       });
     };
     if (store.getServiceToken(session, 'core')) {
@@ -449,18 +467,32 @@ export function createMultiServiceBff(
       fail(res, 403, 'csrf_invalid');
       return;
     }
-    const backendToken = store.getServiceToken(session, 'backend');
-    if (!backendToken) {
-      fail(res, config.oidc?.backendAudience ? 401 : 503, config.oidc?.backendAudience ? 'backend_token_unavailable' : 'backend_audience_unavailable');
+    const forwardWithBackendToken = (activeSession: SessionRecord) => {
+      const token = store.getServiceToken(activeSession, 'backend');
+      if (!token) {
+        fail(res, config.oidc?.backendAudience ? 401 : 503, config.oidc?.backendAudience ? 'backend_token_unavailable' : 'backend_audience_unavailable');
+        return;
+      }
+      proxyToTarget(config.backend!, req, res, rawUrl, {
+        bearerToken: token.token,
+        responseKind: route.response,
+        bodyKind: route.body,
+        extraHeaders: body.headers,
+        ...(route.managedAI ? { managedAIResponseKind: route.managedAI.response, secretRedactions: [token.token] } : {}),
+      });
+    };
+    if (store.getServiceToken(session, 'backend')) {
+      forwardWithBackendToken(session);
       return;
     }
-    proxyToTarget(config.backend, req, res, rawUrl, {
-      bearerToken: backendToken.token,
-      responseKind: route.response,
-      bodyKind: route.body,
-      extraHeaders: body.headers,
-      ...(route.managedAI ? { managedAIResponseKind: route.managedAI.response, secretRedactions: [backendToken.token] } : {}),
-    });
+    if (config.oidc?.backendAudience && session.refreshToken) {
+      void oidc.refreshBackendToken(session).then(refreshed => {
+        if (!refreshed) { fail(res, 401, 'backend_token_unavailable'); return; }
+        forwardWithBackendToken(refreshed);
+      }).catch(() => fail(res, 503, 'security_unavailable'));
+      return;
+    }
+    fail(res, config.oidc?.backendAudience ? 401 : 503, config.oidc?.backendAudience ? 'backend_token_unavailable' : 'backend_audience_unavailable');
   }
 
   return {
@@ -473,7 +505,7 @@ export function createMultiServiceBff(
     handle(req: IncomingMessage, res: ServerResponse): boolean {
       const raw = req.url ?? '';
       if (!/^\/(?:auth|core\/v1|v1|health)(?:\/|\?|$)/.test(raw)) return false;
-      if (!isTrustedBffPeer(req, config.trustedProxyMode)) { fail(res, 403, 'origin_not_allowed'); return true; }
+      if (config.listenMode !== 'https' && !isTrustedBffPeer(req, config.trustedProxyMode)) { fail(res, 403, 'origin_not_allowed'); return true; }
       if (raw.length > 8192 || /[\u0000-\u0020\u007f\\#]/.test(raw)) { fail(res, 400, 'invalid_path'); return true; }
       const qIndex = raw.indexOf('?');
       const pathname = qIndex >= 0 ? raw.slice(0, qIndex) : raw;

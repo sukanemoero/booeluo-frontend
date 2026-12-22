@@ -22,12 +22,14 @@ For example, on Fedora: `sudo dnf install podman podman-compose`.
 
 ## Deployment modes
 
-### 1. Integrated four-service mode (Rootless Podman + Quadlet)
+### 1. Standalone / Integrated four-service mode (Rootless Podman + Quadlet)
 
-Main `booeluo` owns public Caddy HTTPS ingress, Kuma/Envoy mesh configuration,
-cross-service networking, and mounted TLS/secret files. Frontend provides a
-single hardened SPA + multi-service BFF image (`deploy/frontend/Containerfile`)
-that listens on an owner-private Unix socket (no duplicate public Caddy):
+For concise standalone Rootless Podman installation (both standalone loopback
+`https` mode without Caddy and `socket` mode for future Main `booeluo` Caddy),
+see [docs/install.md](docs/install.md).
+
+Frontend provides a single hardened SPA + multi-service BFF image
+(`deploy/frontend/Containerfile`, Node `26.15.0`, no duplicate Caddy):
 
 ```bash
 # Build the integrated SPA + BFF image with Rootless Podman

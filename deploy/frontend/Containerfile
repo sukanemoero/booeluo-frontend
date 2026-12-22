@@ -15,7 +15,7 @@ RUN corepack yarn build && test -s dist/LICENSE.txt && test -s dist/THIRD_PARTY_
 
 FROM docker.io/library/node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS age-tools
 RUN node --input-type=module -e 'import {writeFileSync} from "node:fs"; import {createHash} from "node:crypto"; const arch=process.arch==="x64"?"amd64":process.arch==="arm64"?"arm64":null; if(!arch)throw Error("Unsupported architecture"); const expected={amd64:"63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd",arm64:"2d6f8a8c3eb30f365103993601a71fce71e57eeccf6a4c43c42192f899eab436"}[arch]; const res=await fetch("https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-linux-"+arch+".tar.gz"); if(!res.ok)throw Error("age download failed"); const bytes=Buffer.from(await res.arrayBuffer()); if(createHash("sha256").update(bytes).digest("hex")!==expected)throw Error("age checksum mismatch"); writeFileSync("/tmp/age.tar.gz",bytes);' \
-    && mkdir /out && tar -xzf /tmp/age.tar.gz -C /out --strip-components=1
+    && mkdir /out && tar --no-same-owner -xzf /tmp/age.tar.gz -C /out --strip-components=1
 
 FROM docker.io/library/node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818
 WORKDIR /app

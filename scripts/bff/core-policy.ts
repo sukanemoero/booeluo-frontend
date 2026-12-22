@@ -2,9 +2,9 @@
  * Only public readiness/capabilities and Bearer-supported registry read routes
  * are forwarded to Core. Core BrowserSession+CSRF-only writes fail closed with 501. */
 export type CoreRoute = Readonly<{
-  access: 'public' | 'core-read' | 'core-use';
-  operation: 'capabilities' | 'readiness' | 'list-resources' | 'get-resource' | 'list-revisions' | 'get-revision' | 'get-dependencies' | 'get-resolution' | 'get-snapshot';
-  requiredScope: 'core.registry.read' | 'core.registry.use' | null;
+  access: 'public' | 'core-read' | 'core-use' | 'core-write';
+  operation: 'capabilities' | 'readiness' | 'list-resources' | 'get-resource' | 'list-revisions' | 'get-revision' | 'get-dependencies' | 'get-resolution' | 'get-snapshot' | 'get-post-original' | 'create-ingestion';
+  requiredScope: 'core.registry.read' | 'core.registry.use' | 'core.library.read' | 'core.uploads.write' | null;
 }>;
 export type CoreRouteDecision =
   | Readonly<{ kind: 'allow'; route: CoreRoute }>
@@ -19,6 +19,7 @@ const dependenciesPath = new RegExp(`^/core/v1/resources/${resourceId}/dependenc
 const resolutionPath = new RegExp(`^/core/v1/resources/${resourceId}/resolution$`);
 const snapshotPath = new RegExp(`^/core/v1/resources/${resourceId}/snapshot$`);
 const activationPath = new RegExp(`^/core/v1/resources/${resourceId}/activation$`);
+const postOriginalPath = new RegExp(`^/core/v1/posts/${resourceId}/original$`);
 
 export function classifyCoreRoute(method: string, pathname: string): CoreRouteDecision {
   if (method === 'GET' || method === 'HEAD') {
@@ -31,11 +32,14 @@ export function classifyCoreRoute(method: string, pathname: string): CoreRouteDe
     if (dependenciesPath.test(pathname)) return { kind: 'allow', route: { access: 'core-read', operation: 'get-dependencies', requiredScope: 'core.registry.read' } };
     if (resolutionPath.test(pathname)) return { kind: 'allow', route: { access: 'core-use', operation: 'get-resolution', requiredScope: 'core.registry.use' } };
     if (snapshotPath.test(pathname)) return { kind: 'allow', route: { access: 'core-use', operation: 'get-snapshot', requiredScope: 'core.registry.use' } };
+    if (postOriginalPath.test(pathname)) return { kind: 'allow', route: { access: 'core-read', operation: 'get-post-original', requiredScope: 'core.library.read' } };
     return { kind: 'deny' };
   }
   if (method === 'POST') {
-    // Core OpenAPI 1.1.0 restricts these writes to BrowserSession + CSRF only;
-    // Bearer AccessToken support requires a Core contract update.
+    if (pathname === '/core/v1/ingestions') {
+      return { kind: 'allow', route: { access: 'core-write', operation: 'create-ingestion', requiredScope: 'core.uploads.write' } };
+    }
+    // Core Registry CRUD writes remain Phase B (BrowserSession + CSRF only).
     if (pathname === '/core/v1/resources' || revisionsPath.test(pathname) || activationPath.test(pathname)) {
       return { kind: 'unsupported-bearer-write', code: 'core_bearer_write_not_supported' };
     }

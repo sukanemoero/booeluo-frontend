@@ -18,7 +18,7 @@ const errorLabels: Record<string,string> = {
   invalid_backend_endpoint:'Backend URL 不符合規格。請輸入不含路徑、帳密或查詢參數的 HTTP／HTTPS Endpoint。',
   endpoint_https_required:'內網與遠端 Endpoint 必須使用 HTTPS。',
   endpoint_address_blocked:'此目的地被安全政策阻擋。',
-  endpoint_loopback_unavailable:'Gateway 無法透過隔離網路存取主機 Loopback。請選用 Host Networking 或 HTTPS Endpoint。',
+  endpoint_loopback_unavailable:'Gateway 無法透過隔離網路存取主機 Loopback。請改用受信任網路的 HTTPS Endpoint。',
   endpoint_container_network_required:'容器別名需要對應的專用 Backend 網路。',
   invalid_private_ca:'請提供有效的單一 PEM CA 憑證。',
   connection_client_token_required:'目的地或信任設定已變更，請重新輸入 Client Token。',

@@ -1,4 +1,5 @@
 import http from 'node:http';
+import https from 'node:https';
 import net from 'node:net';
 import { existsSync, lstatSync, readFileSync, realpathSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
@@ -56,21 +57,46 @@ function serveStaticAsset(req: http.IncomingMessage, res: http.ServerResponse): 
   } catch { return false; }
 }
 
-const listenTcpHost = process.env.BOOELUO_GATEWAY_LISTEN_HOST?.trim() || null;
-const listenTcpPort = process.env.BOOELUO_GATEWAY_LISTEN_PORT?.trim() || null;
-if (listenTcpHost && listenTcpHost !== '127.0.0.1') throw new Error('Gateway TCP listener is restricted to 127.0.0.1; use Main Caddy ingress for external access.');
-const server = http.createServer({ requestTimeout: 180000, headersTimeout: 10000 }, (req, res) => {
-  const peerAllowed = listenTcpHost ? ['127.0.0.1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '') : isTrustedGatewayPeer(req);
+const listenMode = process.env.BOOELUO_BFF_LISTEN_MODE?.trim() || 'socket';
+if (listenMode !== 'socket' && listenMode !== 'https') throw new Error('BOOELUO_BFF_LISTEN_MODE must be socket or https.');
+const listenTcpHost = listenMode === 'https'
+  ? (process.env.BOOELUO_BFF_LISTEN_HOST?.trim() || '0.0.0.0')
+  : (process.env.BOOELUO_GATEWAY_LISTEN_HOST?.trim() || null);
+const listenTcpPort = listenMode === 'https'
+  ? (process.env.BOOELUO_BFF_LISTEN_PORT?.trim() || '18446')
+  : (process.env.BOOELUO_GATEWAY_LISTEN_PORT?.trim() || null);
+if (listenTcpHost && listenTcpHost !== '127.0.0.1' && listenTcpHost !== '::1' && !(listenMode === 'https' && listenTcpHost === '0.0.0.0')) {
+  throw new Error('Gateway TCP listener is restricted to loopback (127.0.0.1 or ::1) or container 0.0.0.0 in https mode (host port must bind 127.0.0.1).');
+}
+const requestHandler = (req: http.IncomingMessage, res: http.ServerResponse) => {
+  const peerAllowed = listenMode === 'https'
+    ? true
+    : (listenTcpHost ? ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '') : isTrustedGatewayPeer(req));
   if (!peerAllowed) { connectionFailure(res, 403, 'origin_not_allowed'); return; }
   if (runtime.handle(req, res)) return;
   if ((req.url === '/runtime-config.json' || req.url === '/healthz') && (req.method === 'GET' || req.method === 'HEAD')) {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
-    res.end(req.method === 'HEAD' ? undefined : JSON.stringify(req.url === '/healthz' ? { status: 'ok', scope: 'gateway-http-only' } : runtime.config));
+    res.end(req.method === 'HEAD' ? undefined : JSON.stringify(req.url === '/healthz' ? { status: 'ok', scope: listenMode === 'https' ? 'gateway-https-standalone' : 'gateway-http-only' } : runtime.config));
     return;
   }
   if (serveStaticAsset(req, res)) return;
   connectionFailure(res, 404, 'gateway_route_not_allowed');
-});
+};
+let server: http.Server | https.Server;
+if (listenMode === 'https') {
+  const certFile = process.env.BOOELUO_BFF_TLS_CERT_FILE?.trim();
+  const keyFile = process.env.BOOELUO_BFF_TLS_KEY_FILE?.trim();
+  if (!certFile || !keyFile) throw new Error('BOOELUO_BFF_TLS_CERT_FILE and BOOELUO_BFF_TLS_KEY_FILE are required in https listen mode.');
+  server = https.createServer({
+    minVersion: 'TLSv1.2',
+    cert: readFileSync(certFile),
+    key: readFileSync(keyFile),
+    requestTimeout: 180000,
+    headersTimeout: 10000,
+  }, requestHandler);
+} else {
+  server = http.createServer({ requestTimeout: 180000, headersTimeout: 10000 }, requestHandler);
+}
 server.on('error', () => { runtime.close(); process.exitCode = 1; console.error('Gateway listener failed.'); });
 const socket = process.env.BOOELUO_GATEWAY_SOCKET?.trim() || '/run/booeluo-gateway/gateway.sock';
 const dir = path.dirname(socket);

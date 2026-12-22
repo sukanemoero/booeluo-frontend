@@ -2,6 +2,13 @@ import { loadTlsMaterial, normalizeServiceUrl, readSecretMaterialFile, type TlsM
 import type { OidcClientConfig } from '../../packages/auth/oidc.ts';
 
 export type TrustedProxyMode = 'none' | 'caddy-unix-socket' | 'loopback-proxy';
+export type BffListenMode = 'socket' | 'https';
+export type BffHttpsListenerConfig = Readonly<{
+  host: string;
+  port: number;
+  certFile: string;
+  keyFile: string;
+}>;
 export type ServiceTargetConfig = Readonly<{
   url: URL;
   tls: TlsMaterial;
@@ -9,6 +16,8 @@ export type ServiceTargetConfig = Readonly<{
 export type BffConfig = Readonly<{
   publicOrigin: URL;
   trustedProxyMode: TrustedProxyMode;
+  listenMode?: BffListenMode;
+  httpsListener?: BffHttpsListenerConfig | null;
   core: ServiceTargetConfig | null;
   backend: ServiceTargetConfig | null;
   oidc: OidcClientConfig | null;
@@ -43,23 +52,45 @@ export function loadBffConfig(
   root: string,
   env: NodeJS.ProcessEnv = process.env,
 ): BffConfig | null {
-  const coreRaw = trimEnv(env, 'BOOELUO_CORE_URL');
-  const securityIssuer = trimEnv(env, 'BOOELUO_SECURITY_ISSUER');
-  const backendRaw = trimEnv(env, 'BOOELUO_BACKEND_URL');
-  if (!coreRaw && !securityIssuer && !backendRaw) return null;
+  const coreRaw = trimEnv(env, 'BOOELUO_CORE_URL') ?? trimEnv(env, 'BOOELUO_CORE_BASE_URL');
+  const securityIssuer = trimEnv(env, 'BOOELUO_SECURITY_ISSUER') ?? trimEnv(env, 'BOOELUO_OIDC_ISSUER');
+  const backendRaw = trimEnv(env, 'BOOELUO_BACKEND_URL') ?? trimEnv(env, 'BOOELUO_BACKEND_BASE_URL');
+  const listenModeRaw = trimEnv(env, 'BOOELUO_BFF_LISTEN_MODE') ?? 'socket';
+  if (listenModeRaw !== 'socket' && listenModeRaw !== 'https') {
+    throw new Error('BOOELUO_BFF_LISTEN_MODE must be socket or https.');
+  }
+  if (!coreRaw && !securityIssuer && !backendRaw && listenModeRaw !== 'https') return null;
 
   const container = env.BOOELUO_GATEWAY_CONTAINER === '1';
-  const proxyModeRaw = trimEnv(env, 'BOOELUO_TRUSTED_PROXY_MODE') ?? (container ? 'caddy-unix-socket' : 'none');
+  let httpsListener: BffHttpsListenerConfig | null = null;
+  if (listenModeRaw === 'https') {
+    const listenHost = trimEnv(env, 'BOOELUO_BFF_LISTEN_HOST') ?? (container ? '0.0.0.0' : '127.0.0.1');
+    if (listenHost !== '127.0.0.1' && listenHost !== '::1' && !(container && listenHost === '0.0.0.0')) {
+      throw new Error('BOOELUO_BFF_LISTEN_HOST must be loopback (127.0.0.1 or ::1).');
+    }
+    const listenPort = parsePositiveInt(trimEnv(env, 'BOOELUO_BFF_LISTEN_PORT'), 18446, 1024, 65535, 'BOOELUO_BFF_LISTEN_PORT');
+    const certFile = trimEnv(env, 'BOOELUO_BFF_TLS_CERT_FILE');
+    const keyFile = trimEnv(env, 'BOOELUO_BFF_TLS_KEY_FILE');
+    if (!certFile || !keyFile) {
+      throw new Error('BOOELUO_BFF_TLS_CERT_FILE and BOOELUO_BFF_TLS_KEY_FILE are required when BOOELUO_BFF_LISTEN_MODE=https.');
+    }
+    readSecretMaterialFile(certFile, root, 65536, container);
+    readSecretMaterialFile(keyFile, root, 65536, container);
+    httpsListener = { host: listenHost, port: listenPort, certFile, keyFile };
+  }
+
+  const proxyModeRaw = trimEnv(env, 'BOOELUO_TRUSTED_PROXY_MODE') ?? (listenModeRaw === 'https' ? 'none' : (container ? 'caddy-unix-socket' : 'none'));
   if (proxyModeRaw !== 'none' && proxyModeRaw !== 'caddy-unix-socket' && proxyModeRaw !== 'loopback-proxy') {
     throw new Error('BOOELUO_TRUSTED_PROXY_MODE must be none, caddy-unix-socket, or loopback-proxy.');
   }
   const publicOriginRaw = trimEnv(env, 'BOOELUO_PUBLIC_ORIGIN')
-    ?? `http://${trimEnv(env, 'BOOELUO_WEB_PUBLIC_HOST') ?? '127.0.0.1'}:${port}`;
+    ?? trimEnv(env, 'BOOELUO_BFF_PUBLIC_ORIGIN')
+    ?? (httpsListener ? `https://${httpsListener.host}:${httpsListener.port}` : `http://${trimEnv(env, 'BOOELUO_WEB_PUBLIC_HOST') ?? '127.0.0.1'}:${port}`);
   const publicOrigin = normalizePublicOrigin(publicOriginRaw);
 
-  const sharedCa = trimEnv(env, 'BOOELUO_TLS_CA_FILE');
-  const sharedCert = trimEnv(env, 'BOOELUO_TLS_CERT_FILE');
-  const sharedKey = trimEnv(env, 'BOOELUO_TLS_KEY_FILE');
+  const sharedCa = trimEnv(env, 'BOOELUO_TLS_CA_FILE') ?? trimEnv(env, 'BOOELUO_PEER_CA_FILE');
+  const sharedCert = trimEnv(env, 'BOOELUO_TLS_CERT_FILE') ?? trimEnv(env, 'BOOELUO_PEER_CLIENT_CERT_FILE');
+  const sharedKey = trimEnv(env, 'BOOELUO_TLS_KEY_FILE') ?? trimEnv(env, 'BOOELUO_PEER_CLIENT_KEY_FILE');
   const sharedProxy = trimEnv(env, 'BOOELUO_EGRESS_PROXY_URL');
 
   const tlsFor = (prefix: 'CORE' | 'BACKEND' | 'SECURITY'): TlsMaterial => loadTlsMaterial({
@@ -97,9 +128,11 @@ export function loadBffConfig(
     if (backendAudience !== null && backendAudience === coreAudience) {
       throw new Error('BOOELUO_OIDC_BACKEND_AUDIENCE must be distinct from BOOELUO_OIDC_CORE_AUDIENCE.');
     }
-    const scopesRaw = trimEnv(env, 'BOOELUO_OIDC_SCOPES') ?? 'openid core.registry.read core.registry.use';
+    const scopesRaw = trimEnv(env, 'BOOELUO_OIDC_SCOPES') ?? trimEnv(env, 'BOOELUO_OIDC_CORE_SCOPES') ?? 'openid core-api-audience core.registry.read core.registry.use';
     const scopes = scopesRaw.split(/\s+/).filter(Boolean);
     if (!scopes.includes('openid')) throw new Error('BOOELUO_OIDC_SCOPES must include openid.');
+    const backendScopesRaw = trimEnv(env, 'BOOELUO_OIDC_BACKEND_SCOPES') ?? 'openid backend-api-audience backend.jobs.read backend.jobs.write';
+    const backendScopes = backendScopesRaw.split(/\s+/).filter(Boolean);
     const requireAtJwt = (trimEnv(env, 'BOOELUO_OIDC_REQUIRE_AT_JWT') ?? '1') === '1';
     const authEp = trimEnv(env, 'BOOELUO_SECURITY_AUTH_URL');
     const tokenEp = trimEnv(env, 'BOOELUO_SECURITY_TOKEN_URL');
@@ -114,6 +147,7 @@ export function loadBffConfig(
       redirectUri: redirectUrl.href,
       postLogoutRedirectUri: publicOrigin.origin + '/posts',
       scopes,
+      backendScopes,
       coreAudience,
       backendAudience,
       requireRfc9068AccessToken: requireAtJwt,
@@ -135,6 +169,8 @@ export function loadBffConfig(
   return {
     publicOrigin,
     trustedProxyMode: proxyModeRaw,
+    listenMode: listenModeRaw,
+    httpsListener,
     core,
     backend,
     oidc,

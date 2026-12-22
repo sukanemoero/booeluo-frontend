@@ -24,6 +24,7 @@ export type OidcClientConfig = Readonly<{
   redirectUri: string;
   postLogoutRedirectUri?: string | null;
   scopes: readonly string[];
+  backendScopes?: readonly string[];
   coreAudience: string;
   backendAudience?: string | null;
   requireRfc9068AccessToken?: boolean;
@@ -247,6 +248,15 @@ export class OidcBffClient {
       expiresAtMs: verifiedAccess.exp * 1000,
       acr: verifiedAccess.acr ?? verifiedId.acr,
     };
+    let latestRefreshToken = refreshTokenRaw;
+    let backendToken: AudienceToken | null = null;
+    if (this.config.backendAudience && latestRefreshToken) {
+      const acquired = await this.acquireBackendTokenWithRefresh(endpoints, jwks, latestRefreshToken, verifiedId.sub, verifiedId.acr);
+      if (acquired) {
+        backendToken = acquired.token;
+        if (acquired.refreshToken) latestRefreshToken = acquired.refreshToken;
+      }
+    }
     const { session, sessionCookieHeader } = this.store.createAuthenticatedSession({
       ...(cookieHeader !== undefined ? { previousCookieHeader: cookieHeader } : {}),
       user: {
@@ -257,11 +267,78 @@ export class OidcBffClient {
         authTime: verifiedId.authTime,
       },
       coreToken,
-      backendToken: null,
-      refreshToken: refreshTokenRaw,
+      backendToken,
+      refreshToken: latestRefreshToken,
       idTokenHint: idTokenRaw,
     });
     return { session, sessionCookieHeader, clearTxCookieHeader, returnTo: tx.returnTo };
+  }
+
+  private async acquireBackendTokenWithRefresh(
+    endpoints: OidcEndpoints,
+    jwks: JwksResolver,
+    refreshToken: string,
+    expectedSub: string,
+    fallbackAcr: string | null,
+  ): Promise<{ token: AudienceToken; refreshToken: string | null } | null> {
+    if (!this.config.backendAudience) return null;
+    try {
+      const requestedScopes = (this.config.backendScopes && this.config.backendScopes.length > 0)
+        ? this.config.backendScopes
+        : ['openid', 'backend-api-audience', 'backend.jobs.read', 'backend.jobs.write'];
+      const form = new URLSearchParams({
+        grant_type: 'refresh_token',
+        refresh_token: refreshToken,
+        scope: requestedScopes.join(' '),
+      });
+      const tokenBody = await this.postTokenForm(endpoints.tokenEndpoint, form);
+      const accessTokenRaw = typeof tokenBody.access_token === 'string' ? tokenBody.access_token : null;
+      if (!accessTokenRaw) return null;
+      const verifiedBackend = await verifyAccessToken(accessTokenRaw, jwks, {
+        issuer: this.config.issuer,
+        audience: this.config.backendAudience,
+        requiredType: this.config.requireRfc9068AccessToken !== false ? 'at+jwt' : null,
+        clientId: this.config.clientId,
+        nowSec: Math.floor(this.now() / 1000),
+      });
+      if (verifiedBackend.sub !== null && verifiedBackend.sub !== expectedSub) return null;
+      const rotated = typeof tokenBody.refresh_token === 'string' && tokenBody.refresh_token.length <= 8192 ? tokenBody.refresh_token : null;
+      return {
+        token: {
+          token: accessTokenRaw,
+          audience: verifiedBackend.aud,
+          scopes: verifiedBackend.scopes,
+          expiresAtMs: verifiedBackend.exp * 1000,
+          acr: verifiedBackend.acr ?? fallbackAcr,
+        },
+        refreshToken: rotated,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  /** Single-flight refresh rotation for the distinct Backend API audience token. */
+  async refreshBackendToken(session: SessionRecord): Promise<SessionRecord | null> {
+    if (!this.config.backendAudience || !session.refreshToken) return null;
+    const lockKey = `${session.id}:backend`;
+    const existing = this.refreshInflight.get(lockKey);
+    if (existing) return existing;
+    const promise = (async (): Promise<SessionRecord | null> => {
+      try {
+        const endpoints = await this.resolveEndpoints();
+        const jwks = this.jwksCache ?? new RemoteJwksCache(endpoints.jwksUri, this.tls, { now: this.now });
+        const acquired = await this.acquireBackendTokenWithRefresh(endpoints, jwks, session.refreshToken!, session.user.sub, session.user.acr);
+        if (!acquired) return null;
+        session.backendToken = acquired.token;
+        if (acquired.refreshToken) session.refreshToken = acquired.refreshToken;
+        return session;
+      } finally {
+        this.refreshInflight.delete(lockKey);
+      }
+    })();
+    this.refreshInflight.set(lockKey, promise);
+    return promise;
   }
 
   /** Single-flight refresh rotation per session (safe under refreshTokenMaxReuse=0). */
