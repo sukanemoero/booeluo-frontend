@@ -1,5 +1,4 @@
-.PHONY: init dev check build test test-e2e config-check compose-config up down
-CONTAINER_ENGINE ?= docker
+.PHONY: init dev check build test test-e2e config-check compose-config up down restart status logs
 init:
 	node scripts/init.mjs
 dev:
@@ -13,10 +12,16 @@ test:
 test-e2e:
 	corepack yarn test:e2e
 config-check:
-	node --experimental-strip-types scripts/config-check.ts
+	corepack yarn config:check
 compose-config:
-	CONTAINER_ENGINE=$(CONTAINER_ENGINE) node --experimental-strip-types scripts/compose.ts config
+	./booeluo config
 up:
-	CONTAINER_ENGINE=$(CONTAINER_ENGINE) node --experimental-strip-types scripts/compose.ts up
+	./booeluo up
 down:
-	CONTAINER_ENGINE=$(CONTAINER_ENGINE) node --experimental-strip-types scripts/compose.ts down
+	./booeluo down
+restart:
+	./booeluo down && ./booeluo up
+status:
+	./booeluo status
+logs:
+	./booeluo logs

@@ -51,8 +51,9 @@ export function App({ scope }: { scope: AppScope }) {
       void scope.status.check();
       return () => scope.status.cancelCheck();
     }
+    const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(window.location.hostname);
     const refresh = () => {
-      if (document.hidden || !navigator.onLine) {
+      if (document.hidden || (!loopback && !navigator.onLine)) {
         scope.status.cancelCheck();
       } else if (!scope.status.getSnapshot().checking) {
         void scope.status.check();

@@ -48,7 +48,7 @@ export function SystemPage({ status }: { status: StatusController }) {
   const visible=onlyIssues?snapshot.services.filter(s=>needsAttention(s.state)):snapshot.services;
   const get = (id: ServiceHealth['id']) => snapshot.services.find((s) => s.id === id)?.state ?? 'unknown';
   return <>
-    <PageHeader eyebrow="SYSTEM / OVERVIEW" title={t.system} description="查看功能可用性及各服務的詳細診斷。" action={<button className="button" disabled={snapshot.checking} onClick={() => { void status.check(); }}><Icon name="refresh" />{snapshot.checking ? t.checking : t.refresh}</button>} />
+    <PageHeader headingLevel={2} eyebrow="SYSTEM / OVERVIEW" title={t.system} description="查看功能可用性及各服務的詳細診斷。" action={<button className="button" disabled={snapshot.checking} onClick={() => { void status.check(); }}><Icon name="refresh" />{snapshot.checking ? t.checking : t.refresh}</button>} />
     <section className={`connection-panel panel connection-${snapshot.state}`}>
       <div className="connection-icon"><Icon name={snapshot.state === 'offline' ? 'offline' : snapshot.state === 'online' ? 'check' : 'server'} /></div>
       <div><p className="eyebrow">BACKEND CONNECTION</p><h2>{stateLabel(snapshot)}</h2><p>{snapshot.state === 'degraded' ? 'API 已回應，但有服務異常或尚未確認。' : explanation(snapshot.reason)}</p>{snapshot.reason === 'adapter_not_installed' && <code>BACKEND_ADAPTER_NOT_INSTALLED</code>}<small>{t.lastCheck}：{snapshot.checkedAt ? new Date(snapshot.checkedAt).toLocaleString('zh-TW') : t.notYet}</small></div>

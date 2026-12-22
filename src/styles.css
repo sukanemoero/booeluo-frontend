@@ -355,6 +355,12 @@
     gap: 24px;
     margin-bottom: 27px;
   }
+  .page-header h2 {
+    font-size: clamp(20px, 1.8vw, 24px);
+    letter-spacing: -.03em;
+    font-weight: 650;
+    line-height: 1.4;
+  }
   .page-description {
     max-width: 680px;
     font-size: 12px;

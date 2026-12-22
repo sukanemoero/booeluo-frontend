@@ -32,12 +32,12 @@ export function SystemWorkspace({status,operations,maintenance=null,managedAI=nu
     {section==='monitor'?<>
       <WrappingTabs label="System Monitor" items={monitorTabs} selected={tab} onSelect={setTab}/>
       {tab==='ping'?<PingMonitor status={status}/>:tab==='diagnostics'?<SystemPage status={status}/>:<>
-        <PageHeader eyebrow="SYSTEM / MONITOR" title={monitorTabs.find(t=>t.id===tab)?.label??'System'} description="唯讀監控；依實際後端回報及讀取權限顯示。"/>
+        <PageHeader headingLevel={2} eyebrow="SYSTEM / MONITOR" title={monitorTabs.find(t=>t.id===tab)?.label??'System'} description="唯讀監控；依實際後端回報及讀取權限顯示。"/>
         {tab==='queue'?<MessagingPanel status={status}/>:!operations?<Notice>離線模式：不呼叫管理 API，也不模擬監控結果。</Notice>:tab==='workers'?<WorkersPanel api={operations}/>:tab==='providers'?<ProvidersPanel api={operations}/>:tab==='storage'?<StoragePanel api={operations}/>:<ResourcesPanel api={operations}/>}
       </>}
     </>:<>
       <WrappingTabs label="System management" items={managementTabs} selected={manage} onSelect={setManage}/>
-      <PageHeader eyebrow="SYSTEM / MANAGEMENT" title={managementTabs.find(t=>t.id===manage)?.label??'System management'} description="明確管理操作；原有權限、確認及後端安全政策仍然有效。"/>
+      <PageHeader headingLevel={2} eyebrow="SYSTEM / MANAGEMENT" title={managementTabs.find(t=>t.id===manage)?.label??'System management'} description="明確管理操作；原有權限、確認及後端安全政策仍然有效。"/>
       {manage==='ai-management'?<ManagedAIWorkspace api={managedAI} operations={operations} catalog={capabilityCatalog}/>:!operations?<Notice>離線模式：管理操作未開放。</Notice>:manage==='lifecycle'?(maintenance?<LifecyclePanel api={maintenance} operations={operations}/>:<Notice>Lifecycle 管理能力未提供。</Notice>):<><WritebackPanel api={operations}/>{maintenance&&<WritebackExecution api={maintenance} operations={operations}/>}</>}
     </>}
   </div>;
