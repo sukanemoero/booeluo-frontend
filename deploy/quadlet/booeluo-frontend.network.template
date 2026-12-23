@@ -1,0 +1,7 @@
+[Unit]
+Description=Booeluo Frontend isolated Podman network
+
+[Network]
+NetworkName={{NETWORK_NAME}}
+Driver=bridge
+Internal=false

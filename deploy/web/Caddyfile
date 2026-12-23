@@ -17,7 +17,7 @@ http://:8080 {
 			Permissions-Policy "camera=(), microphone=(), geolocation=()"
 			Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
 		}
-		@api path /runtime-config.json /healthz /connection-runtime/* /v1/* /health/*
+		@api path /runtime-config.json /healthz /auth/* /core/v1/* /connection-runtime/* /v1/* /health/*
 		handle @api {
 			reverse_proxy unix//run/booeluo-gateway/gateway.sock {
 				header_up Host {http.request.hostport}

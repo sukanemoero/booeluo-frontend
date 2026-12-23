@@ -355,6 +355,12 @@
     gap: 24px;
     margin-bottom: 27px;
   }
+  .page-header h2 {
+    font-size: clamp(20px, 1.8vw, 24px);
+    letter-spacing: -.03em;
+    font-weight: 650;
+    line-height: 1.4;
+  }
   .page-description {
     max-width: 680px;
     font-size: 12px;
@@ -1432,3 +1438,7 @@
 .connection-banner > [role="status"] { font-weight: 550; }
 .connection-banner .connection-banner-action { margin-inline-start: auto; background: var(--surface); border-color: var(--amber-line); color: var(--text); white-space: nowrap; }
 .connection-banner .connection-banner-action:hover { background: var(--soft); }
+.auth-sidebar-panel { align-items: flex-start; flex-wrap: wrap; }
+.auth-sidebar-body { display: grid; gap: 4px; min-width: 0; flex: 1 1 140px; }
+.auth-sidebar-body strong { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.auth-sidebar-actions { margin-top: 4px; gap: 6px; }

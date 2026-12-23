@@ -8,7 +8,8 @@ import { createSearchExtensions, searchCapabilities } from '../features/search/i
 import { createAnalysisExtensions, analysisCapabilities } from '../features/analysis/index.ts';
 import { createGraphSlot, graphCapabilities } from '../features/graph/index.ts';
 import { createAtlasSlot, atlasCapabilities } from '../features/atlas/index.ts';
-import { createReviewSlot, reviewCapabilities } from '../features/review/index.ts';
+import { reviewCapabilities, createReviewSlot } from '../features/review/index.ts';
+import { coreRegistryCapabilities } from '../features/core-registry/index.ts';
 import type { StatusSnapshot } from '../features/system/index.ts';
 import type { RuntimeConfig } from './config.ts';
 /** Composition owns the slots, not their implementation or UI. */
@@ -29,6 +30,7 @@ export function createCapabilityCatalog(config: RuntimeConfig, ports: DeferredPo
     ...graphCapabilities(ports.graph),
     ...atlasCapabilities(ports.atlas),
     ...reviewCapabilities(ports.review),
+    ...coreRegistryCapabilities(config.dataSource.mode === 'live' && config.dataSource.coreConfigured === true),
     { id: 'system.workspace', label: '系統狀態', configured: true, implemented: true },
     { id: 'system.ai-management.workspace', label: 'AI Configuration', configured: true, implemented: true },
     { id: 'system.ai-management.write', label: 'AI 管理寫入', configured: true, implemented: true, dependency: 'managed-ai-write' },

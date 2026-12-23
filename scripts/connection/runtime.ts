@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { parseConfig, type RuntimeConfig } from '../../src/app/config.ts';
+import { createMultiServiceBff, loadBffConfig } from '../bff/index.ts';
 import { createLocalGateway } from '../gateway.ts';
 import { openVault, resolveVaultPaths } from './age-vault.ts';
 import { connectionFailure, createConnectionManager } from './manager.ts';
@@ -13,6 +14,21 @@ type Runtime = { readonly config: RuntimeConfig; handle(req: IncomingMessage, re
  */
 export function createFrontendRuntime(config: RuntimeConfig, port: number, root: string, gatewayEnv: NodeJS.ProcessEnv): Runtime {
   if (config.dataSource.mode !== 'live') return { config, handle: () => false, close() {} };
+  // Multi-service BFF mode takes precedence when explicit Core/Security/Backend
+  // peer endpoints are configured for four-service mesh operation.
+  const bffConfig = loadBffConfig(port, root, gatewayEnv);
+  if (bffConfig) {
+    const bff = createMultiServiceBff(bffConfig);
+    const publicConfig = parseConfig({
+      ...config,
+      dataSource: { mode: 'live', bffAuth: bff.authConfigured, coreConfigured: bff.coreConfigured },
+    });
+    return {
+      config: publicConfig,
+      handle: bff.handle,
+      close() {},
+    };
+  }
   const paths = resolveVaultPaths(root);
   if (!paths) {
     const gateway = createLocalGateway(port, root, gatewayEnv);

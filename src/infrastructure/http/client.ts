@@ -40,8 +40,12 @@ export function bindRuntimeNamespace(id: string | undefined): void {
   if (runtimeNamespace !== null && runtimeNamespace !== prefix) throw new Error('Runtime changed; reload the document.');
   runtimeNamespace = prefix;
 }
+export type AuthTransportOptions = Readonly<{
+  credentials?: 'omit' | 'same-origin';
+  getCsrfToken?: () => string | null;
+}>;
 export function apiPath(path: string, query?: Query): string {
-  if (!/^(?:\/v1\/[A-Za-z0-9/._-]+|\/health\/(?:live|ready))$/.test(path) || path.includes('//') || path.split('/').some(s=>s==='.'||s==='..'))
+  if (!/^(?:\/v1\/[A-Za-z0-9/._-]+|\/core\/v1\/[A-Za-z0-9/._-]+|\/auth\/(?:session|logout|refresh)|\/health\/(?:live|ready))$/.test(path) || path.includes('//') || path.split('/').some(s=>s==='.'||s==='..'))
     throw new AppError('validation', '無效的 API 路徑。');
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query ?? {})) if (value !== undefined) params.set(key, String(value));
@@ -65,6 +69,17 @@ const backendMessages: Readonly<Record<string, string>> = Object.freeze({
   reconcile_required: '請先確認外部儲存狀態，不要直接重送。',
   admin_writes_disabled: '本機管理寫入未啟用。請檢查 Gateway 啟動設定。',
   gateway_credential_unavailable: '本機 Gateway 尚未配置此操作所需的憑證。',
+  security_unavailable: '身分驗證服務（Security）目前無法連線，無法啟動新登入或更新工作階段。',
+  auth_not_configured: '目前部署尚未設定 OIDC 身分驗證服務。',
+  csrf_invalid: '工作階段安全驗證（CSRF）失敗，請重新整理工作階段後再試。',
+  session_expired: '工作階段已過期或失效，請重新登入。',
+  core_not_configured: '目前部署尚未設定 Core 服務端點。',
+  backend_not_configured: '目前部署尚未設定 Backend 服務端點。',
+  core_token_unavailable: '目前工作階段缺少有效的 Core 存取憑證，請重新登入。',
+  backend_token_unavailable: '目前工作階段缺少有效的 Backend 存取憑證。',
+  backend_audience_unavailable: 'Backend 專屬憑證契約尚未定案，BFF 不會將 Core 憑證轉送至 Backend。',
+  core_bearer_write_not_supported: '目前 Core OpenAPI 1.1.0 尚未支援以 Bearer 憑證寫入 Registry，請參閱服務契約提案。',
+  insufficient_scope: '目前工作階段缺少此操作所需的權限範圍（scope）。',
 });
 /** Only retain bounded machine codes and request UUIDs. Never render the wire message. */
 export function responseError(status: number, payload?: unknown, ambiguous = false): AppError {
@@ -97,11 +112,16 @@ async function errorPayload(response: Response): Promise<unknown> {
   } catch { return undefined; }
   finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
 }
-export function createHttpClient(request: typeof fetch = fetch): ManagedJsonClient {
+export function createHttpClient(request: typeof fetch = fetch, auth: AuthTransportOptions = {}): ManagedJsonClient {
+  const credentials = auth.credentials ?? 'omit';
   async function call(method: 'GET' | 'POST' | 'PATCH' | 'DELETE' | 'PUT', path: string, query: Query | undefined, body: unknown, context?: RequestContext, idempotencyKey?: string): Promise<unknown> {
     abortIfNeeded(context?.signal);
     const url = apiPath(path, query);
     const headers: Record<string, string> = { Accept: 'application/json' };
+    if (method !== 'GET' && credentials === 'same-origin') {
+      const csrf = auth.getCsrfToken?.();
+      if (csrf) headers['X-CSRF-Token'] = csrf;
+    }
     if (idempotencyKey !== undefined) {
       if (!/^[A-Za-z0-9._-]{1,128}$/.test(idempotencyKey)) throw new AppError('validation', '無效的 Idempotency-Key。');
       headers['Idempotency-Key'] = idempotencyKey;
@@ -110,7 +130,7 @@ export function createHttpClient(request: typeof fetch = fetch): ManagedJsonClie
     if (payload !== undefined) headers['Content-Type'] = 'application/json';
     let response: Response;
     try {
-      response = await request(url, { method, credentials: 'omit', cache: 'no-store', redirect: 'error', signal: context?.signal ?? null, headers, ...(payload === undefined ? {} : { body: payload }) });
+      response = await request(url, { method, credentials, cache: 'no-store', redirect: 'error', signal: context?.signal ?? null, headers, ...(payload === undefined ? {} : { body: payload }) });
     } catch {
       if (method !== 'GET') throw new AppError('acceptance_unknown', '操作結果未知，請先確認後端狀態。');
       if (context?.signal?.aborted) throw new AppError('canceled', '請求已取消。');

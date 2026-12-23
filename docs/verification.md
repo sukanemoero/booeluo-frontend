@@ -1,5 +1,43 @@
 # Verification
 
+## Four-service mesh integration candidate (2026-12-22)
+
+- **Branch:** `integration/four-service-mesh`
+- **Reconciled baseline:** `origin/dev` (`4216e32a0d186d6abf91950f007133ffba9af2ec7d19efa7322411bef49012a0`)
+- **Baseline remediation commit:** `b30bf489f44119ca82edf5bb226ca7af9c4df4c88fe3c061d08bb38c8f65182d` (`fix(baseline): remediate E2E regressions and broken Makefile targets`)
+- **Host environment:** Linux, Node.js `v22.23.4` (below pinned `26.15.0` in `.node-version` / `package.json`), Corepack `0.37.0`, Yarn `4.19.0`, Podman `5.8.11` (rootless), Playwright Chromium `143.0.7499.4`, OpenSSL `3.5.9`.
+- **Container build & runtime environment:** Rootless Podman `5.8.11` running pinned `docker.io/library/node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818` (`node v26.15.0`, `age v1.4.0`, UID `1000`, `--read-only`, `--cap-drop=ALL`, `--security-opt=no-new-privileges:true`, `--pids-limit=256`, `--memory=512m`, `--network=none`, owner-private Unix socket).
+
+### Executed verification commands and outcomes
+
+| Check | Environment | Result |
+|---|---|---|
+| `corepack yarn typecheck:core` | Host (`node v22.23.4`) | PASS |
+| `corepack yarn check` (`config:check`, `boundaries` 242 files, full strict `tsc`, `test`, Vite build) | Host (`node v22.23.4`) | PASS (`310/310` unit & security/integration tests, `0` failed, `0` skipped) |
+| `corepack yarn test:build-privacy` | Host (`node v22.23.4`) | PASS (`23` browser artifacts checked) |
+| `corepack yarn release:check` | Host (`node v22.23.4`) | PASS |
+| `make quadlet-check` | Host (`node v22.23.4`) | PASS |
+| Playwright E2E (`browser`, `content-rating`, `inspector`, `inspector-layout`, `operations`, `search`, `upload-confirmation`, `frontend-ux`) | Host (`node v22.23.4`, Chromium `143.0.7499.4`) | PASS (`8/8` suites, `0` failed, `0` skipped) |
+| `podman build -f deploy/frontend/Containerfile -t localhost/booeluo/frontend:four-service-mesh .` | Rootless Podman `5.8.11` (pinned `node v26.15.0`, `corepack 0.37.0`, `yarn 4.19.0`) | PASS (`3d9ab8039168e2158baff799110eb624d17b96e4416fd43ccac171adc49042af`) |
+| Hardened Rootless Podman Unix-socket runtime acceptance (`--read-only`, `--cap-drop=ALL`, UID `1000`) | Rootless Podman `5.8.11` (`node v26.15.0`) | PASS (`healthz`, `runtime-config-no-leak`, `spa-html-csp`, `forbidden-env-404`, `auth-session-safe`, `security-outage-blocks-login-503`, `independent-readiness`, `core-write-501`, `host-validation-403`) |
+
+### Security and negative coverage verified
+
+- **OIDC / JWT / Session (`tests/unit/bff-oidc-security.test.ts`):** Authorization Code + PKCE S256 (`code_challenge_method=S256`), single-use `state` + `HttpOnly` login binding cookie (anti-replay, anti-login-CSRF), RFC 9207 `iss` enforcement, RS256 JWKS verification rejecting `alg=none`, unknown `kid`, wrong `nonce`, ID tokens used as API tokens, multi-audience tokens, wrong audience, and expiry; session ID regeneration on login (anti-fixation); `X-CSRF-Token` + exact `Origin`/`Host` enforcement on state-changing requests; single-flight refresh token rotation; RFC 7009 logout revocation; idle timeout expiry; zero raw token/secret exposure in `/auth/session`; Security outage blocking `/auth/login` with `503`.
+- **Audience isolation & partial outages (`tests/unit/bff-oidc-security.test.ts`, `tests/unit/bff-multiservice-core.test.ts`):** Core-only (`aud=core-api`) token is forwarded only to allowlisted Core OpenAPI 1.1.0 read routes and is structurally never forwarded to Backend (`503 backend_audience_unavailable`); Core `core.registry.use` scope enforcement; Core BrowserSession-only writes fail closed (`501 core_bearer_write_not_supported`); Backend workload `POST /core/v1/execution-snapshot` rejected (`404`); Backend outage preserves Core Registry reads and independent degraded readiness (`core: online`, `backend: offline`).
+- **Transport & Rootless Podman/Quadlet (`tests/unit/quadlet-deployment.test.ts`):** Custom CA bundle + workload mTLS client certificate handshake (missing client cert rejected); explicit HTTP `CONNECT` egress proxy tunnel without silent direct bypass (`403` proxy rejection fails closed); Quadlet hardening validation (`ReadOnly=true`, `DropCapability=ALL`, `NoNewPrivileges=true`, `User=1000:1000`, no `Network=host`, no engine sockets); rejection of Docker Engine and host networking (`compose.host.yaml` removed).
+
+### Remaining live integration blockers (not claimed verified)
+
+Fixture and mock-peer tests do **not** constitute live four-service mesh or
+production acceptance. The following remain blocked pending peer freezes
+documented in [Peer contract proposals](peer-contracts.md):
+
+1. `booeluo-security`: Dedicated `frontend-gateway` confidential BFF client registration and approved distinct Backend API audience / delegation mechanism.
+2. `booeluo-core`: Bearer `AccessToken` support for Core Registry writes, Core native Library/Favorites/Account JSON APIs, and upload handoff alignment.
+3. `booeluo-backend`: Frozen separated OpenAPI, Backend JWT audience validation, and route retirement boundary for `/v1/booru/*` and `/v1/ai/*`.
+4. `booeluo` (Main): End-to-end live Quadlet + Main Caddy HTTPS ingress + Kuma/Envoy mesh integration acceptance against live peer services.
+
 ## Connection workspace build regression (2026-12-15)
 
 The owner reported a failed Web image TypeScript build at b0d2799: the

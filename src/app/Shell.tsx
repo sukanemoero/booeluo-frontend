@@ -9,7 +9,7 @@ import { Icon, type IconName } from '../shared/ui/Icon.tsx';
 import { useInformationDensity } from '../shared/ui/Information.tsx';
 import { parseRoute } from './route.ts';
 type NavItem = { path: string; label: string; icon: IconName };
-export function Shell({ config, status, location, children, uploadPanel }: { config: RuntimeConfig; status: StatusController; location: string; children: ReactNode; uploadPanel: ReactNode }) {
+export function Shell({ config, status, location, children, uploadPanel, authSlot = null }: { config: RuntimeConfig; status: StatusController; location: string; children: ReactNode; uploadPanel: ReactNode; authSlot?: ReactNode }) {
   const navigate = useNavigate();
   const { density } = useInformationDensity();
   const snapshot = useSyncExternalStore(status.subscribe, status.getSnapshot);
@@ -42,11 +42,17 @@ export function Shell({ config, status, location, children, uploadPanel }: { con
           <Icon name={item.icon} /><span>{item.label}</span>{item.path === '/upload' && <span className="nav-plus">+</span>}
         </Link>)}
       </section>)}</nav>
-      <div className="sidebar-bottom"><span className="workspace-avatar">L</span><span>Local workspace<small>{offlineMode ? 'Offline / no account' : 'Live / local gateway'}</small></span><span className="subtle-dot" /></div>
+      {authSlot ?? <div className="sidebar-bottom"><span className="workspace-avatar">L</span><span>Local workspace<small>{offlineMode ? 'Offline / no account' : 'Live / local gateway'}</small></span><span className="subtle-dot" /></div>}
     </>;
   }
   const routePage=parseRoute(location).page;
+  const serviceState = (id: 'security' | 'core' | 'backend') => snapshot.services.find(s => s.id === id)?.state;
+  const coreOnline = serviceState('core') === 'online';
+  const backendDown = serviceState('backend') === 'offline';
+  const securityDown = serviceState('security') === 'offline';
   const banner = offlineMode ? '離線模式'
+    : securityDown ? 'Security 無法連線（新登入已封鎖）'
+    : backendDown && coreOnline ? 'Backend 暫時離線（Core 仍可用）'
     : snapshot.state === 'offline' ? '後端未連線'
     : snapshot.state === 'degraded' ? '後端部分功能受限'
     : snapshot.state === 'unknown' ? (snapshot.checking ? '正在檢查後端' : '尚未確認後端狀態')
@@ -61,7 +67,7 @@ export function Shell({ config, status, location, children, uploadPanel }: { con
         <form className="header-search" onSubmit={search}><Icon name="search" /><label className="sr-only" htmlFor="header-search">{t.nativeSearch}</label><input id="header-search" type="search" maxLength={1024} value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t.searchPlaceholder} /><button className="icon-button" aria-label={t.submitSearch}><Icon name="arrow" /></button></form>
         <Link className="header-status-link" href="/system"><ServerStatus status={status} compact /></Link>
       </header>
-      {banner && <div className={`offline-banner connection-banner banner-${offlineMode ? 'offline' : snapshot.state}`}><Icon name={offlineMode || snapshot.state === 'offline' ? 'offline' : 'server'} /><span role="status">{banner}</span>{!offlineMode && routePage !== 'connection' && <Link className="button small-button connection-banner-action" href="/system/connection"><Icon name="gear" />連線設定<Icon name="arrow" /></Link>}</div>}
+      {banner && <div className={`offline-banner connection-banner banner-${offlineMode ? 'offline' : snapshot.state}`}><Icon name={offlineMode || snapshot.state === 'offline' ? 'offline' : 'server'} /><span role="status">{banner}</span>{!offlineMode && !authSlot && routePage !== 'connection' && <Link className="button small-button connection-banner-action" href="/system/connection"><Icon name="gear" />連線設定<Icon name="arrow" /></Link>}</div>}
       <main id="main-content" tabIndex={-1} className="main-content">{children}</main>{uploadPanel}
     </div>
   </div>;

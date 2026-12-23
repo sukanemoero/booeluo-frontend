@@ -4,8 +4,9 @@ import { t } from '../text.ts';
 import { Link } from '../navigation.tsx';
 import { Icon, type IconName } from './Icon.tsx';
 import { BrandedLoading,usePagePresentation,usePrimaryPageLoading,type LoadingVariant } from './loading-motion.tsx';
-export function PageHeader({ eyebrow, title, description, action }: { eyebrow: string; title: string; description: string; action?: ReactNode }) {
-  return <header className="page-header"><div><p className="eyebrow">{eyebrow}</p><h1>{title}</h1><p className="muted page-description">{description}</p></div>{action}</header>;
+export function PageHeader({ eyebrow, title, description, action, headingLevel = 1 }: { eyebrow: string; title: string; description: string; action?: ReactNode; headingLevel?: 1 | 2 }) {
+  const Heading = headingLevel === 2 ? 'h2' : 'h1';
+  return <header className="page-header"><div><p className="eyebrow">{eyebrow}</p><Heading>{title}</Heading><p className="muted page-description">{description}</p></div>{action}</header>;
 }
 export type StatusTone = 'neutral' | 'offline' | 'good' | 'warning' | 'active' | 'error' | 'disabled' | 'unknown';
 export function Badge({ children, tone = 'neutral' }: { children: ReactNode; tone?: StatusTone }) {

@@ -18,7 +18,7 @@ const errorLabels: Record<string,string> = {
   invalid_backend_endpoint:'Backend URL 不符合規格。請輸入不含路徑、帳密或查詢參數的 HTTP／HTTPS Endpoint。',
   endpoint_https_required:'內網與遠端 Endpoint 必須使用 HTTPS。',
   endpoint_address_blocked:'此目的地被安全政策阻擋。',
-  endpoint_loopback_unavailable:'Gateway 無法透過隔離網路存取主機 Loopback。請選用 Host Networking 或 HTTPS Endpoint。',
+  endpoint_loopback_unavailable:'Gateway 無法透過隔離網路存取主機 Loopback。請改用受信任網路的 HTTPS Endpoint。',
   endpoint_container_network_required:'容器別名需要對應的專用 Backend 網路。',
   invalid_private_ca:'請提供有效的單一 PEM CA 憑證。',
   connection_client_token_required:'目的地或信任設定已變更，請重新輸入 Client Token。',
@@ -137,7 +137,7 @@ export function ConnectionPage({ api,getApplyBlock,health='unknown',checking=fal
         </>}
         <VaultPanel snapshot={snapshot} busy={busy||applied} onInit={()=>void run({action:'initialize'})} onLock={()=>ask({action:'lock'},'鎖定 Vault','鎖定將阻止新的受保護請求。已送出的請求可能已受理；須從可信任的終端重新啟動才能解鎖。','鎖定 Vault',null,true)}/>
         {snapshot.state==='unlocked'&&snapshot.legacyAvailable&&<details className="panel connection-vault"><summary><span className="connection-profile-icon"><Icon name="folder"/></span><span className="connection-vault-label"><strong>匯入既有 YAML 連線</strong><span className="muted small">保留原檔案，不自動啟用</span></span><Icon name="chevron" className="connection-disclosure-chevron"/></summary><div className="connection-vault-body"><p>只讀取啟動時已配置的固定 Token 檔案。</p><label>名稱<input value={importName} maxLength={80} onChange={e=>setImportName(e.target.value)} disabled={!enabled}/></label><button className="button" disabled={!enabled||!importName.trim()||snapshot.profiles.length>=16} onClick={()=>ask({action:'importLegacy',name:importName},'匯入既有連線','將既有連線與憑證匯入加密 Vault，不會修改原始檔案。','匯入')}>匯入</button></div></details>}
-        <p className="connection-network-note muted small">Gateway 網路：{snapshot.networkMode==='host'?'主機網路':snapshot.networkMode==='bridge'?'隔離網路':snapshot.networkMode==='native'?'原生主機':'已停用'} · 連線設定不修改容器基礎設施。</p>
+        <p className="connection-network-note muted small">Gateway 網路：{snapshot.networkMode==='bridge'?'隔離網路':snapshot.networkMode==='native'?'原生主機':'已停用'} · 連線設定不修改容器基礎設施。</p>
         {editor!==null&&snapshot.state==='unlocked'&&<ProfileEditorDialog key={editor==='new'?'new':editor.id} profile={editor==='new'?null:editor} networkMode={snapshot.networkMode} busy={busy} error={editorError} onSave={a=>void run(a)} onCancel={()=>{setEditor(null);setEditorError('');}}/>}
         {intent&&<ConfirmDialog title={intent.title} description={intent.description} confirmLabel={intent.label} dangerous={intent.dangerous} busy={busy} onDismiss={()=>setIntent(null)} onConfirm={confirm} target={intent.target?<><strong>{intent.target.name}</strong><code>{intent.target.url}</code></>:null}/>}
       </>}

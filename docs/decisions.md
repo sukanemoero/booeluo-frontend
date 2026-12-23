@@ -115,6 +115,38 @@ registry access was unavailable. Major dependency upgrades, a physical
 Yarn workspace move and async remote adapter support remain pending.
 No release, container or live acceptance is implied.
 
+### Four-service mesh integration (2026-12-22)
+
+On branch `integration/four-service-mesh` (branched from reconciled `origin/dev`
+baseline `4216e32a0d186d6abf91950f007133ffba9af2ec7d19efa7322411bef49012a0`),
+the owner authorized the following architectural and deployment decisions:
+
+- Retain React, TypeScript, Vite, Yarn (via Corepack), and the Node.js Gateway;
+  refactor the Gateway into a multi-service BFF (`packages/auth/`,
+  `scripts/bff/`) while preserving Offline Mode, local development fixtures,
+  and SQLite + `age` for justified local vault settings.
+- Use Security (`booeluo-security` @ `b5a4b44693b4`) as OIDC authority with
+  Authorization Code + PKCE S256, RFC 9207 `iss`, RS256 JWKS verification,
+  server-side token storage, secure browser session cookies, session
+  regeneration on login, CSRF protection, and single-flight refresh rotation.
+- Route Core operations directly to Core (`booeluo-core` @ `f73a7716c902`,
+  OpenAPI 1.1.0) using verified `aud=core-api` tokens and mTLS/CA trust; route
+  processing, jobs, graph, and semantic-search operations to Backend with a
+  strictly distinct Backend audience. Never assume RFC 8693 token exchange and
+  never forward a Core-only token to Backend.
+- Track Security, Core, and Backend readiness independently via
+  `GET /v1/frontend/readiness` so Backend outages preserve available Core
+  workflows and Security outages fail closed on new login/refresh.
+- Standardize target container deployment on Rootless Podman and systemd user
+  Quadlets (`deploy/frontend/Containerfile`, `deploy/quadlet/`,
+  `scripts/quadlet.ts`, `Makefile`), removing Docker Engine and host networking
+  (`compose.host.yaml`, `network_mode: host`) from the supported target
+  architecture. Main `booeluo` owns public Caddy ingress, Kuma/Envoy mesh
+  configuration, cross-service networks, and platform orchestration.
+- Record unresolved peer requirements as concise contract proposals in
+  [Peer contract proposals](peer-contracts.md) rather than inventing endpoints
+  or presenting fixtures as live integration evidence.
+
 ### Configurable private-network Web bind (2026-12-20 candidate)
 
 The owner selected an explicitly configurable IPv4 Web bind, including

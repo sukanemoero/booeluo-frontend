@@ -1,0 +1,215 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { createMultiServiceBff } from '../../scripts/bff/router.ts';
+import { createLiveCoreRegistryAPI } from '../../src/features/core-registry/live.ts';
+import { AuthController, createLiveAuthSessionAPI } from '../../src/features/auth/index.ts';
+import { createLiveSystemAPI } from '../../src/features/system/live.ts';
+import { StatusController } from '../../src/features/system/status.ts';
+import { createHttpClient } from '../../src/infrastructure/http/client.ts';
+import { AppError } from '../../src/core/errors.ts';
+
+function listen(server: http.Server): Promise<number> {
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => resolve((server.address() as AddressInfo).port));
+  });
+}
+
+function closeServer(server: http.Server): Promise<void> {
+  return new Promise(resolve => server.close(() => resolve()));
+}
+
+function rawRequest(port: number, reqPath: string, options: { method?: string; headers?: Record<string, string>; body?: string } = {}): Promise<{ status: number; headers: http.IncomingHttpHeaders; body: string }> {
+  return new Promise((resolve, reject) => {
+    const req = http.request({
+      hostname: '127.0.0.1',
+      port,
+      path: reqPath,
+      method: options.method ?? 'GET',
+      headers: { Host: `127.0.0.1:${port}`, ...(options.headers ?? {}) },
+    }, res => {
+      const chunks: Buffer[] = [];
+      res.on('data', c => chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c)));
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks).toString('utf8') }));
+    });
+    req.on('error', reject);
+    if (options.body) req.write(options.body);
+    req.end();
+  });
+}
+
+test('Backend outage preserves Core Registry reads and surfaces independent degraded readiness', async () => {
+  let coreWritesReceived = 0;
+  const coreServer = http.createServer((req, res) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') { coreWritesReceived++; res.writeHead(500); res.end(); return; }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    if (req.url === '/core/v1/readiness') { res.end(JSON.stringify({ status: 'ok' })); return; }
+    if (req.url === '/core/v1/capabilities') {
+      res.end(JSON.stringify({ version: '1', authentication_configured: true, resource_registry: true, registry_snapshots: true, service_delegation: false, ingestion: false }));
+      return;
+    }
+    if (req.url === '/core/v1/resources?kind=model') {
+      res.end(JSON.stringify({ items: [{ id: 7, kind: 'model', name: 'vision-a', state: 'active', generation: 2, active_revision_id: 9 }], next: null }));
+      return;
+    }
+    if (req.url === '/core/v1/resources/7/resolution') {
+      res.end(JSON.stringify({ resource_id: 7, revision_id: 9, kind: 'model' }));
+      return;
+    }
+    res.writeHead(404); res.end(JSON.stringify({ error: { code: 'not_found' } }));
+  });
+  const corePort = await listen(coreServer);
+
+  // Pick a closed loopback port to simulate Backend outage deterministically.
+  const deadProbe = http.createServer();
+  const deadBackendPort = await listen(deadProbe);
+  await closeServer(deadProbe);
+
+  let bff!: ReturnType<typeof createMultiServiceBff>;
+  const bffServer = http.createServer((req, res) => {
+    if (!bff.handle(req, res)) { res.writeHead(404); res.end(); }
+  });
+  const bffPort = await listen(bffServer);
+  const origin = `http://127.0.0.1:${bffPort}`;
+
+  bff = createMultiServiceBff({
+    publicOrigin: new URL(origin),
+    trustedProxyMode: 'loopback-proxy',
+    core: { url: new URL(`http://127.0.0.1:${corePort}`), tls: {} },
+    backend: { url: new URL(`http://127.0.0.1:${deadBackendPort}`), tls: {} },
+    oidc: {
+      issuer: 'https://auth.example.internal/realms/booeluo',
+      clientId: 'frontend-gateway',
+      redirectUri: `${origin}/auth/callback`,
+      scopes: ['openid', 'core.registry.read'],
+      coreAudience: 'core-api',
+      backendAudience: 'backend-api',
+    },
+    sessionIdleTimeoutMs: 900_000,
+    sessionAbsoluteTimeoutMs: 7_200_000,
+    adminWritesEnabled: false,
+  });
+
+  try {
+    // Seed a read-only session (core.registry.read ONLY, without core.registry.use).
+    const readOnly = bff.store!.createAuthenticatedSession({
+      user: { sub: 'u-read', preferredUsername: 'reader', name: 'Reader', acr: 'aal1', authTime: null },
+      coreToken: { token: 'core-read-token', audience: 'core-api', scopes: ['core.registry.read'], expiresAtMs: Date.now() + 60_000, acr: 'aal1' },
+    });
+    const readCookie = `booeluo_sid=${readOnly.session.id}`;
+
+    // Independent readiness shows Core online while Backend is offline.
+    const readinessRes = await rawRequest(bffPort, '/v1/frontend/readiness');
+    assert.equal(readinessRes.status, 200);
+    const readiness = JSON.parse(readinessRes.body);
+    assert.equal(readiness.core.state, 'online');
+    assert.equal(readiness.core.capabilities.resource_registry, true);
+    assert.equal(readiness.backend.state, 'offline');
+
+    // Core Registry read succeeds even while Backend is completely down!
+    const listRes = await rawRequest(bffPort, '/core/v1/resources?kind=model', { headers: { Cookie: readCookie } });
+    assert.equal(listRes.status, 200);
+    assert.equal(JSON.parse(listRes.body).items[0].name, 'vision-a');
+
+    // Scope enforcement: core.registry.use endpoint rejects token lacking core.registry.use.
+    const noScope = await rawRequest(bffPort, '/core/v1/resources/7/resolution', { headers: { Cookie: readCookie } });
+    assert.equal(noScope.status, 403);
+    assert.ok(noScope.body.includes('insufficient_scope'));
+
+    // Core BrowserSession+CSRF-only writes fail closed with 501 (never forwarded to Core!).
+    const writeRes = await rawRequest(bffPort, '/core/v1/resources', {
+      method: 'POST',
+      headers: { Cookie: readCookie, Origin: origin, 'Content-Type': 'application/json', 'Content-Length': '2' },
+      body: '{}',
+    });
+    assert.equal(writeRes.status, 501);
+    assert.ok(writeRes.body.includes('core_bearer_write_not_supported'));
+    assert.equal(coreWritesReceived, 0);
+
+    // Backend workload execution-snapshot endpoint is NEVER exposed by Frontend BFF.
+    const execSnap = await rawRequest(bffPort, '/core/v1/execution-snapshot', {
+      method: 'POST',
+      headers: { Cookie: readCookie, Origin: origin },
+    });
+    assert.equal(execSnap.status, 404);
+
+    // Frontend StatusController stays degraded (NOT collapsed to offline) when Core is online and Backend is down.
+    const statusCtrl = new StatusController(createLiveSystemAPI({
+      async get(path) {
+        if (path === '/v1/frontend/readiness') return readiness;
+        throw new AppError('offline', 'Backend down');
+      },
+    }, 1000), 1500, 'live');
+    try {
+      await statusCtrl.check();
+      const snap = statusCtrl.getSnapshot();
+      assert.equal(snap.state, 'degraded');
+      assert.equal(snap.services.find(s => s.id === 'core')?.state, 'online');
+      assert.equal(snap.services.find(s => s.id === 'backend')?.state, 'offline');
+      assert.equal(snap.services.find(s => s.id === 'processing')?.state, 'offline');
+    } finally {
+      statusCtrl.dispose();
+    }
+  } finally {
+    await Promise.all([closeServer(bffServer), closeServer(coreServer)]);
+  }
+});
+
+test('HttpClient attaches same-origin credentials and CSRF header on mutations, and AuthController clears drafts on logout', async () => {
+  const seen: Array<{ url: string; method: string; credentials: RequestCredentials | undefined; csrf: string | null }> = [];
+  let csrf = 'csrf-secret-token-123';
+  const stubFetch: typeof fetch = async (input, init) => {
+    const url = String(input);
+    const headers = new Headers(init?.headers);
+    seen.push({ url, method: init?.method ?? 'GET', credentials: init?.credentials, csrf: headers.get('X-CSRF-Token') });
+    if (url === '/auth/session') {
+      return new Response(JSON.stringify({
+        auth_configured: true, authenticated: true, security_state: 'ready',
+        user: { sub: 'u1', preferred_username: 'alice', name: 'Alice', acr: 'aal1' },
+        csrf_token: csrf, scopes: ['core.registry.read'],
+        audiences: {
+          core: { configured: true, available: true, expires_at: null, scopes: ['core.registry.read'] },
+          backend: { configured: false, available: false, expires_at: null, scopes: [], reason: 'backend_audience_contract_pending' },
+        },
+        expires_at: null,
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (url === '/auth/logout') {
+      return new Response(JSON.stringify({ logged_out: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (url === '/core/v1/capabilities') {
+      return new Response(JSON.stringify({ version: '1', authentication_configured: true, resource_registry: true, registry_snapshots: false, service_delegation: false, ingestion: false }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    return new Response(JSON.stringify({ error: { code: 'not_found' } }), { status: 404, headers: { 'Content-Type': 'application/json' } });
+  };
+
+  let clearedCount = 0;
+  let controller!: AuthController;
+  const httpClient = createHttpClient(stubFetch, { credentials: 'same-origin', getCsrfToken: () => controller.getCsrfToken() });
+  controller = new AuthController(createLiveAuthSessionAPI(httpClient), true, () => { clearedCount++; });
+  try {
+    await controller.check();
+    assert.equal(controller.getSnapshot().authenticated, true);
+    assert.equal(controller.getCsrfToken(), csrf);
+
+    const coreApi = createLiveCoreRegistryAPI(httpClient);
+    const caps = await coreApi.getCapabilities();
+    assert.equal(caps.resourceRegistry, true);
+    assert.equal(caps.registrySnapshots, false);
+
+    const logout = await controller.logout();
+    assert.equal(logout.loggedOut, true);
+    assert.equal(controller.getSnapshot().authenticated, false);
+    assert.equal(controller.getCsrfToken(), null);
+    assert.equal(clearedCount, 1);
+
+    assert.equal(seen[0]?.credentials, 'same-origin');
+    assert.equal(seen[0]?.csrf, null, 'GET requests do not attach CSRF header');
+    assert.equal(seen[2]?.method, 'POST');
+    assert.equal(seen[2]?.csrf, csrf, 'POST mutations attach CSRF header');
+  } finally {
+    controller.dispose();
+  }
+});

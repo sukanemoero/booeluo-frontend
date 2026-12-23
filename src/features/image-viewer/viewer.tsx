@@ -381,6 +381,10 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
     const next={key,attempt:requested.current.attempt+1};
     requested.current=next;setOutgoing(null);setCandidate(null);setDecodedAttempt(null);setSelection(next);
   }
+  function restoreOriginFocus(){
+    if(session.origin.isConnected&&!session.origin.closest('[hidden],[inert]'))session.origin.focus({preventScroll:true});
+    else Array.from(document.querySelectorAll<HTMLElement>('[data-viewer-key]')).find(el=>!el.closest('[hidden],[inert]'))?.focus({preventScroll:true});
+  }
   function close(after=onClose) {
     if(closingRef.current)return;
     closingRef.current=true;panelMotion.cancel();setOutgoing(null);setClosing(true);setVisible(false);
@@ -391,8 +395,11 @@ export function FloatingImageViewer({session, ratingDisplay, onClose, onDetail, 
       if(closeTimer.current!==null)clearTimeout(closeTimer.current);
       closeTimer.current=null;
       // Release the native modal's top-layer input lock before changing route.
+      // Restore trigger focus before unmounting on dismiss so React's post-commit
+      // selection restoration does not snap focus back to a prior landmark.
       const modal=dialog.current;
       if(modal?.open)modal.close();
+      if(after===onClose)restoreOriginFocus();
       after();
     };
     closeFinish.current=finish;

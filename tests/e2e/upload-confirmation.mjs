@@ -102,6 +102,23 @@ try {
       progress: { completed: steps.filter(s=>['succeeded','failed','canceled','superseded'].includes(s.state)).length, known: steps.length, expansion_final: row.job !== 'running' },
     }];
   }));
+  const assets = new Map(receipts.flatMap((receipt, index) => {
+    const row = observations[index];
+    if (row.security !== 'passed' || row.storage !== 'stored') return [];
+    const postId = index + 1;
+    return [[`/v1/assets/${receipt.asset_id}`, {
+      id: receipt.asset_id, current_revision: 1, generation: 1, lifecycle: 'active',
+      revisions: [{ revision: 1, lifecycle: 'active', size_bytes: 987654, storage: { state: 'stored', booru_instance_id: 'fixture', external_post_id: postId } }],
+      links: {
+        booru_post: `/v1/booru/posts/${postId}`,
+        media_preview: `/v1/assets/${receipt.asset_id}/media/preview`,
+        media_sample: `/v1/assets/${receipt.asset_id}/media/sample`,
+      },
+      attributes: { measurements: [{ revision: 1, oriented_width: 1, oriented_height: 1 }] },
+      tags: { booru: { tags: [] }, technical: [], writeback: [] },
+      jobs: [{ id: receipt.job_id, plan_version: ai, state: row.job, asset_revision: 1 }],
+    }]];
+  }));
   const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3iUAAAAASUVORK5CYII=', 'base64');
   await page.route('**/*',async route=>{
     const request=route.request(),url=new URL(request.url()),p=url.pathname;
@@ -116,6 +133,8 @@ try {
     }
     if(p==='/v1/uploads')return json({receipts: url.searchParams.has('idempotency_key') ? [] : receipts,next_cursor:null});
     if(jobs.has(p))return json(jobs.get(p));
+    if(assets.has(p))return json(assets.get(p));
+    if(/^\/v1\/assets\/[^/]+\/snapshot$/.test(p))return json({error:{code:'not_found'}},404);
     if(p.endsWith('/media/preview')){
       mediaReads.push(p);
       return route.fulfill({contentType:'image/png',body:pixel});
@@ -165,6 +184,7 @@ try {
   await recoveredRows.filter({hasText:'completed.png'}).getByRole('group', {name:'階段狀態'}).getByText('工作：已完成', {exact:true}).waitFor();
   await recoveredRows.filter({hasText:'rejected.png'}).getByRole('group', {name:'階段狀態'}).getByText('安全：已拒絕', {exact:true}).waitFor();
   await recoveredRows.filter({hasText:longFilename}).getByText('須完成儲存對帳才能移除', {exact:true}).waitFor();
+  await recoveredRows.locator('img').nth(2).waitFor();
   assert.equal(await recoveredRows.locator('img').count(),3);
   assert.equal(await recoveredRows.locator('.queue-preview a.upload-preview-link').count(),3);
   assert.equal(await localRows.locator('img').count(),0);
@@ -226,7 +246,7 @@ try {
   const preview = processing.locator('.queue-preview');
   assert.equal(await trigger.textContent(),'');
   assert.equal(await trigger.getAttribute('aria-expanded'),'false');
-  assert.equal(await preview.getAttribute('href'),'/posts/fixture/1');
+  assert.equal(await preview.locator('a.upload-preview-link').getAttribute('href'),'/posts/fixture/1');
   assert.equal(await processing.locator('.upload-row-actions').getByRole('link',{name:'查看圖片',exact:true}).count(),0);
   assert.equal(await processing.getByRole('link',{name:'工作詳細',exact:true}).count(),1);
   const readTracks = async () => ({

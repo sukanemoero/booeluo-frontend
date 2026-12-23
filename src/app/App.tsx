@@ -7,6 +7,8 @@ import { RecoveryProvider,ProcessingWorkspace } from '../features/image-recovery
 import { InformationDensityProvider } from '../shared/ui/Information.tsx';
 import { browserStorage, readTheme, resetTheme, writeTheme, type Theme } from '../infrastructure/preferences/theme.ts';
 import { UploadPanel } from '../features/upload/ui.ts';
+import { AuthStatusBar } from '../features/auth/ui.ts';
+const CoreRegistryPanel = lazy(() => import('../features/core-registry/ui.ts').then((m) => ({ default: m.CoreRegistryPanel })));
 import { deletionVisibility,emptyDeletionRecords,type ContentRatingDisplay } from '../features/library/index.ts';
 import type { Job } from '../features/jobs/index.ts';
 import { Shell } from './Shell.tsx';
@@ -47,12 +49,18 @@ export function App({ scope }: { scope: AppScope }) {
   const [ratingDisplay, setRatingDisplay] = useState<ContentRatingDisplay>('show');
   const ratingDisplayProps = { ratingDisplay, onRatingDisplayChange: setRatingDisplay };
   useEffect(() => {
+    if (config.dataSource.mode === 'live' && config.dataSource.bffAuth === true) {
+      void scope.auth.check();
+    }
+  }, [scope.auth, config.dataSource.mode, config.dataSource.bffAuth]);
+  useEffect(() => {
     if (config.dataSource.mode !== 'live') {
       void scope.status.check();
       return () => scope.status.cancelCheck();
     }
+    const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(window.location.hostname);
     const refresh = () => {
-      if (document.hidden || !navigator.onLine) {
+      if (document.hidden || (!loopback && !navigator.onLine)) {
         scope.status.cancelCheck();
       } else if (!scope.status.getSnapshot().checking) {
         void scope.status.check();
@@ -106,11 +114,11 @@ export function App({ scope }: { scope: AppScope }) {
       case 'graph': return <GraphPage key={location} initialNode={route.node} adminWrites={scope.adminWrites} api={scope.deferred.graph.kind==='implemented'?scope.deferred.graph.port:null}/>;
       case 'atlas': return <AtlasPage adminWrites={scope.adminWrites} api={scope.deferred.atlas.kind==='implemented'?scope.deferred.atlas.port:null}/>;
       case 'review': return <ReviewPage api={scope.deferred.review.kind==='implemented'?scope.deferred.review.port:null} adminWrites={scope.adminWrites} graph={scope.deferred.graph.kind==='implemented'?scope.deferred.graph.port:null} assetViewer={scope.assetViewer} ratingDisplay={ratingDisplay} deletion={scope.deletion}/>;
-      case 'system': return <SystemPage status={scope.status} operations={scope.operations} maintenance={scope.operationsMaintenance} managedAI={scope.managedAI} capabilityCatalog={scope.capabilities} />;
+      case 'system': return <SystemPage status={scope.status} operations={scope.operations} maintenance={scope.operationsMaintenance} managedAI={scope.managedAI} capabilityCatalog={scope.capabilities} coreRegistryPanel={scope.coreRegistry ? <Suspense fallback={<Loading />}><CoreRegistryPanel api={scope.coreRegistry} /></Suspense> : null} />;
       case 'connection': return <ConnectionPage api={scope.connection} getApplyBlock={scope.connectionApplyBlock} health={health.state} checking={health.checking} checkedAt={health.checkedAt} />;
       case 'settings': return <SettingsPage config={config} theme={theme} onTheme={changeTheme} {...ratingDisplayProps} onReset={() => { resetTheme(browserStorage()); setTheme(config.app.theme); }} />;
       case 'not-found': return <NotFound />;
     }
   }
-  return <RecoveryProvider api={scope.recovery} enabled={config.modules.jobs.enabled}><InformationDensityProvider><Shell config={config} status={scope.status} location={location} uploadPanel={config.modules.upload.enabled && route.page !== 'upload' ? <UploadPanel queue={scope.queue} /> : null}><ViewerRouteFrame presentation={routePresentation} renderPage={path=><ErrorBoundary key={parseRoute(path).page}><Suspense fallback={<Loading primary />}>{page(path)}</Suspense></ErrorBoundary>}/></Shell></InformationDensityProvider></RecoveryProvider>;
+  return <RecoveryProvider api={scope.recovery} enabled={config.modules.jobs.enabled}><InformationDensityProvider><Shell config={config} status={scope.status} location={location} authSlot={config.dataSource.mode === 'live' && config.dataSource.bffAuth === true ? <AuthStatusBar auth={scope.auth} returnTo={location} /> : null} uploadPanel={config.modules.upload.enabled && route.page !== 'upload' ? <UploadPanel queue={scope.queue} /> : null}><ViewerRouteFrame presentation={routePresentation} renderPage={path=><ErrorBoundary key={parseRoute(path).page}><Suspense fallback={<Loading primary />}>{page(path)}</Suspense></ErrorBoundary>}/></Shell></InformationDensityProvider></RecoveryProvider>;
 }

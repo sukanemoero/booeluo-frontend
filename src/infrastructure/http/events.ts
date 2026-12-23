@@ -1,5 +1,5 @@
 import { AppError } from '../../core/errors.ts';
-import { apiPath, responseError, invalidResponse } from './client.ts';
+import { apiPath, responseError, invalidResponse, type AuthTransportOptions } from './client.ts';
 export type StreamFrame = Readonly<{ id: string | null; event: string; data: string }>;
 export interface EventStreamTransport {
   read(path: string, after: string | null, signal: AbortSignal, onFrame: (frame: StreamFrame) => boolean, onOpen: () => void): Promise<void>;
@@ -38,12 +38,13 @@ export class EventFrameParser {
     return true;
   }
 }
-export function createEventStreamTransport(request: typeof fetch = fetch): EventStreamTransport {
+export function createEventStreamTransport(request: typeof fetch = fetch, auth: Pick<AuthTransportOptions, 'credentials'> = {}): EventStreamTransport {
+  const credentials = auth.credentials ?? 'omit';
   return { async read(path, after, signal, onFrame, onOpen) {
     if (signal.aborted) throw new AppError('canceled', '事件訂閱已取消。');
     const headers: Record<string, string> = { Accept: 'text/event-stream' };
     if (after !== null) headers['Last-Event-ID'] = after;
-    const response = await request(apiPath(path), { headers, signal, credentials: 'omit', cache: 'no-store', redirect: 'error' });
+    const response = await request(apiPath(path), { headers, signal, credentials, cache: 'no-store', redirect: 'error' });
     if (!response.ok) throw responseError(response.status);
     if (!response.body || response.headers.get('content-type')?.split(';')[0]?.trim() !== 'text/event-stream') return invalidResponse();
     const reader = response.body.getReader();
