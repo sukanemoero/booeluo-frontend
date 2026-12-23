@@ -9,9 +9,9 @@ import type { OperationsAPI } from './operations.ts';
 
 const stateText: Record<ServiceHealth['state'],string>={online:'正常',degraded:'部分受限',offline:'無法連線',unknown:'尚未確認',disabled:'已停用'};
 const tone: Record<ServiceHealth['state'],StatusTone>={online:'good',degraded:'warning',offline:'offline',unknown:'unknown',disabled:'disabled'};
-const serviceNames: Record<ServiceHealth['id'],string>={processing:'Processing API',booru:'Moebooru',scanner:'Security Scanner',workers:'Workers / Queue',ai:'AI Providers'};
+const serviceNames: Record<ServiceHealth['id'],string>={security:'Security (OIDC)',core:'Core Service',backend:'Backend Service',processing:'Processing API',booru:'Moebooru',scanner:'Security Scanner',workers:'Workers / Queue',ai:'AI Providers'};
 const probeNames: Record<ProbePath,string>={
-  '/health/live':'API Liveness','/health/ready':'API Readiness','/v1/booru/posts':'Booru 讀取','/v1/system/health':'角色健康快照','/v1/system/ai':'AI 能力快照','/v1/frontend/diagnostics':'本機 Gateway 診斷','/v1/system/messaging':'Messaging 快照'
+  '/v1/frontend/readiness':'多服務就緒彙整（Security/Core/Backend）','/health/live':'API Liveness','/health/ready':'API Readiness','/v1/booru/posts':'Booru 讀取','/v1/system/health':'角色健康快照','/v1/system/ai':'AI 能力快照','/v1/frontend/diagnostics':'本機 Gateway 診斷','/v1/system/messaging':'Messaging 快照'
 };
 const date=(s:string|null|undefined)=>s?new Date(s).toLocaleString('zh-TW'):'未觀測';
 const duration=(ms:number|null|undefined)=>ms==null?'—':ms+' ms';
@@ -21,7 +21,7 @@ export function PingMonitor({status}:{status:StatusController}){
   const counts=serviceCounts(snap.services),history=snap.history??[],offlineMode=snap.reason==='adapter_not_installed';
   const services=issues?snap.services.filter(s=>needsAttention(s.state)):snap.services;
   return <>
-    <PageHeader eyebrow="SYSTEM / MONITOR" title="Ping Monitor" description="使用既有 HTTP 健康檢查；不發送 ICMP、不執行模型測試。" action={<button type="button" className="button" disabled={snap.checking||offlineMode} onClick={()=>void status.check()}>{snap.checking?'檢查中…':'立即檢查'}</button>}/>
+    <PageHeader headingLevel={2} eyebrow="SYSTEM / MONITOR" title="Ping Monitor" description="使用既有 HTTP 健康檢查；不發送 ICMP、不執行模型測試。" action={<button type="button" className="button" disabled={snap.checking||offlineMode} onClick={()=>void status.check()}>{snap.checking?'檢查中…':'立即檢查'}</button>}/>
     <section className="panel panel-body monitor-summary" aria-label="連線摘要">
       <CompactToolbar label="連線狀態"><StatusIndicator tone={tone[snap.state]} label={offlineMode?'離線模式':stateText[snap.state]}/><span className="muted small">{snap.checking?'檢查中；顯示上次觀測 · ':''}最後檢查：{date(snap.checkedAt)}</span></CompactToolbar>
       <SummaryStrip label="服務狀態數量" compact items={[

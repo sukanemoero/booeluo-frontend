@@ -1,4 +1,5 @@
 import { AppError, safeError } from '../../core/errors.ts';
+import { createUuidV4 } from '../../core/uuid.ts';
 import { isUploadPlan, planSelectable, storagePlan, usesAI, type UploadPlanCatalog } from '../../core/upload-plans.ts';
 import type { MutationOutcome, RequestContext } from '../../core/contracts.ts';
 import type { UploadConfig } from './config.ts';
@@ -62,7 +63,7 @@ export class LiveUploadQueue implements UploadQueuePort {
     if (usesAI(plan) && metadata.externalTransferApproved !== true) return { confirmed: 0, reason: 'approval_required' };
     const writebackOptOut = usesAI(plan) && metadata.writebackOptOut === true;
     // One immutable confirmation group, not one per file or attempt.
-    const batchId=crypto.randomUUID();
+    const batchId=createUuidV4();
     for (const item of drafts) {
       const draft = this.drafts.get(item.id)!;
       this.intents.set(item.id, Object.freeze({ ...draft, idempotencyKey: item.idempotencyKey, plan, batchId,

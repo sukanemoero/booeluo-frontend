@@ -1,9 +1,48 @@
 # Security boundary
 
-This frontend is a local evaluation workspace. It is neither the backend upload
-security gateway nor a production-ready authentication or authorization service.
-See [Configuration](docs/configuration.md) and
+This frontend provides a browser workspace and multi-service BFF. It is not the
+backend upload security gateway or an identity authority. See
+[Configuration](docs/configuration.md),
+[Peer contract proposals](docs/peer-contracts.md) and
 [Backend integration](docs/backend-integration.md) before enabling Live Mode.
+
+## Multi-service BFF, OIDC sessions and audience isolation
+
+When configured with Security (`BOOELUO_SECURITY_ISSUER`), Core
+(`BOOELUO_CORE_URL`), and/or Backend (`BOOELUO_BACKEND_URL`), the Node.js
+Gateway operates as a multi-service BFF:
+
+- **OIDC Authorization Code + PKCE S256:** `/auth/login` verifies live Security
+  availability before redirecting (failing closed with `503` during a Security
+  outage). `/auth/callback` validates single-use `state` bound to a short-lived
+  `HttpOnly` login cookie, RFC 9207 `iss`, RS256 JWKS signatures (rejecting
+  `alg=none`, embedded keys, and unknown `kid`), ID token `nonce`, and RFC 9068
+  `at+jwt` Core access tokens (`aud=core-api`).
+- **Server-side token storage and session cookies:** OIDC access, ID, and
+  refresh tokens remain strictly server-side and never appear in
+  `/auth/session`, `/runtime-config.json`, error bodies, or browser storage.
+  Browser sessions use an opaque random cookie (`__Host-booeluo_sid` with
+  `Secure; HttpOnly; SameSite=Lax; Path=/` on HTTPS origins; `booeluo_sid` on
+  explicit loopback HTTP), regenerate session IDs on login (anti-fixation),
+  enforce idle (15m) and absolute (2h) expiry, and require a per-session
+  `X-CSRF-Token` plus exact `Origin` and `Host` checks on all state-changing
+  requests.
+- **Strict audience isolation:** Core and Backend token slots are segregated
+  server-side and must have distinct audiences. Generic RFC 8693 token exchange
+  is never assumed, and a Core-only (`aud=core-api`) token is never forwarded
+  to Backend. Until Security and Backend freeze the Backend audience contract,
+  authenticated Backend routes fail closed (`503 backend_audience_unavailable`).
+- **TLS, mTLS and explicit proxy transport:** Remote peers require HTTPS with
+  strict certificate verification (`rejectUnauthorized: true`), optional
+  multi-certificate PEM CA trust bundles, optional workload mTLS client
+  certificate/key files loaded server-side only, and optional explicit HTTP
+  CONNECT egress proxy tunneling with zero silent direct bypass.
+- **Rootless Podman and trusted proxy boundary:** Docker Engine and host
+  networking (`network_mode: host`) are removed from the supported target
+  architecture. Integrated deployment runs read-only, non-root (`UID 1000`),
+  `cap_drop=ALL`, `no-new-privileges`, over an owner-private Unix socket behind
+  Main `booeluo` Caddy ingress without trusting arbitrary `X-Forwarded-*`
+  headers.
 
 ## Local exposure and credentials
 
@@ -173,8 +212,14 @@ it retains the original and never copies a key or lock. SQLite now provides an e
 
 ## Compose-first security boundary (candidate)
 
-The public port binds to 127.0.0.1. Caddy runs non-root, with its admin API
-disabled and a fixed Unix socket upstream; Gateway has no TCP listener.
+Web binds to 127.0.0.1 by default. An explicit canonical IPv4 bind can
+select a private interface or 0.0.0.0 with a separate exact browser Host.
+Caddy checks this Host; Gateway requires matching HTTP Origin on mutations.
+This does not authenticate users or encrypt traffic. Only trusted, firewall-
+isolated private LAN/VPN access is in scope; no Internet publication or
+untrusted client access. Admin writes stay disabled by default. Caddy runs
+non-root, with its admin API disabled and a fixed Unix socket upstream;
+Gateway still has no TCP listener.
 Only Gateway has Backend egress, using default bridge with an optional dedicated API network or explicit native Linux host networking. Host mode reduces network isolation and is not silently enabled. The Caddy process, the local operator and the
 container engine remain trusted; this is not multi-user authentication.
 The proxy does not authorize requests using forwarded peer headers. Preserve

@@ -4,39 +4,27 @@ set -eu
 cd "$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 root=$(pwd -P)
 die() { printf '%s\n' "$*" >&2; exit 1; }
-usage() { printf '%s\n' 'Usage: ./booeluo init [podman|docker] | network [auto|host|bridge] | config | up | down | sync | status | logs | vault init | vault backup DIR | vault export-identity DIR | vault import DIR'; }
+usage() { printf '%s\n' 'Usage: ./booeluo init | config | up | down | sync | status | logs | vault init | vault backup DIR | vault export-identity DIR | vault import DIR'; }
 action="${1:-help}"
 if [ "$action" = init ]; then
-  [ "$#" -le 2 ] || die 'Use init [podman|docker].'
+  [ "$#" -le 2 ] || die 'Use init [podman].'
   engine="${2:-podman}"
-  case "$engine" in podman|docker) ;; *) die 'Choose podman or docker.';; esac
+  case "$engine" in podman) ;; *) die 'Only Rootless Podman is supported; Docker Engine is not supported.';; esac
   if [ -e .env ] || [ -L .env ]; then printf '%s\n' 'Existing .env preserved; edit it directly.'; exit 0; fi
-  (umask 077; set -C; sed "s/^BOOELUO_CONTAINER_ENGINE=podman$/BOOELUO_CONTAINER_ENGINE=$engine/" .env.example > .env)
-  printf '%s\n' 'Created .env. Review it, then run vault init for Live Mode (or vault import for existing data), and up.'
+  (umask 077; set -C; cp .env.example .env)
+  printf '%s\n' 'Created .env for Rootless Podman. Review it, then run vault init for standalone Live Mode (or vault import), and up.'
   exit 0
 fi
 case "$action" in help|-h|--help) usage; exit 0;; esac
 [ -f .env ] && [ ! -L .env ] || die 'Run ./booeluo init first.'
 if [ "$action" = network ]; then
-  [ "$#" -eq 2 ] || die 'Use network auto, host, or bridge.'
-  case "$2" in auto|host|bridge) ;; *) die 'Unsupported network mode.';; esac
-  if [ "$2" != bridge ]; then
-    printf '%s\n' 'Host networking reduces network isolation and may expose host-local services to Gateway. Only native local Linux engines are supported; auto falls back to bridge if capability is not established.'
-  fi
-  # Preserve every other literal configuration value; atomic owner-private replacement.
-  temp=$(mktemp .env.network.XXXXXX)
-  trap 'rm -f "$temp"' EXIT HUP INT TERM
-  chmod 600 "$temp"
-  awk -v mode="$2" 'BEGIN{done=0} /^BOOELUO_GATEWAY_NETWORK_MODE=/{if(!done) print "BOOELUO_GATEWAY_NETWORK_MODE=" mode; done=1; next} {print} END{if(!done) print "BOOELUO_GATEWAY_NETWORK_MODE=" mode}' .env > "$temp"
-  mv "$temp" .env
-  printf '%s\n' 'Saved network mode. Run ./booeluo up to recreate Gateway with this deployment setting.'
-  exit 0
+  die 'Host networking has been removed from the supported target architecture; Gateway always runs on an isolated bridge network.'
 fi
 [ "$(wc -c < .env)" -le 16384 ] || die '.env exceeds 16 KiB.'
 # Reset deployment keys; the file is the sole deployment input. Keep engine
 # connectivity settings (e.g. DOCKER_HOST), but never ambient Compose routing.
 unset COMPOSE_FILE COMPOSE_PROFILES COMPOSE_PROJECT_NAME COMPOSE_ENV_FILES COMPOSE_PATH_SEPARATOR COMPOSE_PROJECT_DIRECTORY COMPOSE_COMPATIBILITY
-unset BOOELUO_GATEWAY_NETWORK_MODE BOOELUO_CONTAINER_ENGINE BOOELUO_PODMAN_PROVIDER BOOELUO_DEPLOY_MODE BOOELUO_IMAGE_SOURCE BOOELUO_WEB_IMAGE BOOELUO_GATEWAY_IMAGE BOOELUO_WEB_BIND_HOST BOOELUO_WEB_HOST_PORT BOOELUO_STORAGE_DRIVER BOOELUO_STORAGE_TYPE BOOELUO_CRYPTO_PROVIDER BOOELUO_KEY_PROVIDER BOOELUO_BACKEND_NETWORK BOOELUO_WEB_ADMIN_WRITES BOOELUO_COMPOSE_CONFIG_FILE
+unset BOOELUO_GATEWAY_NETWORK_MODE BOOELUO_CONTAINER_ENGINE BOOELUO_PODMAN_PROVIDER BOOELUO_DEPLOY_MODE BOOELUO_IMAGE_SOURCE BOOELUO_WEB_IMAGE BOOELUO_GATEWAY_IMAGE BOOELUO_WEB_BIND_HOST BOOELUO_WEB_PUBLIC_HOST BOOELUO_WEB_HOST_PORT BOOELUO_STORAGE_DRIVER BOOELUO_STORAGE_TYPE BOOELUO_CRYPTO_PROVIDER BOOELUO_KEY_PROVIDER BOOELUO_BACKEND_NETWORK BOOELUO_WEB_ADMIN_WRITES BOOELUO_COMPOSE_CONFIG_FILE
 seen=' '
 while IFS= read -r line || [ -n "$line" ]; do
   # Accept Windows CRLF but no shell syntax.
@@ -44,7 +32,7 @@ while IFS= read -r line || [ -n "$line" ]; do
   case "$line" in ''|\#*) continue;; *=*) ;; *) die 'Invalid .env line; use KEY=value.';; esac
   key="${line%%=*}"; value="${line#*=}"
   case "$key" in
-    COMPOSE_PROJECT_NAME|BOOELUO_GATEWAY_NETWORK_MODE|BOOELUO_CONTAINER_ENGINE|BOOELUO_PODMAN_PROVIDER|BOOELUO_DEPLOY_MODE|BOOELUO_IMAGE_SOURCE|BOOELUO_WEB_IMAGE|BOOELUO_GATEWAY_IMAGE|BOOELUO_WEB_BIND_HOST|BOOELUO_WEB_HOST_PORT|BOOELUO_STORAGE_DRIVER|BOOELUO_STORAGE_TYPE|BOOELUO_CRYPTO_PROVIDER|BOOELUO_KEY_PROVIDER|BOOELUO_BACKEND_NETWORK|BOOELUO_WEB_ADMIN_WRITES|BOOELUO_COMPOSE_CONFIG_FILE|BOOELUO_WEB_DEV_PORT|BOOELUO_WEB_CONFIG_FILE|BOOELUO_WEB_IMAGE_TAG) ;;
+    COMPOSE_PROJECT_NAME|BOOELUO_GATEWAY_NETWORK_MODE|BOOELUO_CONTAINER_ENGINE|BOOELUO_PODMAN_PROVIDER|BOOELUO_DEPLOY_MODE|BOOELUO_IMAGE_SOURCE|BOOELUO_WEB_IMAGE|BOOELUO_GATEWAY_IMAGE|BOOELUO_WEB_BIND_HOST|BOOELUO_WEB_PUBLIC_HOST|BOOELUO_WEB_HOST_PORT|BOOELUO_STORAGE_DRIVER|BOOELUO_STORAGE_TYPE|BOOELUO_CRYPTO_PROVIDER|BOOELUO_KEY_PROVIDER|BOOELUO_BACKEND_NETWORK|BOOELUO_WEB_ADMIN_WRITES|BOOELUO_COMPOSE_CONFIG_FILE|BOOELUO_WEB_DEV_PORT|BOOELUO_WEB_CONFIG_FILE|BOOELUO_WEB_IMAGE_TAG) ;;
     *) die "Unknown .env setting: $key";;
   esac
   case "$seen" in *" $key "*) die "Duplicate .env setting: $key";; esac
@@ -59,6 +47,7 @@ export BOOELUO_PODMAN_PROVIDER="${BOOELUO_PODMAN_PROVIDER:-podman-compose}"
 export BOOELUO_DEPLOY_MODE="${BOOELUO_DEPLOY_MODE:-live}"
 export BOOELUO_IMAGE_SOURCE="${BOOELUO_IMAGE_SOURCE:-build}"
 export BOOELUO_WEB_BIND_HOST="${BOOELUO_WEB_BIND_HOST:-127.0.0.1}"
+export BOOELUO_WEB_PUBLIC_HOST="${BOOELUO_WEB_PUBLIC_HOST:-auto}"
 export BOOELUO_WEB_HOST_PORT="${BOOELUO_WEB_HOST_PORT:-3000}"
 export BOOELUO_STORAGE_DRIVER="${BOOELUO_STORAGE_DRIVER:-sqlite}"
 export BOOELUO_STORAGE_TYPE="${BOOELUO_STORAGE_TYPE:-volume}"
@@ -70,42 +59,58 @@ export BOOELUO_COMPOSE_CONFIG_FILE="${BOOELUO_COMPOSE_CONFIG_FILE:-builtin}"
 export COMPOSE_DISABLE_ENV_FILE=1
 case "$COMPOSE_PROJECT_NAME" in booeluo-frontend|booeluo-frontend-?*) ;; *) die 'Use an isolated booeluo-frontend project name.';; esac
 case "$COMPOSE_PROJECT_NAME" in *[!a-z0-9_-]*) die 'Invalid project name.';; esac
-case "$BOOELUO_CONTAINER_ENGINE" in docker|podman) ;; *) die 'Unsupported engine.';; esac
+case "$BOOELUO_CONTAINER_ENGINE" in podman) ;; *) die 'Only Rootless Podman is supported; Docker Engine is not supported.';; esac
 case "$BOOELUO_DEPLOY_MODE" in live|offline) ;; *) die 'Unsupported deployment mode.';; esac
-case "$BOOELUO_GATEWAY_NETWORK_MODE" in auto|host|bridge|none) ;; *) die 'Unsupported network mode.';; esac
+case "$BOOELUO_GATEWAY_NETWORK_MODE" in bridge|none) ;; *) die 'Host networking is not supported; use bridge (or none for offline).';; esac
 case "$BOOELUO_STORAGE_TYPE" in volume|bind) ;; *) die 'Unsupported storage type.';; esac
 [ "$BOOELUO_STORAGE_DRIVER" = sqlite ] && [ "$BOOELUO_CRYPTO_PROVIDER" = age ] && [ "$BOOELUO_KEY_PROVIDER" = secret-file ] || die 'Selected adapter is not implemented.'
-[ "$BOOELUO_WEB_BIND_HOST" = 127.0.0.1 ] || die 'Only numeric loopback is supported.'
+# The host-port publisher only accepts canonical IPv4 (IPv6 is deferred).
+valid_ipv4() {
+  printf '%s\n' "$1" | awk -F. '
+    NF != 4 { exit 1 }
+    { for (i=1; i<=4; i++) {
+        if ($i !~ /^[0-9]+$/ || length($i) > 3 ||
+            (length($i) > 1 && substr($i,1,1) == "0") || $i+0 > 255) exit 1
+      }
+    }'
+}
+valid_public_host() {
+  if valid_ipv4 "$1"; then
+    case "$1" in 0.0.0.0) return 1;; esac
+    first=$(printf '%s\n' "$1" | cut -d. -f1)
+    [ "$first" -ge 1 ] && [ "$first" -le 223 ]
+    return
+  fi
+  # An invalid numeric address cannot be reinterpreted as a DNS label.
+  case "$1" in *[!0-9.]*) ;; *) return 1;; esac
+  printf '%s\n' "$1" | awk -F. '
+    length($0) > 253 { exit 1 }
+    { for (i=1; i<=NF; i++) {
+        if (length($i) < 1 || length($i) > 63 ||
+            $i !~ /^[a-z0-9-]+$/ || $i ~ /^-/ || $i ~ /-$/) exit 1
+      }
+    }'
+}
+valid_ipv4 "$BOOELUO_WEB_BIND_HOST" || die 'Web bind address must be canonical IPv4.'
+if [ "$BOOELUO_WEB_BIND_HOST" != 0.0.0.0 ]; then
+  first=$(printf '%s\n' "$BOOELUO_WEB_BIND_HOST" | cut -d. -f1)
+  [ "$first" -ge 1 ] && [ "$first" -le 223 ] || die 'Web bind address must be unicast IPv4 or 0.0.0.0.'
+fi
+if [ "$BOOELUO_WEB_PUBLIC_HOST" = auto ]; then
+  [ "$BOOELUO_WEB_BIND_HOST" != 0.0.0.0 ] || die 'Set BOOELUO_WEB_PUBLIC_HOST to the browser-visible IPv4 address or DNS host when binding 0.0.0.0.'
+  BOOELUO_WEB_PUBLIC_HOST=$BOOELUO_WEB_BIND_HOST
+fi
+valid_public_host "$BOOELUO_WEB_PUBLIC_HOST" || die 'Invalid browser-visible BOOELUO_WEB_PUBLIC_HOST.'
+export BOOELUO_WEB_PUBLIC_HOST
 case "$BOOELUO_WEB_HOST_PORT" in ''|0*|*[!0-9]*) die 'Invalid web port.';; esac
 [ "${#BOOELUO_WEB_HOST_PORT}" -le 5 ] && [ "$BOOELUO_WEB_HOST_PORT" -ge 1024 ] && [ "$BOOELUO_WEB_HOST_PORT" -le 65535 ] || die 'Use a port in 1024..65535.'
 case "$BOOELUO_WEB_ADMIN_WRITES" in 0|1) ;; *) die 'Admin writes must be 0 or 1.';; esac
 case "$BOOELUO_BACKEND_NETWORK" in *[!A-Za-z0-9_.-]*|-*|.*) die 'Invalid backend network.';; esac
 engine=$BOOELUO_CONTAINER_ENGINE
 command -v "$engine" >/dev/null 2>&1 || die "$engine is not installed."
-if [ "$engine" = podman ]; then
-  case "$BOOELUO_PODMAN_PROVIDER" in podman-compose|docker-compose) ;; *) die 'Select a supported Podman Compose provider.';; esac
-  command -v "$BOOELUO_PODMAN_PROVIDER" >/dev/null 2>&1 || die 'Selected Podman Compose provider is not installed.'
-  export PODMAN_COMPOSE_PROVIDER="$BOOELUO_PODMAN_PROVIDER"
-fi
-# Never infer that a remote daemon or a VM shares the physical host.
-native_linux_engine() {
-  [ "$(uname -s)" = Linux ] || return 1
-  case "$(uname -r)" in *[Mm]icrosoft*|*[Ww][Ss][Ll]*) return 1;; esac
-  if [ "$engine" = docker ]; then
-    [ -z "${DOCKER_HOST:-}" ] && [ -z "${DOCKER_CONTEXT:-}" ] || return 1
-    context=$("$engine" context show 2>/dev/null) || return 1
-    [ "$context" = default ] || return 1
-    os=$("$engine" info --format '{{.OperatingSystem}}' 2>/dev/null) || return 1
-    case "$os" in *Desktop*|*desktop*|'') return 1;; esac
-    # Rootless Docker may not share the real host loopback.
-    security=$("$engine" info --format '{{json .SecurityOptions}}' 2>/dev/null) || return 1
-    case "$security" in *rootless*) return 1;; esac
-  else
-    [ -z "${CONTAINER_HOST:-}" ] && [ -z "${CONTAINER_CONNECTION:-}" ] || return 1
-    remote=$("$engine" info --format '{{.Host.ServiceIsRemote}}' 2>/dev/null) || return 1
-    [ "$remote" = false ] || return 1
-  fi
-}
+case "$BOOELUO_PODMAN_PROVIDER" in podman-compose) ;; *) die 'Only podman-compose is supported for standalone local compose mode.';; esac
+command -v "$BOOELUO_PODMAN_PROVIDER" >/dev/null 2>&1 || die 'podman-compose is not installed.'
+export PODMAN_COMPOSE_PROVIDER="$BOOELUO_PODMAN_PROVIDER"
 files='-f compose.yaml'
 # The list contains only fixed filenames, not user inputs.
 case "$BOOELUO_IMAGE_SOURCE" in
@@ -128,18 +133,9 @@ if [ "$BOOELUO_DEPLOY_MODE" = live ]; then
       [ -d "$dir" ] && [ ! -L "$dir" ] || die "Unsafe bind directory: $dir"
     done
   fi
-  mode=$BOOELUO_GATEWAY_NETWORK_MODE
-  if [ "$mode" = auto ]; then
-    if [ "$BOOELUO_BACKEND_NETWORK" = none ] && native_linux_engine; then mode=host; else mode=bridge; fi
-  fi
-  case "$mode" in
-    host)
-      if [ "$BOOELUO_BACKEND_NETWORK" != none ]; then printf '%s\n' 'Dedicated API network is ignored in host mode; saved bridge configuration is retained.'; fi
-      native_linux_engine || die 'Host mode requires a verified local native Linux engine; use bridge otherwise.'
-      printf '%s\n' 'Gateway: host networking explicitly selected; host-local services are reachable.'
-      files="$files -f compose.host.yaml";;
+  case "$BOOELUO_GATEWAY_NETWORK_MODE" in
     bridge)
-      printf '%s\n' 'Gateway: bridge networking; use a reachable HTTPS endpoint or the configured dedicated API alias.'
+      printf '%s\n' 'Gateway: bridge networking; use a reachable HTTPS endpoint or the configured dedicated peer network.'
       files="$files -f compose.bridge.yaml"
       if [ "$BOOELUO_BACKEND_NETWORK" != none ]; then files="$files -f compose.backend.yaml"; fi
       ;;

@@ -1,28 +1,73 @@
 # Configuration
 
-## Compose-first deployment (candidate)
+## Integrated Rootless Podman and Quadlet deployment
 
-Use the checked-out revision's `.env.example` and `./booeluo init podman`
-or `./booeluo init docker`. Existing `.env` is never overwritten.
-The launcher accepts an explicit list of literal keys and does not source
-the file. Set the deployment direction in `.env`; tokens, passphrases and
-private identities are not allowed there. The native developer launcher
-still selects Live Mode explicitly with `--live`.
+Integrated four-service deployment uses a single hardened Rootless Podman image
+(`deploy/frontend/Containerfile`) managed by systemd user Quadlets
+(`deploy/quadlet/` and `scripts/quadlet.ts`). Main `booeluo` owns public Caddy
+HTTPS ingress, Kuma/Envoy mesh configuration, shared network names, and mounted
+secret/TLS directories. Frontend does not embed a Kuma control plane or
+duplicate public Caddy in integrated mode.
+
+1. Copy `deploy/quadlet/frontend.env.example` outside the checkout (for example
+   `~/.config/booeluo/frontend.env`, mode `0600`) and configure endpoints:
+   - `BOOELUO_PUBLIC_ORIGIN`: exact public browser origin (`https://...`)
+   - `BOOELUO_TRUSTED_PROXY_MODE`: `caddy-unix-socket` (default in container) or `loopback-proxy`
+   - `BOOELUO_SECURITY_ISSUER`, `BOOELUO_CORE_URL`, `BOOELUO_BACKEND_URL`
+   - `BOOELUO_OIDC_CLIENT_ID`, `BOOELUO_OIDC_CLIENT_SECRET_FILE`,
+     `BOOELUO_OIDC_REDIRECT_URI`, `BOOELUO_OIDC_CORE_AUDIENCE` (`core-api`),
+     optional distinct `BOOELUO_OIDC_BACKEND_AUDIENCE`
+   - `BOOELUO_TLS_CA_FILE` (or per-service `BOOELUO_{CORE,BACKEND,SECURITY}_CA_FILE`)
+     and optional paired mTLS `*_TLS_CERT_FILE` / `*_TLS_KEY_FILE`
+   - Optional explicit `BOOELUO_EGRESS_PROXY_URL` (or per-service `*_PROXY_URL`)
+     for mesh egress routing (never silently bypassed on failure)
+2. Build, validate, render, and start:
+
+```bash
+make image-build
+make quadlet-check
+make quadlet-render
+make up
+```
+
+### Migration from Docker Engine or host-network Compose
+
+Docker Engine (`BOOELUO_CONTAINER_ENGINE=docker`), `docker-compose`, and host
+networking (`compose.host.yaml`, `BOOELUO_GATEWAY_NETWORK_MODE=host|auto`) are
+removed from the supported target architecture.
+
+- **Existing local `.env`:** Keep your existing local files and volumes intact.
+  Update `BOOELUO_CONTAINER_ENGINE=podman`,
+  `BOOELUO_PODMAN_PROVIDER=podman-compose`, and
+  `BOOELUO_GATEWAY_NETWORK_MODE=bridge` before running `./booeluo up`.
+- **Rollback:** Local encrypted vaults (`sqlite` + `age`) and `.env` are not
+  mutated by upgrade. To roll back to an earlier release revision, check out
+  the prior Git commit and restart services without deleting volumes or vault
+  identities.
+
+## Standalone Rootless Podman Compose deployment
+
+Use the checked-out revision's `.env.example` and `./booeluo init`. Existing
+`.env` is never overwritten. The launcher accepts an explicit list of literal
+keys and does not source the file. Set the deployment direction in `.env`;
+tokens, passphrases and private identities are not allowed there. The native
+developer launcher still selects Live Mode explicitly with `--live`.
 
 | Setting | Default | Supported choices |
 |---|---|---|
-| BOOELUO_CONTAINER_ENGINE | podman | podman, docker |
-| BOOELUO_PODMAN_PROVIDER | podman-compose | podman-compose, docker-compose |
+| BOOELUO_CONTAINER_ENGINE | podman | podman (Rootless Podman only) |
+| BOOELUO_PODMAN_PROVIDER | podman-compose | podman-compose |
 | BOOELUO_DEPLOY_MODE | live | live, offline |
 | BOOELUO_IMAGE_SOURCE | build | build, registry |
 | BOOELUO_STORAGE_DRIVER | sqlite | sqlite |
 | BOOELUO_STORAGE_TYPE | volume | volume, bind |
 | BOOELUO_CRYPTO_PROVIDER | age | age |
 | BOOELUO_KEY_PROVIDER | secret-file | secret-file |
-| BOOELUO_GATEWAY_NETWORK_MODE | bridge | bridge, host, auto (explicit opt-in); none for offline only |
-| BOOELUO_BACKEND_NETWORK | none | optional dedicated external network name for legacy bridge alias |
+| BOOELUO_GATEWAY_NETWORK_MODE | bridge | bridge; none for offline only |
+| BOOELUO_BACKEND_NETWORK | none | optional dedicated external network name for peer containers |
 | BOOELUO_WEB_HOST_PORT | 3000 | 1024..65535 |
-| BOOELUO_WEB_BIND_HOST | 127.0.0.1 | loopback only |
+| BOOELUO_WEB_BIND_HOST | 127.0.0.1 | canonical IPv4: loopback, chosen local interface, or 0.0.0.0 |
+| BOOELUO_WEB_PUBLIC_HOST | auto | explicit browser-visible IPv4/DNS host when bind is 0.0.0.0 |
 | BOOELUO_WEB_ADMIN_WRITES | 0 | 0, 1 |
 | BOOELUO_COMPOSE_CONFIG_FILE | builtin | existing public YAML/JSON path |
 
@@ -67,7 +112,52 @@ manually add compose.backend.yaml, compose.bind.yaml or compose.config.yaml
 when needed; the launcher selects these files from .env instead.
 For offline use, omit the live and bridge overlays, add compose.offline.yaml and explicitly set
 BOOELUO_DEPLOY_MODE=offline. Do not run vault-init. The default UI host is
-127.0.0.1:3000; do not use a public bind or an external reverse proxy.
+127.0.0.1:3000; non-loopback publishing is an explicit trusted-network option, not approval for Internet hosting or an unreviewed external proxy.
+
+### Compose Web listener and browser Host
+
+The Compose Web host port supports a canonical IPv4 bind (`127.0.0.1`,
+a local interface IP, or `0.0.0.0`). `BOOELUO_WEB_PUBLIC_HOST`
+identifies the exact browser-visible IPv4 address or lowercase DNS name.
+An omitted or `auto` public host uses the bind IP except when the bind
+is `0.0.0.0`; wildcard binding requires an explicit public host.
+The wildcard is never accepted as a browser HTTP Host.
+
+Example in the existing ignored root `.env` (replace the example IP with
+the actual host LAN address):
+
+```dotenv
+BOOELUO_WEB_BIND_HOST=0.0.0.0
+BOOELUO_WEB_PUBLIC_HOST=192.168.1.55
+BOOELUO_WEB_HOST_PORT=3000
+```
+
+```bash
+./booeluo config
+./booeluo sync
+```
+
+Browse `http://192.168.1.55:3000/system/connection`.
+With a specific interface bind, leaving `BOOELUO_WEB_PUBLIC_HOST=auto`
+uses that IP. Existing `.env` files without the new key remain loopback.
+Only canonical IPv4 bind addresses are supported (no IPv6); the public
+host accepts one validated IPv4 or lowercase DNS hostname, not a URL.
+The launcher rejects invalid values before starting Compose. For direct
+Compose invocations, supply the same resolved environment variables.
+
+Caddy checks the browser Host; Gateway checks the same Host and exact
+`http://` Origin on each mutation. The private Unix-socket Gateway has
+no externally published TCP port. The listener is **only for explicitly
+trusted, firewall-isolated private LAN/VPN deployments**. No login,
+remote-user authorization or HTTPS has been added. Origin validation is
+not authentication, and HTTP carries sensitive content unencrypted.
+Do not port-forward or expose the service to untrusted networks, and
+keep `BOOELUO_WEB_ADMIN_WRITES=0`. A remotely authenticated HTTPS
+ingress would require a separate review before broader use.
+
+Native `yarn dev` and native Live Mode remain loopback-only; this
+configuration is intended for Compose. Native offline preview can
+use a selected IPv4 bind but has not been acceptance-tested.
 
 ### Compose backend network
 
@@ -345,6 +435,7 @@ local admission configuration, not backend permission or user identity. See
 | COMPOSE_PROJECT_NAME | booeluo-frontend |
 | BOOELUO_WEB_IMAGE_TAG | 0.3.0-offline |
 | BOOELUO_WEB_BIND_HOST | 127.0.0.1 |
+| BOOELUO_WEB_PUBLIC_HOST | auto (bind IP except when wildcard) |
 | BOOELUO_WEB_HOST_PORT | 3000 |
 | BOOELUO_WEB_DEV_PORT | 5173 |
 | BOOELUO_WEB_CONFIG_FILE | ./conf/frontend.yaml |
@@ -833,3 +924,20 @@ For normal container deployment, install
 [Docker Engine/Desktop with Compose](https://docs.docker.com/compose/install/)
 or [Podman](https://podman.io/docs/installation) with a working Compose
 provider. See [Compose-first deployment](#compose-first-deployment-candidate).
+
+## OCI image release gate
+
+From a clean checkout of the release commit, review its successful CI run before tagging:
+
+```bash
+gh run list --workflow ci.yml --commit "$(git rev-parse HEAD)" --status success
+# Proceed only after the CI run for HEAD is listed.
+git tag v0.2.0
+git push origin refs/tags/v0.2.0
+```
+
+Release tags and `main` pushes rerun CI before publishing to GHCR.
+The publish run summary and `digests` artifact contain immutable image references.
+Once `sukanemoero/booeluo` exists, optionally set the Actions secret
+`BOOELUO_DISPATCH_TOKEN` with Actions write access there. Its
+`update-images-lock.yml` must accept `source_repository` and `source_run_id`.

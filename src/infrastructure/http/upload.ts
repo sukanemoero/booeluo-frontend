@@ -1,13 +1,13 @@
 import type { RequestContext } from '../../core/contracts.ts';
 import { AppError, abortIfNeeded } from '../../core/errors.ts';
-import { apiPath, responseError } from './client.ts';
+import { apiPath, responseError, type AuthTransportOptions } from './client.ts';
 import type { Query } from './client.ts';
 export type UploadProgress = Readonly<{ sent: number; total: number | null }>;
 export interface UploadTransport {
   send(path: string, query: Query, file: Blob, contentType: 'image/png' | 'image/jpeg', idempotencyKey: string, onProgress: (value: UploadProgress) => void, context?: RequestContext): Promise<unknown>;
 }
 /** No preview, byte inspection or persistence: XHR sends only the selected Blob. */
-export function createUploadTransport(): UploadTransport {
+export function createUploadTransport(auth: AuthTransportOptions = {}): UploadTransport {
   return { send(path, query, file, contentType, key, onProgress, context) {
     abortIfNeeded(context?.signal);
     const url = apiPath(path, query);
@@ -17,10 +17,15 @@ export function createUploadTransport(): UploadTransport {
       const cleanup = () => context?.signal?.removeEventListener('abort', abort);
       const unknown = () => { cleanup(); reject(new AppError('acceptance_unknown', '上傳結果未知，請先查詢收據。')); };
       xhr.open('POST', url);
+      xhr.withCredentials = auth.credentials === 'same-origin';
       xhr.timeout = 180000;
       xhr.setRequestHeader('Content-Type', contentType);
       xhr.setRequestHeader('Idempotency-Key', key);
       xhr.setRequestHeader('Accept', 'application/json');
+      if (auth.credentials === 'same-origin') {
+        const csrf = auth.getCsrfToken?.();
+        if (csrf) xhr.setRequestHeader('X-CSRF-Token', csrf);
+      }
       xhr.upload.onprogress = (event) => onProgress({ sent: event.loaded, total: event.lengthComputable ? event.total : null });
       xhr.onerror = unknown; xhr.ontimeout = unknown; xhr.onabort = unknown;
       xhr.onload = () => {

@@ -1,4 +1,5 @@
 import type { NavigationPort } from '../../core/navigation.ts';
+import { createUuidV4 } from '../../core/uuid.ts';
 /** Only an opaque history-entry identity is stored; viewer data stays in memory. */
 export function createBrowserNavigation(browser: Window): NavigationPort {
   const navigationEvent = 'booeluo:navigate';
@@ -6,7 +7,7 @@ export function createBrowserNavigation(browser: Window): NavigationPort {
   function entryKey(): string {
     const state = browser.history.state;
     if (state && typeof state[stateKey] === 'string') return state[stateKey];
-    const key = crypto.randomUUID();
+    const key = createUuidV4();
     browser.history.replaceState({ ...(state && typeof state === 'object' ? state : {}), [stateKey]: key }, '', browser.location.pathname + browser.location.search + (browser.location.hash || ''));
     return key;
   }
@@ -28,7 +29,7 @@ export function createBrowserNavigation(browser: Window): NavigationPort {
       const url = new URL(path, browser.location.origin);
       if (url.origin !== browser.location.origin || !path.startsWith('/') || path.startsWith('//'))
         throw new Error('Navigation must be same-origin.');
-      browser.history[replace ? 'replaceState' : 'pushState']({ [stateKey]: crypto.randomUUID() }, '', url.pathname + url.search + url.hash);
+      browser.history[replace ? 'replaceState' : 'pushState']({ [stateKey]: createUuidV4() }, '', url.pathname + url.search + url.hash);
       browser.dispatchEvent(new Event(navigationEvent));
     },
   };

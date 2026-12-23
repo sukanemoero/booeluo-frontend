@@ -1,10 +1,14 @@
 import { loadLaunch, parseLaunchArgs, readLaunchConfig, ROOT } from './launch.ts';
 import { createLocalGateway } from './gateway.ts';
 import { resolveVaultPaths } from './connection/age-vault.ts';
+import { loadBffConfig } from './bff/config.ts';
 try {
   const settings = loadLaunch();
   const { config, gatewayEnv } = readLaunchConfig(settings, ROOT, process.env, parseLaunchArgs(process.argv.slice(2)));
-  if (config.dataSource.mode === 'live') {
+  const bff = loadBffConfig(Number(settings.BOOELUO_WEB_HOST_PORT), ROOT, { ...gatewayEnv, ...process.env });
+  if (bff) {
+    console.log(`Configuration valid: mode=bff, listen=${bff.listenMode}, publicOrigin=${bff.publicOrigin.origin}, oidc=${Boolean(bff.oidc)}, core=${Boolean(bff.core)}, backend=${Boolean(bff.backend)}.`);
+  } else if (config.dataSource.mode === 'live') {
     const vault = resolveVaultPaths(ROOT);
     if (vault) console.log('Configuration valid: mode=live, key provider=' + vault.source.kind + ', managed vault paths and pinned age tools checked. Key not retrieved, vault not unlocked; connectivity not tested.');
     else {

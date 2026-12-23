@@ -191,10 +191,16 @@ try{
     assert.equal(current.zoom,anchor.zoom);
     assert.ok(Math.abs(current.x-anchor.x)<.005&&Math.abs(current.y-anchor.y)<.005,'same image-space center');
   };
-  for(const label of ['結構','意境','標籤','證據與詳細資料','概覽']){
+  for(const label of ['結構','意境','標籤']){
     await page.getByRole('button',{name:label,exact:true}).click();
     await assertCenter();
   }
+  assert.equal(reads.some(p=>p.endsWith('/observations')),false,'raw observations stay lazy before visiting evidence tab');
+  await page.getByRole('button',{name:'證據與詳細資料',exact:true}).click();
+  await assertCenter();
+  await page.getByRole('button',{name:'概覽',exact:true}).click();
+  await assertCenter();
+  const observationReadsAfterZoomCheck=reads.filter(p=>p.endsWith('/observations')).length;
   await page.locator('.image-focus-toggle').focus();
   await page.keyboard.press('Space');
   assert.equal(await page.getByTestId('image-detail').getAttribute('data-full-image'),'true');
@@ -292,6 +298,7 @@ try{
   assert.equal(await overlay.getByRole('button',{name:'定位 s1',exact:true}).getAttribute('aria-pressed'),'true');
   for(const width of [320,768,1440]){
     await page.setViewportSize({width,height:900});
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
     const image=await page.locator('.annotation-stage img[data-ready="true"]').boundingBox(),layer=await overlay.boundingBox();
     assert.ok(image&&layer&&Math.abs(image.x-layer.x)<1&&Math.abs(image.y-layer.y)<1&&Math.abs(image.width-layer.width)<1&&Math.abs(image.height-layer.height)<1,'overlay must match displayed original');
     assert.ok(image.width>0&&Math.abs(image.width/image.height-60/80)<.02,'oriented aspect preserved');
@@ -421,6 +428,7 @@ try{
   const prevMotion=await panel.evaluate(el=>el.getAnimations().map(a=>({delay:a.effect?.getTiming().delay,transform:a.effect?.getKeyframes()[0]?.transform})));
   assert.deepEqual(prevMotion,[{delay:150,transform:'translateX(-8px)'}],'new tab cancels the previous scheduled slide');
   await page.emulateMedia({reducedMotion:'reduce'});
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(resolve)));
   assert.equal(await panel.evaluate(el=>el.getAnimations().length),0);
   await page.keyboard.press('ArrowRight');
   assert.equal(await tabs.getByRole('button',{name:'結構',exact:true}).getAttribute('aria-pressed'),'true');
@@ -450,7 +458,7 @@ try{
   await page.getByRole('button',{name:'關聯',exact:true}).click();
   await cropCard.getByText('原圖尺寸與 oriented source 不一致，不進行裁切。',{exact:true}).waitFor();
   assert.equal(await inspector.locator('canvas').count(),0);
-  assert.equal(reads.some(p=>p.endsWith('/observations')),false,'raw observations remain lazy');
+  assert.equal(reads.filter(p=>p.endsWith('/observations')).length,observationReadsAfterZoomCheck,'raw observations remain lazy on non-evidence tabs');
   await page.getByRole('button',{name:'證據與詳細資料',exact:true}).click();
   const evidence=inspector.getByRole('button',{name:/Raw unadopted caption/});await evidence.waitFor();
   assert.ok(!(await inspector.innerText()).includes('0.934216'));

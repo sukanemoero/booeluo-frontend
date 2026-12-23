@@ -1,0 +1,45 @@
+# Integrated Rootless Podman image (static SPA + multi-service Node.js BFF).
+# Public TLS/HTTPS ingress is owned by Main booeluo's Caddy; this container
+# serves exclusively over an owner-private Unix socket (or loopback when explicitly configured).
+FROM docker.io/library/node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS build
+WORKDIR /app
+COPY package.json yarn.lock .yarnrc.yml ./
+RUN npm install --global corepack@0.37.0 && corepack yarn install --immutable
+COPY LICENSE tsconfig.json vite.config.ts index.html ./
+COPY src ./src
+COPY scripts ./scripts
+COPY packages ./packages
+COPY conf/frontend.json conf/frontend.yaml ./conf/
+COPY public ./public
+RUN corepack yarn build && test -s dist/LICENSE.txt && test -s dist/THIRD_PARTY_LICENSES.txt
+
+FROM docker.io/library/node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS age-tools
+RUN node --input-type=module -e 'import {writeFileSync} from "node:fs"; import {createHash} from "node:crypto"; const arch=process.arch==="x64"?"amd64":process.arch==="arm64"?"arm64":null; if(!arch)throw Error("Unsupported architecture"); const expected={amd64:"63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd",arm64:"2d6f8a8c3eb30f365103993601a71fce71e57eeccf6a4c43c42192f899eab436"}[arch]; const res=await fetch("https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-linux-"+arch+".tar.gz"); if(!res.ok)throw Error("age download failed"); const bytes=Buffer.from(await res.arrayBuffer()); if(createHash("sha256").update(bytes).digest("hex")!==expected)throw Error("age checksum mismatch"); writeFileSync("/tmp/age.tar.gz",bytes);' \
+    && mkdir /out && tar --no-same-owner -xzf /tmp/age.tar.gz -C /out --strip-components=1
+
+FROM docker.io/library/node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818
+WORKDIR /app
+COPY --from=age-tools /out/age /out/age-keygen /usr/local/bin/
+COPY --from=build /app/dist /app/dist
+COPY LICENSE THIRD_PARTY_NOTICES.md /usr/share/licenses/booeluo-frontend/
+COPY licenses/age/LICENSE /usr/share/licenses/booeluo-frontend/age/LICENSE
+COPY --from=build /app/dist/THIRD_PARTY_LICENSES.txt /usr/share/licenses/booeluo-frontend/
+RUN chmod -R a+rX /usr/share/licenses/booeluo-frontend
+COPY package.json ./
+COPY scripts ./scripts
+COPY packages ./packages
+COPY apps/gateway ./apps/gateway
+COPY src ./src
+COPY conf/frontend.json ./conf/frontend.json
+RUN chown -R 0:0 /app \
+    && find /app -type d -exec chmod 0555 {} + \
+    && find /app -type f -exec chmod 0444 {} + \
+    && chmod 0555 /usr/local/bin/age /usr/local/bin/age-keygen
+RUN install -d -m 0700 -o 1000 -g 1000 /var/lib/booeluo /run/booeluo-keys /run/booeluo-gateway /run/booeluo-tls \
+    && touch /var/lib/booeluo/.volume /run/booeluo-keys/.volume /run/booeluo-gateway/.volume /run/booeluo-tls/.volume \
+    && chown 1000:1000 /var/lib/booeluo/.volume /run/booeluo-keys/.volume /run/booeluo-gateway/.volume /run/booeluo-tls/.volume
+USER 1000:1000
+RUN test -s /app/dist/index.html && test -r /app/apps/gateway/server.ts && test -x /usr/local/bin/age
+ENV HOME=/tmp BOOELUO_GATEWAY_CONTAINER=1 BOOELUO_INTEGRATED_MODE=1 BOOELUO_STATIC_DIR=/app/dist BOOELUO_WEB_CONFIG_FILE=/app/conf/frontend.json
+ENTRYPOINT ["node"]
+CMD ["apps/gateway/server.ts"]

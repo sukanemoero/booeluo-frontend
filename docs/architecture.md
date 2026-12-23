@@ -2,38 +2,41 @@
 
 ## Ownership and dependency boundaries
 
-Moebooru owns originals and canonical posts, tags and pools. The independent Go
-backend owns processing data, durable jobs, evidence, vector retrieval, storage
-verification, authorization, provider admission and the writeback ledger.
-The frontend composes these capabilities; it is not a second processing engine.
+In the four-service mesh architecture, Security owns OIDC authentication and
+token issuance, Core owns canonical library/registry authority, Backend owns
+processing, durable jobs, evidence, vector search, graph/atlas, review, and
+writeback, and Main `booeluo` owns public Caddy HTTPS ingress and mesh
+orchestration. Frontend composes these capabilities through its multi-service
+Node.js BFF; it is neither an identity authority nor a second processing engine.
 
 `src/app/config.ts` assembles feature validators; `src/app/composition.ts`
-creates one app scope and injects offline/live ports. Core owns shared identities,
-errors and contracts and imports no features. Infrastructure owns approved
-HTTP/XHR/event transports and navigation/preferences. Feature `index.ts` and
-`ui.ts` files are public boundaries. Shared UI does not directly access business
-adapters. Cross-feature imports must preserve these boundaries.
+creates one app scope and injects offline/live ports, `AuthController`, and
+`CoreRegistryAPI`. Core (`src/core/`) owns shared identities, errors, motion,
+and contracts and imports no features. Infrastructure owns approved
+HTTP/XHR/event transports (with optional `same-origin` session credentials and
+CSRF header attachment when BFF auth is active) and navigation/preferences.
+Feature `index.ts` and `ui.ts` files are public boundaries. Shared UI does not
+directly access business adapters. Cross-feature imports must preserve these
+boundaries.
 
 ```mermaid
 flowchart TD
-    L[Launcher: private configuration] --> G[Local gateway]
-    L --> C[Validated public runtime config]
-    C --> A[App composition and scope]
-    A --> F[Library / Upload / Jobs / Search / Analysis / System]
-    F --> T[Infrastructure: HTTP / XHR / SSE]
-    T --> G
-    G --> B[Go API: public / client / admin routes]
-    B --> M[Moebooru]
-    B --> P[Processing data and job runtime]
-    P --> R[Configured providers through backend policy]
+    I[Main booeluo Public Caddy Ingress] --> BFF[Frontend SPA + Multi-Service BFF]
+    BFF --> S[Security: OIDC PKCE / JWKS / Revocation]
+    BFF --> C[Core: /core/v1 with aud=core-api + mTLS]
+    BFF --> B[Backend: /v1/* with distinct Backend audience]
+    BFF --> R[Independent Readiness /v1/frontend/readiness]
 ```
 
-In Offline Mode no live transport is instantiated for backend operations.
-In Live Mode the gateway uses a fixed upstream, a route/method allowlist,
-bounded requests and local-origin checks. Client and admin credentials remain
-server-side. Specific admin mutations require a separate opt-in; see
-[Security](../SECURITY.md). No direct browser connection to the backend
-infrastructure, arbitrary forwarding or deployment-management layer is added.
+In Offline Mode no live transport is instantiated for backend or peer
+operations. In multi-service BFF mode, `/auth/*` manages OIDC sessions with
+server-side token vaults segregated by audience (`core` vs `backend`),
+`/core/v1/*` routes allowlisted Core OpenAPI 1.1.0 reads directly to Core, and
+`/v1/*` routes Backend-owned operations to Backend with strict audience
+isolation. Standalone local Live Mode (encrypted SQLite/`age` vault) remains
+available for local evaluation without OIDC. No direct browser connection to
+peer infrastructure, arbitrary forwarding, or deployment-management layer is
+added.
 
 ## Feature boundaries
 

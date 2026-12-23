@@ -1,64 +1,93 @@
 # booeluo frontend
 
-A standalone local browser workspace for [booeluo](https://github.com/sukanemoero/booeluo)
-and Moebooru. This Compose-first architecture is an **unverified integration
-candidate**. Use the instructions for the checked-out revision.
+Browser workspace and multi-service Node.js BFF for
+[booeluo](https://github.com/sukanemoero/booeluo). This revision is on the
+four-service mesh integration track and retains independently runnable Offline
+Mode, standalone local Live Mode, and integrated Rootless Podman + Quadlet
+deployment behind Main `booeluo` public ingress. Use the instructions for the
+checked-out revision.
 
 ## Requirements
 
-- [Podman](https://podman.io/docs/installation) with `podman-compose` (or
-  standalone `docker-compose` as the provider), or
-  [Docker Engine/Desktop with Compose](https://docs.docker.com/compose/install/).
-- A POSIX shell (Linux, macOS or WSL with a working container engine).
-- A compatible booeluo Backend for Live Mode.
+- **Container deployment:** [Rootless Podman](https://podman.io/docs/installation)
+  with systemd user Quadlets (integrated mode) or `podman-compose` (standalone
+  local mode). Docker Engine and host networking (`network_mode: host`) are not
+  supported.
+- **Local development / baseline testing:** Node.js **26.15.0**, Corepack
+  **0.37.0**, Yarn **4.19.0** with the committed `yarn.lock`.
+- **Live peers:** Configured Security (OIDC), Core, and/or Backend services
+  depending on deployment mode.
 
 For example, on Fedora: `sudo dnf install podman podman-compose`.
-No host Node.js, Yarn, SQLite or age installation is needed for Compose.
 
-## Quick start
+## Deployment modes
 
-From the repository root, choose one engine:
+### 1. Standalone / Integrated four-service mode (Rootless Podman + Quadlet)
 
-```bash
-./booeluo init podman
-# Or: ./booeluo init docker
-```
+For concise standalone Rootless Podman installation (both standalone loopback
+`https` mode without Caddy and `socket` mode for future Main `booeluo` Caddy),
+see [docs/install.md](docs/install.md).
 
-Review the generated, ignored `.env` (see `.env.example`). Live Mode, a
-local named volume, SQLite and age are the defaults. Build from source
-until actual digest-pinned GHCR releases are published.
-
-For a **new** deployment:
+Frontend provides a single hardened SPA + multi-service BFF image
+(`deploy/frontend/Containerfile`, Node `26.15.0`, no duplicate Caddy):
 
 ```bash
-./booeluo vault init && ./booeluo up
+# Build the integrated SPA + BFF image with Rootless Podman
+make image-build
+
+# Copy and edit the non-secret runtime environment template outside the checkout
+mkdir -p ~/.config/booeluo && chmod 700 ~/.config/booeluo
+cp deploy/quadlet/frontend.env.example ~/.config/booeluo/frontend.env
+chmod 600 ~/.config/booeluo/frontend.env
+vi ~/.config/booeluo/frontend.env
+
+# Validate and render systemd user Quadlet units
+make quadlet-check
+make quadlet-render
+
+# Manage lifecycle via systemd --user (Quadlet is the default DEPLOY_DRIVER)
+make up
+make status
+make logs
+make restart
+make down
 ```
 
-If migrating an existing vault, use [recovery and import](docs/configuration.md#compose-vault-migration-and-recovery)
-instead of initializing a new identity. Stop if any command fails.
+### 2. Standalone local Podman Compose evaluation
 
-Open **http://127.0.0.1:3000/system/connection**. Initialize the encrypted
-registry, add the Backend URL and token, test and Apply & reconnect.
-For a Backend bound to the same Linux host's loopback, explicitly opt in once with `./booeluo network host` and `./booeluo up`. Host mode reduces Gateway network isolation; Web remains loopback-published and Gateway has no TCP listener. With the default bridge, use a reachable HTTPS origin or the legacy dedicated API alias. Enter the URL and credentials in Connection Settings; ordinary profile switches do not recreate containers. See [Backend connection](docs/configuration.md#compose-backend-network).
-For offline use, set `BOOELUO_DEPLOY_MODE=offline` and skip vault initialization.
+For independent local evaluation with a local Caddy frontend container and
+isolated bridge network:
+
+```bash
+./booeluo init
+./booeluo config
+# For a new standalone local vault:
+./booeluo vault init && DEPLOY_DRIVER=compose make up
+```
+
+Existing `.env` files are never overwritten. If upgrading from an older local
+`.env` that specified `BOOELUO_CONTAINER_ENGINE=docker` or
+`BOOELUO_GATEWAY_NETWORK_MODE=host`, update those keys to `podman` and `bridge`
+before running `./booeluo up` (see [Configuration](docs/configuration.md)).
+For offline container use, set `BOOELUO_DEPLOY_MODE=offline` and skip vault
+initialization.
 
 ## Operations
 
 | Command | Purpose |
 |---|---|
-| `./booeluo config` | Validate/render Compose settings |
-| `./booeluo up` | Build or pull and start |
-| `./booeluo status` | Show containers |
-| `./booeluo logs` | Follow service logs |
-| `./booeluo down` | Stop, retaining volumes |
-| `./booeluo sync` | Rebuild or pull selected immutable images and recreate |
-| `./booeluo vault backup /absolute/private-dir` | Save encrypted registry |
+| `make build` | Build SPA static assets (`corepack yarn build`) |
+| `make image-build` | Build integrated SPA+BFF Rootless Podman image |
+| `make quadlet-check` | Validate Quadlet unit security invariants |
+| `make quadlet-render` | Render Rootless Podman Quadlet unit(s) |
+| `make up` / `make down` / `make restart` | Start, stop, or restart Frontend service (`DEPLOY_DRIVER=quadlet` or `compose`) |
+| `make status` / `make logs` | Inspect service status and logs |
+| `make test` | Run `corepack yarn check` and `corepack yarn test:build-privacy` |
+| `./booeluo vault backup /absolute/private-dir` | Save encrypted local vault registry (standalone mode) |
 | `./booeluo vault export-identity /absolute/private-dir` | Export independently passphrase-protected recovery identity |
 
 Stop all services before backup, import or key maintenance. Never delete
-the only key or volume, or place credentials in `.env`.
-Direct Compose invocations, rootless volume permissions and installation
-alternatives are documented in [Configuration](docs/configuration.md).
+the only key or volume, or place secrets in `.env` or source files.
 
 ## Development
 
@@ -71,13 +100,13 @@ corepack yarn install --immutable
 corepack yarn dev
 ```
 
-Native development defaults to offline; use `dev --live` for the original
-local gateway with an explicitly configured key provider. See
-[Configuration](docs/configuration.md). Upgrade existing host vaults with
-`corepack yarn vault:maintenance migrate-sqlite` before reopening.
+Native development defaults to Offline Mode; use `corepack yarn dev --live` for
+loopback Live Mode. Run `corepack yarn check` and `corepack yarn test:build-privacy`
+before committing changes.
 
 [Architecture](docs/architecture.md) · [Security](SECURITY.md) ·
-[API contracts](docs/api-contracts.md) · [Verification](docs/verification.md) ·
+[API contracts](docs/api-contracts.md) · [Peer contract proposals](docs/peer-contracts.md) ·
+[Configuration](docs/configuration.md) · [Verification](docs/verification.md) ·
 [Versions](versions.lock.json)
 
 ## License

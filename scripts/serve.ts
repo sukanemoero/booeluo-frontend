@@ -4,13 +4,16 @@ import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { loadLaunch, parseLaunchArgs, readLaunchConfig, ROOT } from './launch.ts';
 import { forbiddenPath, isAppPath, safePath, staticHeaders } from './http-policy.ts';
+import { isAllowedFrontendHost } from './gateway-policy.ts';
 async function main() {
   const launch = loadLaunch();
   const { config, gatewayEnv } = readLaunchConfig(launch, ROOT, process.env, parseLaunchArgs(process.argv.slice(2)));
+  if (config.dataSource.mode === 'live' && launch.BOOELUO_WEB_BIND_HOST !== '127.0.0.1') throw new Error('Native Live Mode remains loopback-only; use the Compose Web/Gateway for trusted-network access.');
   const runtime = createFrontendRuntime(config, Number(launch.BOOELUO_WEB_HOST_PORT), ROOT, gatewayEnv);
   const dist = path.join(ROOT, 'dist');
   if (!existsSync(path.join(dist, 'index.html'))) throw new Error('Build the frontend before running preview.');
   const server = http.createServer((request, response) => {
+    if (!isAllowedFrontendHost(request.headers.host, Number(launch.BOOELUO_WEB_HOST_PORT), launch.BOOELUO_WEB_PUBLIC_HOST)) { response.writeHead(403); response.end('Host not allowed'); return; }
     if (runtime.handle(request, response)) return;
     for (const [key, value] of Object.entries(staticHeaders)) response.setHeader(key, value);
     response.setHeader('Cache-Control', 'no-store');
@@ -39,7 +42,7 @@ async function main() {
     } catch { response.writeHead(404, { 'Content-Type': 'text/plain' }); response.end('Not found'); }
   });
   server.on('error', () => { runtime.close(); console.error('Frontend server could not start; check bind address and port.'); process.exitCode = 1; });
-  server.listen(Number(launch.BOOELUO_WEB_HOST_PORT), launch.BOOELUO_WEB_BIND_HOST, () => console.log(`Frontend preview: http://127.0.0.1:${launch.BOOELUO_WEB_HOST_PORT}; mode ${config.dataSource.mode.toUpperCase()}.`));
+  server.listen(Number(launch.BOOELUO_WEB_HOST_PORT), launch.BOOELUO_WEB_BIND_HOST, () => console.log(`Frontend preview: http://${launch.BOOELUO_WEB_PUBLIC_HOST}:${launch.BOOELUO_WEB_HOST_PORT}; mode ${config.dataSource.mode.toUpperCase()}.`));
   const stop = () => { server.close(() => runtime.close()); server.closeAllConnections(); };
   process.once('SIGTERM', stop); process.once('SIGINT', stop);
 }
