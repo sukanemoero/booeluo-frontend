@@ -924,3 +924,20 @@ For normal container deployment, install
 [Docker Engine/Desktop with Compose](https://docs.docker.com/compose/install/)
 or [Podman](https://podman.io/docs/installation) with a working Compose
 provider. See [Compose-first deployment](#compose-first-deployment-candidate).
+
+## OCI image release gate
+
+From a clean checkout of the release commit, review its successful CI run before tagging:
+
+```bash
+gh run list --workflow ci.yml --commit "$(git rev-parse HEAD)" --status success
+# Proceed only after the CI run for HEAD is listed.
+git tag v0.2.0
+git push origin refs/tags/v0.2.0
+```
+
+Release tags and `main` pushes rerun CI before publishing to GHCR.
+The publish run summary and `digests` artifact contain immutable image references.
+Once `sukanemoero/booeluo` exists, optionally set the Actions secret
+`BOOELUO_DISPATCH_TOKEN` with Actions write access there. Its
+`update-images-lock.yml` must accept `source_repository` and `source_run_id`.
