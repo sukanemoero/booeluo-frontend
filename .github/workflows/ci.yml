@@ -1,9 +1,9 @@
 name: Frontend functional CI
 on:
   push:
-    branches: [dev, 'integration/*']
+    branches: [dev, main, 'integration/*']
   pull_request:
-    branches: [dev, 'integration/*']
+    branches: [dev, main, 'integration/*']
   workflow_dispatch:
 permissions:
   contents: read
@@ -23,9 +23,32 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version-file: .node-version
+      - name: Verify exact SHA-256 checkout and OpenSSL
+        run: |
+          test "$(git rev-parse --show-object-format)" = sha256
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          openssl version
       - name: Install locked dependencies
         run: |
           corepack enable
           corepack yarn install --immutable
       - name: Configuration, boundaries, types, tests, build and privacy
         run: make test
+  image-build:
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify rootless Podman and build integrated image
+        run: |
+          test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
+          podman build -f deploy/frontend/Containerfile -t localhost/booeluo-frontend:ci .
+      - name: Safe diagnostics
+        if: failure()
+        run: |
+          podman ps -a
+          podman network ls
+          podman volume ls
