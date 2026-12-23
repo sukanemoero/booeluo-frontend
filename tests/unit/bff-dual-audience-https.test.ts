@@ -267,7 +267,7 @@ describe('BFF two-step PKCE dual-audience flow, standalone HTTPS config, and Cor
       writeFileSync(cert, '-----BEGIN CERTIFICATE-----\ntest\n-----END CERTIFICATE-----\n', { mode: 0o600 });
       writeFileSync(key, '-----BEGIN PRIVATE KEY-----\ntest\n-----END PRIVATE KEY-----\n', { mode: 0o600 });
 
-      const cfg = loadBffConfig(18446, '/app', {
+      const cfg = loadBffConfig(18446, process.cwd(), {
         BOOELUO_BFF_LISTEN_MODE: 'https',
         BOOELUO_BFF_LISTEN_HOST: '127.0.0.1',
         BOOELUO_BFF_LISTEN_PORT: '18446',
