@@ -144,7 +144,7 @@ export class OidcBffClient {
     // Always verify live Security availability before starting a new login so
     // an outage fails closed with 503 instead of redirecting into a dead peer.
     const endpoints = await this.resolveEndpoints(true);
-    const { tx, txCookieHeader } = this.store.createTransaction(returnTo);
+    const { tx, txCookieHeader } = this.store.createTransaction(returnTo, { target: 'core' });
     const authorize = new URL(endpoints.authorizationEndpoint.href);
     authorize.searchParams.set('response_type', 'code');
     authorize.searchParams.set('client_id', this.config.clientId);
@@ -154,6 +154,29 @@ export class OidcBffClient {
     authorize.searchParams.set('nonce', tx.nonce);
     authorize.searchParams.set('code_challenge', codeChallengeS256(tx.codeVerifier));
     authorize.searchParams.set('code_challenge_method', 'S256');
+    return { authorizationUrl: authorize.href, txCookieHeader };
+  }
+
+  /** Step 2 of the two-step PKCE S256 login flow: silent prompt=none request
+   * for a distinct single-audience Backend API token bound to the existing session. */
+  async beginBackendLogin(session: SessionRecord, returnTo: string): Promise<{ authorizationUrl: string; txCookieHeader: string }> {
+    if (!this.config.backendAudience) throw new OidcError('backend_audience_unconfigured', 503);
+    const endpoints = await this.resolveEndpoints();
+    const { tx, txCookieHeader } = this.store.createTransaction(returnTo, { target: 'backend', sessionId: session.id });
+    const requestedScopes = (this.config.backendScopes && this.config.backendScopes.length > 0)
+      ? this.config.backendScopes
+      : ['openid', 'backend-api-audience', 'backend.jobs.read', 'backend.jobs.write', 'backend.admin'];
+    const authorize = new URL(endpoints.authorizationEndpoint.href);
+    authorize.searchParams.set('response_type', 'code');
+    authorize.searchParams.set('client_id', this.config.clientId);
+    authorize.searchParams.set('redirect_uri', this.config.redirectUri);
+    authorize.searchParams.set('scope', requestedScopes.join(' '));
+    authorize.searchParams.set('prompt', 'none');
+    authorize.searchParams.set('state', tx.state);
+    authorize.searchParams.set('nonce', tx.nonce);
+    authorize.searchParams.set('code_challenge', codeChallengeS256(tx.codeVerifier));
+    authorize.searchParams.set('code_challenge_method', 'S256');
+    if (session.user.acr) authorize.searchParams.set('acr_values', session.user.acr);
     return { authorizationUrl: authorize.href, txCookieHeader };
   }
 
@@ -188,10 +211,25 @@ export class OidcBffClient {
   async completeCallback(
     params: URLSearchParams,
     cookieHeader: string | undefined,
-  ): Promise<{ session: SessionRecord; sessionCookieHeader: string; clearTxCookieHeader: string; returnTo: string }> {
+  ): Promise<{ session: SessionRecord; sessionCookieHeader: string | null; clearTxCookieHeader: string; returnTo: string; nextRedirect: string | null }> {
     const clearTxCookieHeader = this.store.clearTxCookieHeader();
-    if (params.get('error')) {
-      this.store.consumeTransaction(params.get('state'), cookieHeader);
+    const oauthError = params.get('error');
+    if (oauthError) {
+      const tx = this.store.consumeTransaction(params.get('state'), cookieHeader);
+      if (tx?.target === 'backend') {
+        const session = this.store.getSession(cookieHeader, true);
+        if (session && session.id === tx.sessionId && (
+          oauthError === 'login_required'
+          || oauthError === 'consent_required'
+          || oauthError === 'interaction_required'
+          || oauthError === 'account_selection_required'
+        )) {
+          // Keep the valid Core session intact and report honest partial availability.
+          session.backendToken = null;
+          session.backendUnavailableReason = oauthError;
+          return { session, sessionCookieHeader: null, clearTxCookieHeader, returnTo: tx.returnTo, nextRedirect: null };
+        }
+      }
       throw new OidcError('oidc_authorization_denied', 401);
     }
     const code = params.get('code');
@@ -229,12 +267,51 @@ export class OidcBffClient {
     }).catch((err: unknown) => {
       throw new OidcError(err instanceof Error && 'code' in err ? String((err as { code: unknown }).code) : 'id_token_invalid', 401);
     });
+
+    if (tx.target === 'backend') {
+      if (!this.config.backendAudience) throw new OidcError('backend_audience_unconfigured', 503);
+      const session = this.store.getSession(cookieHeader, true);
+      if (!session || session.id !== tx.sessionId) {
+        throw new OidcError('unauthenticated', 401);
+      }
+      const verifiedBackend = await verifyAccessToken(accessTokenRaw, jwks, {
+        issuer: this.config.issuer,
+        audience: this.config.backendAudience,
+        requiredType: this.config.requireRfc9068AccessToken !== false ? 'at+jwt' : null,
+        clientId: this.config.clientId,
+        nowSec,
+        maxLifetimeSec: 300,
+      }).catch((err: unknown) => {
+        throw new OidcError(err instanceof Error && 'code' in err ? String((err as { code: unknown }).code) : 'access_token_invalid', 401);
+      });
+      if (verifiedId.sub !== session.user.sub || (verifiedBackend.sub !== null && verifiedBackend.sub !== session.user.sub)) {
+        throw new OidcError('token_subject_mismatch', 401);
+      }
+      if ((session.user.sid ?? null) !== (verifiedId.sid ?? null)) {
+        throw new OidcError('token_session_mismatch', 401);
+      }
+      if (verifiedBackend.sid !== null && session.user.sid && verifiedBackend.sid !== session.user.sid) {
+        throw new OidcError('token_session_mismatch', 401);
+      }
+      session.backendToken = {
+        token: accessTokenRaw,
+        audience: verifiedBackend.aud,
+        scopes: verifiedBackend.scopes,
+        expiresAtMs: verifiedBackend.exp * 1000,
+        acr: verifiedBackend.acr ?? verifiedId.acr ?? session.user.acr,
+      };
+      session.backendRefreshToken = refreshTokenRaw;
+      session.backendUnavailableReason = null;
+      return { session, sessionCookieHeader: null, clearTxCookieHeader, returnTo: tx.returnTo, nextRedirect: null };
+    }
+
     const verifiedAccess = await verifyAccessToken(accessTokenRaw, jwks, {
       issuer: this.config.issuer,
       audience: this.config.coreAudience,
       requiredType: this.config.requireRfc9068AccessToken !== false ? 'at+jwt' : null,
       clientId: this.config.clientId,
       nowSec,
+      maxLifetimeSec: 300,
     }).catch((err: unknown) => {
       throw new OidcError(err instanceof Error && 'code' in err ? String((err as { code: unknown }).code) : 'access_token_invalid', 401);
     });
@@ -248,15 +325,6 @@ export class OidcBffClient {
       expiresAtMs: verifiedAccess.exp * 1000,
       acr: verifiedAccess.acr ?? verifiedId.acr,
     };
-    let latestRefreshToken = refreshTokenRaw;
-    let backendToken: AudienceToken | null = null;
-    if (this.config.backendAudience && latestRefreshToken) {
-      const acquired = await this.acquireBackendTokenWithRefresh(endpoints, jwks, latestRefreshToken, verifiedId.sub, verifiedId.acr);
-      if (acquired) {
-        backendToken = acquired.token;
-        if (acquired.refreshToken) latestRefreshToken = acquired.refreshToken;
-      }
-    }
     const { session, sessionCookieHeader } = this.store.createAuthenticatedSession({
       ...(cookieHeader !== undefined ? { previousCookieHeader: cookieHeader } : {}),
       user: {
@@ -265,74 +333,70 @@ export class OidcBffClient {
         name: verifiedId.name,
         acr: verifiedId.acr,
         authTime: verifiedId.authTime,
+        sid: verifiedId.sid,
       },
       coreToken,
-      backendToken,
-      refreshToken: latestRefreshToken,
+      backendToken: null,
+      coreRefreshToken: refreshTokenRaw,
+      backendRefreshToken: null,
       idTokenHint: idTokenRaw,
     });
-    return { session, sessionCookieHeader, clearTxCookieHeader, returnTo: tx.returnTo };
-  }
-
-  private async acquireBackendTokenWithRefresh(
-    endpoints: OidcEndpoints,
-    jwks: JwksResolver,
-    refreshToken: string,
-    expectedSub: string,
-    fallbackAcr: string | null,
-  ): Promise<{ token: AudienceToken; refreshToken: string | null } | null> {
-    if (!this.config.backendAudience) return null;
-    try {
-      const requestedScopes = (this.config.backendScopes && this.config.backendScopes.length > 0)
-        ? this.config.backendScopes
-        : ['openid', 'backend-api-audience', 'backend.jobs.read', 'backend.jobs.write'];
-      const form = new URLSearchParams({
-        grant_type: 'refresh_token',
-        refresh_token: refreshToken,
-        scope: requestedScopes.join(' '),
-      });
-      const tokenBody = await this.postTokenForm(endpoints.tokenEndpoint, form);
-      const accessTokenRaw = typeof tokenBody.access_token === 'string' ? tokenBody.access_token : null;
-      if (!accessTokenRaw) return null;
-      const verifiedBackend = await verifyAccessToken(accessTokenRaw, jwks, {
-        issuer: this.config.issuer,
-        audience: this.config.backendAudience,
-        requiredType: this.config.requireRfc9068AccessToken !== false ? 'at+jwt' : null,
-        clientId: this.config.clientId,
-        nowSec: Math.floor(this.now() / 1000),
-      });
-      if (verifiedBackend.sub !== null && verifiedBackend.sub !== expectedSub) return null;
-      const rotated = typeof tokenBody.refresh_token === 'string' && tokenBody.refresh_token.length <= 8192 ? tokenBody.refresh_token : null;
-      return {
-        token: {
-          token: accessTokenRaw,
-          audience: verifiedBackend.aud,
-          scopes: verifiedBackend.scopes,
-          expiresAtMs: verifiedBackend.exp * 1000,
-          acr: verifiedBackend.acr ?? fallbackAcr,
-        },
-        refreshToken: rotated,
-      };
-    } catch {
-      return null;
-    }
+    const nextRedirect = this.config.backendAudience
+      ? `/auth/login/backend?return_to=${encodeURIComponent(tx.returnTo)}`
+      : null;
+    return { session, sessionCookieHeader, clearTxCookieHeader, returnTo: tx.returnTo, nextRedirect };
   }
 
   /** Single-flight refresh rotation for the distinct Backend API audience token. */
   async refreshBackendToken(session: SessionRecord): Promise<SessionRecord | null> {
-    if (!this.config.backendAudience || !session.refreshToken) return null;
+    if (!this.config.backendAudience || !session.backendRefreshToken) return null;
     const lockKey = `${session.id}:backend`;
     const existing = this.refreshInflight.get(lockKey);
     if (existing) return existing;
     const promise = (async (): Promise<SessionRecord | null> => {
       try {
         const endpoints = await this.resolveEndpoints();
+        const form = new URLSearchParams({
+          grant_type: 'refresh_token',
+          refresh_token: session.backendRefreshToken!,
+        });
+        const tokenBody = await this.postTokenForm(endpoints.tokenEndpoint, form);
+        const accessTokenRaw = typeof tokenBody.access_token === 'string' ? tokenBody.access_token : null;
+        if (!accessTokenRaw) return null;
         const jwks = this.jwksCache ?? new RemoteJwksCache(endpoints.jwksUri, this.tls, { now: this.now });
-        const acquired = await this.acquireBackendTokenWithRefresh(endpoints, jwks, session.refreshToken!, session.user.sub, session.user.acr);
-        if (!acquired) return null;
-        session.backendToken = acquired.token;
-        if (acquired.refreshToken) session.refreshToken = acquired.refreshToken;
+        const verifiedBackend = await verifyAccessToken(accessTokenRaw, jwks, {
+          issuer: this.config.issuer,
+          audience: this.config.backendAudience!,
+          requiredType: this.config.requireRfc9068AccessToken !== false ? 'at+jwt' : null,
+          clientId: this.config.clientId,
+          nowSec: Math.floor(this.now() / 1000),
+          maxLifetimeSec: 300,
+        });
+        if (verifiedBackend.sub !== null && verifiedBackend.sub !== session.user.sub) {
+          session.backendToken = null;
+          session.backendRefreshToken = null;
+          return null;
+        }
+        session.backendToken = {
+          token: accessTokenRaw,
+          audience: verifiedBackend.aud,
+          scopes: verifiedBackend.scopes,
+          expiresAtMs: verifiedBackend.exp * 1000,
+          acr: verifiedBackend.acr ?? session.user.acr,
+        };
+        session.backendUnavailableReason = null;
+        if (typeof tokenBody.refresh_token === 'string' && tokenBody.refresh_token.length <= 8192) {
+          session.backendRefreshToken = tokenBody.refresh_token;
+        }
         return session;
+      } catch (error) {
+        if (error instanceof OidcError && error.code === 'invalid_grant') {
+          session.backendToken = null;
+          session.backendRefreshToken = null;
+          session.backendUnavailableReason = 'backend_refresh_expired';
+          return null;
+        }
+        throw error;
       } finally {
         this.refreshInflight.delete(lockKey);
       }
@@ -343,7 +407,7 @@ export class OidcBffClient {
 
   /** Single-flight refresh rotation per session (safe under refreshTokenMaxReuse=0). */
   async refreshCoreToken(session: SessionRecord): Promise<SessionRecord | null> {
-    if (!session.refreshToken) return null;
+    if (!session.coreRefreshToken) return null;
     const existing = this.refreshInflight.get(session.id);
     if (existing) return existing;
     const promise = (async (): Promise<SessionRecord | null> => {
@@ -351,7 +415,7 @@ export class OidcBffClient {
         const endpoints = await this.resolveEndpoints();
         const form = new URLSearchParams({
           grant_type: 'refresh_token',
-          refresh_token: session.refreshToken!,
+          refresh_token: session.coreRefreshToken!,
         });
         const tokenBody = await this.postTokenForm(endpoints.tokenEndpoint, form);
         const accessTokenRaw = typeof tokenBody.access_token === 'string' ? tokenBody.access_token : null;
@@ -363,6 +427,7 @@ export class OidcBffClient {
           requiredType: this.config.requireRfc9068AccessToken !== false ? 'at+jwt' : null,
           clientId: this.config.clientId,
           nowSec: Math.floor(this.now() / 1000),
+          maxLifetimeSec: 300,
         });
         if (verifiedAccess.sub !== null && verifiedAccess.sub !== session.user.sub) {
           this.store.deleteSession(session.id);
@@ -376,7 +441,7 @@ export class OidcBffClient {
           acr: verifiedAccess.acr ?? session.user.acr,
         };
         if (typeof tokenBody.refresh_token === 'string' && tokenBody.refresh_token.length <= 8192) {
-          session.refreshToken = tokenBody.refresh_token;
+          session.coreRefreshToken = tokenBody.refresh_token;
         }
         return session;
       } catch (error) {
@@ -394,25 +459,30 @@ export class OidcBffClient {
   }
 
   async logout(session: SessionRecord | null): Promise<{ clearCookieHeader: string; endSessionUrl: string | null }> {
-    const refreshToken = session?.refreshToken ?? null;
+    const refreshTokens = Array.from(new Set([
+      session?.coreRefreshToken ?? null,
+      session?.backendRefreshToken ?? null,
+    ].filter((t): t is string => typeof t === 'string' && t.length > 0)));
     if (session) this.store.deleteSession(session.id);
     const clearCookieHeader = this.store.clearSessionCookieHeader();
     let endSessionUrl: string | null = null;
     try {
       const endpoints = await this.resolveEndpoints();
-      if (refreshToken && endpoints.revocationEndpoint) {
-        const form = new URLSearchParams({ token: refreshToken, token_type_hint: 'refresh_token' });
-        const headers: Record<string, string> = { 'Content-Type': 'application/x-www-form-urlencoded' };
-        if (this.config.clientSecret) headers.Authorization = buildBasicAuth(this.config.clientId, this.config.clientSecret);
-        else form.set('client_id', this.config.clientId);
-        await requestUpstreamJson(endpoints.revocationEndpoint, this.tls, {
-          method: 'POST',
-          path: endpoints.revocationEndpoint.pathname + endpoints.revocationEndpoint.search,
-          headers,
-          body: form.toString(),
-          timeoutMs: 3000,
-          maxBytes: 16384,
-        }).catch(() => { /* Best-effort revocation; local session is already terminated. */ });
+      if (refreshTokens.length > 0 && endpoints.revocationEndpoint) {
+        await Promise.all(refreshTokens.map(async (refreshToken) => {
+          const form = new URLSearchParams({ token: refreshToken, token_type_hint: 'refresh_token' });
+          const headers: Record<string, string> = { 'Content-Type': 'application/x-www-form-urlencoded' };
+          if (this.config.clientSecret) headers.Authorization = buildBasicAuth(this.config.clientId, this.config.clientSecret);
+          else form.set('client_id', this.config.clientId);
+          await requestUpstreamJson(endpoints.revocationEndpoint!, this.tls, {
+            method: 'POST',
+            path: endpoints.revocationEndpoint!.pathname + endpoints.revocationEndpoint!.search,
+            headers,
+            body: form.toString(),
+            timeoutMs: 3000,
+            maxBytes: 16384,
+          }).catch(() => { /* Best-effort revocation; local session is already terminated. */ });
+        }));
       }
       if (endpoints.endSessionEndpoint) {
         const end = new URL(endpoints.endSessionEndpoint.href);

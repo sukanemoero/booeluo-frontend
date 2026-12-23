@@ -31,6 +31,7 @@ export type VerifiedAccessToken = Readonly<{
   aud: string;
   typ: string | null;
   jti: string | null;
+  sid: string | null;
   clientId: string | null;
   acr: string | null;
   scopes: readonly string[];
@@ -210,7 +211,7 @@ export async function verifyIdToken(
 export async function verifyAccessToken(
   token: string,
   jwks: JwksResolver,
-  expected: { issuer: string; audience: string; requiredType?: 'at+jwt' | null; clientId?: string; nowSec?: number; clockSkewSec?: number },
+  expected: { issuer: string; audience: string; requiredType?: 'at+jwt' | null; clientId?: string; nowSec?: number; clockSkewSec?: number; maxLifetimeSec?: number },
 ): Promise<VerifiedAccessToken> {
   const { header, payload } = await verifyRs256Signature(token, jwks);
   const typ = typeof header.typ === 'string' ? header.typ.toLowerCase() : null;
@@ -229,6 +230,12 @@ export async function verifyAccessToken(
   if (!exactAud || exactAud !== expected.audience) throw new JwtVerificationError('jwt_audience_mismatch');
   if (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp) || payload.exp <= nowSec - skew) throw new JwtVerificationError('jwt_expired');
   if (payload.nbf !== undefined && (typeof payload.nbf !== 'number' || !Number.isFinite(payload.nbf) || payload.nbf > nowSec + skew)) throw new JwtVerificationError('jwt_not_yet_valid');
+  const iat = typeof payload.iat === 'number' && Number.isFinite(payload.iat) ? Math.floor(payload.iat) : null;
+  const exp = Math.floor(payload.exp);
+  if (expected.maxLifetimeSec !== undefined) {
+    if (iat !== null && exp - iat > expected.maxLifetimeSec) throw new JwtVerificationError('jwt_lifetime_exceeded');
+    if (exp - nowSec > expected.maxLifetimeSec + skew) throw new JwtVerificationError('jwt_lifetime_exceeded');
+  }
   const tokenClientId = optionalText(payload.client_id, 128) ?? optionalText(payload.azp, 128);
   if (expected.clientId && tokenClientId !== expected.clientId) throw new JwtVerificationError('jwt_client_mismatch');
   const scopes = typeof payload.scope === 'string' ? payload.scope.split(/\s+/).filter(Boolean) : [];
@@ -238,10 +245,11 @@ export async function verifyAccessToken(
     aud: exactAud,
     typ,
     jti: optionalText(payload.jti, 128),
+    sid: optionalText(payload.sid, 128),
     clientId: tokenClientId,
     acr: optionalText(payload.acr, 64),
     scopes,
-    exp: Math.floor(payload.exp),
-    iat: typeof payload.iat === 'number' && Number.isFinite(payload.iat) ? Math.floor(payload.iat) : null,
+    exp,
+    iat,
   };
 }

@@ -288,16 +288,43 @@ export function createMultiServiceBff(
       return;
     }
 
+    if (pathname === '/auth/login/backend' && method === 'GET') {
+      if (!isAllowedBffOrigin(req, config.publicOrigin, true)) { fail(res, 403, 'origin_not_allowed'); return; }
+      if (!oidc || !store) { fail(res, 503, 'auth_not_configured'); return; }
+      const session = store.getSession(req.headers.cookie, true);
+      if (!session) { fail(res, 401, 'unauthenticated'); return; }
+      const params = new URLSearchParams(query);
+      const returnTo = safeReturnTo(params.get('return_to'));
+      void oidc.beginBackendLogin(session, returnTo).then(({ authorizationUrl, txCookieHeader }) => {
+        if (res.headersSent || res.destroyed) return;
+        res.writeHead(302, {
+          Location: authorizationUrl,
+          'Set-Cookie': txCookieHeader,
+          'Cache-Control': 'no-store',
+          'Pragma': 'no-cache',
+          'Referrer-Policy': 'no-referrer',
+          'X-Content-Type-Options': 'nosniff',
+        });
+        res.end();
+      }).catch((error: unknown) => {
+        const code = error instanceof OidcError ? error.code : 'security_unavailable';
+        const status = error instanceof OidcError ? error.status : 503;
+        fail(res, status, code);
+      });
+      return;
+    }
+
     if (pathname === '/auth/callback' && method === 'GET') {
       // OIDC browser redirects from Security are top-level cross-site GET navigations.
       if (!isAllowedBffOrigin(req, config.publicOrigin, true)) { fail(res, 403, 'origin_not_allowed'); return; }
       if (!oidc || !store) { fail(res, 503, 'auth_not_configured'); return; }
       const params = new URLSearchParams(query);
-      void oidc.completeCallback(params, req.headers.cookie).then(({ sessionCookieHeader, clearTxCookieHeader, returnTo }) => {
+      void oidc.completeCallback(params, req.headers.cookie).then(({ sessionCookieHeader, clearTxCookieHeader, returnTo, nextRedirect }) => {
         if (res.headersSent || res.destroyed) return;
+        const cookies = sessionCookieHeader ? [sessionCookieHeader, clearTxCookieHeader] : clearTxCookieHeader;
         res.writeHead(302, {
-          Location: returnTo,
-          'Set-Cookie': [sessionCookieHeader, clearTxCookieHeader],
+          Location: nextRedirect ?? returnTo,
+          'Set-Cookie': cookies,
           'Cache-Control': 'no-store',
           'Pragma': 'no-cache',
           'Referrer-Policy': 'no-referrer',
@@ -401,7 +428,7 @@ export function createMultiServiceBff(
       return;
     }
     // Attempt single-flight refresh if Core token expired while session is still active.
-    if (session.refreshToken) {
+    if (session.coreRefreshToken) {
       void oidc.refreshCoreToken(session).then(refreshed => {
         if (!refreshed) { fail(res, 401, 'session_expired', { 'Set-Cookie': store.clearSessionCookieHeader() }); return; }
         forwardWithCoreToken(refreshed);
@@ -485,7 +512,7 @@ export function createMultiServiceBff(
       forwardWithBackendToken(session);
       return;
     }
-    if (config.oidc?.backendAudience && session.refreshToken) {
+    if (config.oidc?.backendAudience && session.backendRefreshToken) {
       void oidc.refreshBackendToken(session).then(refreshed => {
         if (!refreshed) { fail(res, 401, 'backend_token_unavailable'); return; }
         forwardWithBackendToken(refreshed);

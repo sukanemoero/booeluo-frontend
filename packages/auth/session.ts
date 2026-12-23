@@ -14,6 +14,7 @@ export type SessionUser = Readonly<{
   name: string | null;
   acr: string | null;
   authTime: number | null;
+  sid?: string | null;
 }>;
 export type SessionRecord = {
   readonly id: string;
@@ -26,7 +27,9 @@ export type SessionRecord = {
   // never occupy the Backend slot or be forwarded to Backend.
   coreToken: AudienceToken | null;
   backendToken: AudienceToken | null;
-  refreshToken: string | null;
+  coreRefreshToken: string | null;
+  backendRefreshToken: string | null;
+  backendUnavailableReason: string | null;
   idTokenHint: string | null;
 };
 export type PendingAuthTransaction = Readonly<{
@@ -35,6 +38,8 @@ export type PendingAuthTransaction = Readonly<{
   nonce: string;
   codeVerifier: string;
   returnTo: string;
+  target: AudienceSlot;
+  sessionId: string | null;
   createdAtMs: number;
   expiresAtMs: number;
 }>;
@@ -140,7 +145,10 @@ export class BffSessionStore {
     }
   }
 
-  createTransaction(returnTo: string): { tx: PendingAuthTransaction; txCookieHeader: string } {
+  createTransaction(
+    returnTo: string,
+    options: { target?: AudienceSlot; sessionId?: string | null } = {},
+  ): { tx: PendingAuthTransaction; txCookieHeader: string } {
     this.prune();
     if (this.transactions.size >= this.maxTransactions) {
       const oldest = this.transactions.keys().next().value;
@@ -153,6 +161,8 @@ export class BffSessionStore {
       nonce: randomBytes(32).toString('base64url'),
       codeVerifier: randomBytes(48).toString('base64url'),
       returnTo: safeReturnTo(returnTo),
+      target: options.target ?? 'core',
+      sessionId: options.sessionId ?? null,
       createdAtMs,
       expiresAtMs: createdAtMs + this.transactionTtlMs,
     };
@@ -181,6 +191,8 @@ export class BffSessionStore {
     user: SessionUser;
     coreToken: AudienceToken | null;
     backendToken?: AudienceToken | null;
+    coreRefreshToken?: string | null;
+    backendRefreshToken?: string | null;
     refreshToken?: string | null;
     idTokenHint?: string | null;
   }): { session: SessionRecord; sessionCookieHeader: string } {
@@ -203,13 +215,15 @@ export class BffSessionStore {
     const session: SessionRecord = {
       id: randomBytes(32).toString('base64url'),
       csrfToken: randomBytes(32).toString('base64url'),
-      user: input.user,
+      user: { ...input.user, sid: input.user.sid ?? null },
       createdAtMs,
       absoluteExpiresAtMs: createdAtMs + this.absoluteTimeoutMs,
       lastSeenAtMs: createdAtMs,
       coreToken: input.coreToken,
       backendToken: input.backendToken ?? null,
-      refreshToken: input.refreshToken ?? null,
+      coreRefreshToken: input.coreRefreshToken ?? input.refreshToken ?? null,
+      backendRefreshToken: input.backendRefreshToken ?? null,
+      backendUnavailableReason: null,
       idTokenHint: input.idTokenHint ?? null,
     };
     this.sessions.set(session.id, session);
@@ -297,7 +311,11 @@ export class BffSessionStore {
           available: backendToken !== null,
           expires_at: backendToken ? new Date(backendToken.expiresAtMs).toISOString() : null,
           scopes: backendToken ? [...backendToken.scopes] : [],
-          ...(backendToken ? {} : { reason: backendConfigured ? (session ? 'backend_token_not_issued' : 'unauthenticated') : 'backend_audience_contract_pending' }),
+          ...(backendToken ? {} : {
+            reason: backendConfigured
+              ? (session ? (session.backendUnavailableReason ?? 'backend_token_not_issued') : 'unauthenticated')
+              : 'backend_audience_contract_pending',
+          }),
         },
       },
       expires_at: session ? new Date(Math.min(session.absoluteExpiresAtMs, session.lastSeenAtMs + this.idleTimeoutMs)).toISOString() : null,
