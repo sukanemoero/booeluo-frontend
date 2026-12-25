@@ -6,6 +6,8 @@ import type { AddressInfo } from 'node:net';
 import { createMultiServiceBff } from '../../scripts/bff/router.ts';
 import { StaticJwksResolver, verifyAccessToken, verifyIdToken } from '../../packages/auth/jwt.ts';
 import { BffSessionStore } from '../../packages/auth/session.ts';
+import { OidcBffClient } from '../../packages/auth/oidc.ts';
+import { loadBffConfig } from '../../scripts/bff/config.ts';
 
 function makeRsaJwk(kid: string) {
   const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -358,4 +360,45 @@ test('BffSessionStore enforces distinct Core and Backend audiences structurally'
   assert.equal(store.getServiceToken(session, 'core')?.token, 'core-jwt');
   assert.equal(store.getServiceToken(session, 'backend')?.token, 'backend-jwt');
   assert.notEqual(store.getServiceToken(session, 'core')?.token, store.getServiceToken(session, 'backend')?.token);
+});
+
+test('a localhost issuer and browser endpoints keep their host while back-channel calls use the peer name', async () => {
+  const realm = 'https://localhost:18443/realms/booeluo';
+  const peer = 'https://security-keycloak:8443/realms/booeluo';
+  const config = loadBffConfig(3000, process.cwd(), {
+    BOOELUO_CORE_URL: 'https://core.internal:8443',
+    BOOELUO_SECURITY_ISSUER: realm,
+    BOOELUO_SECURITY_AUTH_URL: `${realm}/protocol/openid-connect/auth`,
+    BOOELUO_SECURITY_END_SESSION_URL: `${realm}/protocol/openid-connect/logout`,
+    BOOELUO_SECURITY_TOKEN_URL: `${peer}/protocol/openid-connect/token`,
+    BOOELUO_SECURITY_JWKS_URL: `${peer}/protocol/openid-connect/certs`,
+    BOOELUO_OIDC_CLIENT_ID: 'frontend-gateway',
+    BOOELUO_OIDC_BACKEND_AUDIENCE: 'backend-api',
+  });
+  assert.ok(config?.oidc);
+  // Compared byte for byte with the discovery document, the callback and every token.
+  assert.equal(config.oidc.issuer, realm);
+  assert.ok(config.oidc.backendScopes?.includes('backend.jobs.admin'));
+  const endpoints = await new OidcBffClient(config.oidc, new BffSessionStore({ secureCookie: true, coreAudience: 'core-api', backendAudience: 'backend-api' })).resolveEndpoints();
+  // Keycloak sets its login cookies on the issuer's host.
+  assert.equal(endpoints.authorizationEndpoint.origin, 'https://localhost:18443');
+  assert.equal(endpoints.endSessionEndpoint?.origin, 'https://localhost:18443');
+  assert.equal(endpoints.tokenEndpoint.origin, 'https://security-keycloak:8443');
+  assert.equal(endpoints.jwksUri.origin, 'https://security-keycloak:8443');
+});
+
+test('login with explicit endpoints fails closed with 503 while Security is down', async () => {
+  const server = http.createServer((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end('{"keys":[]}');
+  });
+  const base = `http://127.0.0.1:${await listen(server)}/realms/booeluo`;
+  const client = new OidcBffClient({
+    issuer: base, clientId: 'frontend-gateway', redirectUri: 'https://127.0.0.1:18446/auth/callback',
+    scopes: ['openid'], coreAudience: 'core-api',
+    explicitEndpoints: { authorizationEndpoint: `${base}/auth`, tokenEndpoint: `${base}/token`, jwksUri: `${base}/certs` },
+  }, new BffSessionStore({ secureCookie: true, coreAudience: 'core-api', backendAudience: null }));
+  assert.ok((await client.beginLogin('/posts')).authorizationUrl.startsWith(`${base}/auth?`));
+  await closeServer(server);
+  await assert.rejects(client.beginLogin('/posts'), { code: 'security_unavailable', status: 503 });
 });
