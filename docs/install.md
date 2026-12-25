@@ -10,13 +10,23 @@
 mkdir -p -m 0700 "$HOME/.config/booeluo" "$XDG_RUNTIME_DIR/booeluo-frontend"/{keys,tls,gateway}
 cp deploy/quadlet/frontend.env.example "$HOME/.config/booeluo/frontend.env"
 chmod 0600 "$HOME/.config/booeluo/frontend.env"
+
+# Tell the renderer to mount these directories (keep them set for step 3)
+export BOOELUO_TLS_DIR="$XDG_RUNTIME_DIR/booeluo-frontend/tls"
+export BOOELUO_SECRETS_DIR="$XDG_RUNTIME_DIR/booeluo-frontend/keys"
+export BOOELUO_GATEWAY_SOCKET_DIR="$XDG_RUNTIME_DIR/booeluo-frontend/gateway"
 ```
+
+Put the OIDC client secret in `$BOOELUO_SECRETS_DIR/oidc-client-secret` (mode
+`0600`). `$XDG_RUNTIME_DIR` is a tmpfs: provision these directories again after
+a reboot. Without the exports, the renderer uses `~/.config/booeluo/tls`,
+`~/.config/booeluo/secrets` and `$XDG_RUNTIME_DIR/booeluo-gateway`.
 
 | Variable | Default | Notes |
 | --- | --- | --- |
 | `BOOELUO_BFF_LISTEN_MODE` | `socket` (`https` in template) | `https` for standalone loopback TLS; `socket` for future `booeluo` Main Caddy |
-| `BOOELUO_BFF_LISTEN_HOST` | `127.0.0.1` | Loopback only (`127.0.0.1` or `::1`) |
-| `BOOELUO_BFF_LISTEN_PORT` | `18446` | Standalone HTTPS port |
+| `BOOELUO_BFF_LISTEN_HOST` | `0.0.0.0` in the container | Container-side bind. Keep `0.0.0.0` with Quadlet: the unit publishes the port on host `127.0.0.1` only |
+| `BOOELUO_BFF_LISTEN_PORT` | `18446` | Standalone HTTPS port. Run `make quadlet-render` again after changing the listen mode or port |
 | `BOOELUO_PUBLIC_ORIGIN` | `https://127.0.0.1:18446` | Must match `BOOELUO_OIDC_REDIRECT_URI` origin |
 | `BOOELUO_OIDC_CLIENT_ID` | `frontend-gateway` | Confidential PKCE `S256` client |
 | `BOOELUO_OIDC_CLIENT_SECRET_FILE` | `/run/booeluo-keys/oidc-client-secret` | `0600` file, never committed |
@@ -24,7 +34,7 @@ chmod 0600 "$HOME/.config/booeluo/frontend.env"
 | `BOOELUO_OIDC_BACKEND_AUDIENCE` | `backend-api` | Separate single audience for Backend API calls |
 
 ## 2. TLS Certificates
-Place cert files (read-only mount, private keys `0600`):
+Place cert files in `$BOOELUO_TLS_DIR` (owned by your user, mounted read-only, private keys `0600`):
 - `ca.crt` — trusted Root CA bundle (`BOOELUO_TLS_CA_FILE`)
 - `frontend-server.crt` / `frontend-server.key` — standalone HTTPS server cert (SAN: `127.0.0.1`, `localhost`, `frontend.local`)
 - `frontend-client.crt` / `frontend-client.key` — outbound mTLS client cert (`URI:spiffe://security.example.internal/workload/frontend`)
@@ -42,6 +52,10 @@ make quadlet-render
 make up
 ```
 
+In `https` mode, `make quadlet-render` reports `https listener on 127.0.0.1:18446`.
+If it reports a socket listener, check that the environment file from step 1
+exists and sets `BOOELUO_BFF_LISTEN_MODE=https`.
+
 ## 4. Verify
 ```bash
 curl --fail --cacert /path/to/ca.crt https://127.0.0.1:18446/healthz
@@ -50,11 +64,25 @@ curl --fail --cacert /path/to/ca.crt https://127.0.0.1:18446/v1/frontend/readine
 Expected: HTTP `200` with `{"status":"ok","scope":"gateway-https-standalone"}` and live peer readiness JSON for `security`, `core`, and `backend`.
 
 ## 5. Connect to Peer Services
+Inside the Frontend container, `127.0.0.1` is the container itself, so it cannot
+reach peer ports published on the host's loopback. Attach Frontend to a Podman
+network shared with the peers by setting `BOOELUO_QUADLET_NETWORK=<network>`
+before `make quadlet-render`. Then use names that resolve on that network and
+appear in each peer's certificate SAN.
+
 | Peer | Variable(s) | Example |
 | --- | --- | --- |
-| Security (OIDC) | `BOOELUO_SECURITY_ISSUER`, `BOOELUO_OIDC_CLIENT_ID` | `https://127.0.0.1:18443/realms/booeluo`, `frontend-gateway` |
-| Core (v1.2) | `BOOELUO_CORE_URL` | `https://127.0.0.1:18444` |
-| Backend | `BOOELUO_BACKEND_URL` | `https://127.0.0.1:18445` |
+| Security (OIDC) | `BOOELUO_SECURITY_ISSUER`, `BOOELUO_OIDC_CLIENT_ID` | `https://localhost:18443/realms/booeluo`, `frontend-gateway` |
+| Core (v1.2) | `BOOELUO_CORE_URL` | `https://<core-name>:8443` |
+| Backend | `BOOELUO_BACKEND_URL` | `https://<backend-name>:<port>` |
+
+`BOOELUO_SECURITY_ISSUER` must equal the `iss` value Security issues, which is
+`https://localhost:18443/realms/booeluo` by default. The container cannot reach
+that address, so also set all of these:
+- `BOOELUO_SECURITY_AUTH_URL` and `BOOELUO_SECURITY_END_SESSION_URL`: opened by
+  the browser, on the issuer's host.
+- `BOOELUO_SECURITY_TOKEN_URL`, `BOOELUO_SECURITY_JWKS_URL` and
+  `BOOELUO_SECURITY_REVOCATION_URL`: called by Frontend, on the shared network.
 
 ## 6. Lifecycle
 ```bash

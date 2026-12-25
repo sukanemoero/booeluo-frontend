@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { normalizeServiceUrl, type TlsMaterial } from '../transport/endpoint.ts';
+import { normalizeBrowserUrl, normalizeServiceUrl, type TlsMaterial } from '../transport/endpoint.ts';
 import { requestUpstreamJson } from '../transport/http.ts';
 import { RemoteJwksCache, verifyAccessToken, verifyIdToken, type JwksResolver } from './jwt.ts';
 import { BffSessionStore, type AudienceToken, type SessionRecord } from './session.ts';
@@ -76,6 +76,10 @@ export class OidcBffClient {
     return normalizeServiceUrl(raw, { allowPathPrefix: true, allowHttpLoopback: true, frontendPort: this.config.frontendPort ?? 0 });
   }
 
+  private browserEndpoint(raw: string): URL {
+    return normalizeBrowserUrl(raw, { allowPathPrefix: true, allowHttpLoopback: true, frontendPort: this.config.frontendPort ?? 0 });
+  }
+
   async resolveEndpoints(force = false): Promise<OidcEndpoints> {
     const current = this.now();
     if (!force && this.cachedEndpoints && current < this.cachedEndpoints.expiresAtMs) {
@@ -85,10 +89,10 @@ export class OidcBffClient {
     if (explicit?.authorizationEndpoint && explicit.tokenEndpoint && explicit.jwksUri) {
       const endpoints: OidcEndpoints = {
         issuer: this.config.issuer,
-        authorizationEndpoint: this.normalizeEndpoint(this.config.publicAuthorizationEndpoint ?? explicit.authorizationEndpoint),
+        authorizationEndpoint: this.browserEndpoint(this.config.publicAuthorizationEndpoint ?? explicit.authorizationEndpoint),
         tokenEndpoint: this.normalizeEndpoint(explicit.tokenEndpoint),
         jwksUri: this.normalizeEndpoint(explicit.jwksUri),
-        endSessionEndpoint: explicit.endSessionEndpoint ? this.normalizeEndpoint(explicit.endSessionEndpoint) : null,
+        endSessionEndpoint: explicit.endSessionEndpoint ? this.browserEndpoint(explicit.endSessionEndpoint) : null,
         revocationEndpoint: explicit.revocationEndpoint ? this.normalizeEndpoint(explicit.revocationEndpoint) : null,
       };
       this.cachedEndpoints = { endpoints, expiresAtMs: current + 300_000 };
@@ -114,11 +118,11 @@ export class OidcBffClient {
     }
     const endpoints: OidcEndpoints = {
       issuer: this.config.issuer,
-      authorizationEndpoint: this.normalizeEndpoint(this.config.publicAuthorizationEndpoint ?? doc.authorization_endpoint),
+      authorizationEndpoint: this.browserEndpoint(this.config.publicAuthorizationEndpoint ?? doc.authorization_endpoint),
       tokenEndpoint: this.normalizeEndpoint(explicit?.tokenEndpoint ?? doc.token_endpoint),
       jwksUri: this.normalizeEndpoint(explicit?.jwksUri ?? doc.jwks_uri),
       endSessionEndpoint: typeof (explicit?.endSessionEndpoint ?? doc.end_session_endpoint) === 'string'
-        ? this.normalizeEndpoint((explicit?.endSessionEndpoint ?? doc.end_session_endpoint) as string) : null,
+        ? this.browserEndpoint((explicit?.endSessionEndpoint ?? doc.end_session_endpoint) as string) : null,
       revocationEndpoint: typeof (explicit?.revocationEndpoint ?? doc.revocation_endpoint) === 'string'
         ? this.normalizeEndpoint((explicit?.revocationEndpoint ?? doc.revocation_endpoint) as string) : null,
     };
@@ -144,6 +148,8 @@ export class OidcBffClient {
     // Always verify live Security availability before starting a new login so
     // an outage fails closed with 503 instead of redirecting into a dead peer.
     const endpoints = await this.resolveEndpoints(true);
+    // Explicit endpoints skip discovery, so nothing has contacted Security yet.
+    if (this.config.explicitEndpoints?.jwksUri && await this.probeSecurity() !== 'ready') throw new OidcError('security_unavailable', 503);
     const { tx, txCookieHeader } = this.store.createTransaction(returnTo, { target: 'core' });
     const authorize = new URL(endpoints.authorizationEndpoint.href);
     authorize.searchParams.set('response_type', 'code');
@@ -165,7 +171,7 @@ export class OidcBffClient {
     const { tx, txCookieHeader } = this.store.createTransaction(returnTo, { target: 'backend', sessionId: session.id });
     const requestedScopes = (this.config.backendScopes && this.config.backendScopes.length > 0)
       ? this.config.backendScopes
-      : ['openid', 'backend-api-audience', 'backend.jobs.read', 'backend.jobs.write', 'backend.admin'];
+      : ['openid', 'backend-api-audience', 'backend.jobs.read', 'backend.jobs.write', 'backend.jobs.admin'];
     const authorize = new URL(endpoints.authorizationEndpoint.href);
     authorize.searchParams.set('response_type', 'code');
     authorize.searchParams.set('client_id', this.config.clientId);

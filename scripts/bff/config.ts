@@ -1,4 +1,4 @@
-import { loadTlsMaterial, normalizeServiceUrl, readSecretMaterialFile, type TlsMaterial } from '../../packages/transport/endpoint.ts';
+import { loadTlsMaterial, normalizeBrowserUrl, normalizeServiceUrl, readSecretMaterialFile, type TlsMaterial } from '../../packages/transport/endpoint.ts';
 import type { OidcClientConfig } from '../../packages/auth/oidc.ts';
 
 export type TrustedProxyMode = 'none' | 'caddy-unix-socket' | 'loopback-proxy';
@@ -85,7 +85,8 @@ export function loadBffConfig(
   }
   const publicOriginRaw = trimEnv(env, 'BOOELUO_PUBLIC_ORIGIN')
     ?? trimEnv(env, 'BOOELUO_BFF_PUBLIC_ORIGIN')
-    ?? (httpsListener ? `https://${httpsListener.host}:${httpsListener.port}` : `http://${trimEnv(env, 'BOOELUO_WEB_PUBLIC_HOST') ?? '127.0.0.1'}:${port}`);
+    // The container wildcard bind is never a browser origin; its host port is published on 127.0.0.1.
+    ?? (httpsListener ? `https://${httpsListener.host === '0.0.0.0' ? '127.0.0.1' : httpsListener.host}:${httpsListener.port}` : `http://${trimEnv(env, 'BOOELUO_WEB_PUBLIC_HOST') ?? '127.0.0.1'}:${port}`);
   const publicOrigin = normalizePublicOrigin(publicOriginRaw);
 
   const sharedCa = trimEnv(env, 'BOOELUO_TLS_CA_FILE') ?? trimEnv(env, 'BOOELUO_PEER_CA_FILE');
@@ -131,7 +132,7 @@ export function loadBffConfig(
     const scopesRaw = trimEnv(env, 'BOOELUO_OIDC_SCOPES') ?? trimEnv(env, 'BOOELUO_OIDC_CORE_SCOPES') ?? 'openid core-api-audience core.registry.read core.registry.use';
     const scopes = scopesRaw.split(/\s+/).filter(Boolean);
     if (!scopes.includes('openid')) throw new Error('BOOELUO_OIDC_SCOPES must include openid.');
-    const backendScopesRaw = trimEnv(env, 'BOOELUO_OIDC_BACKEND_SCOPES') ?? 'openid backend-api-audience backend.jobs.read backend.jobs.write backend.admin';
+    const backendScopesRaw = trimEnv(env, 'BOOELUO_OIDC_BACKEND_SCOPES') ?? 'openid backend-api-audience backend.jobs.read backend.jobs.write backend.jobs.admin';
     const backendScopes = backendScopesRaw.split(/\s+/).filter(Boolean);
     const requireAtJwt = (trimEnv(env, 'BOOELUO_OIDC_REQUIRE_AT_JWT') ?? '1') === '1';
     const authEp = trimEnv(env, 'BOOELUO_SECURITY_AUTH_URL');
@@ -141,7 +142,7 @@ export function loadBffConfig(
     const revEp = trimEnv(env, 'BOOELUO_SECURITY_REVOCATION_URL');
     const publicAuthEp = trimEnv(env, 'BOOELUO_SECURITY_PUBLIC_AUTH_URL');
     oidc = {
-      issuer: normalizeServiceUrl(securityIssuer, { allowPathPrefix: true, allowHttpLoopback: true, frontendPort: port }).href,
+      issuer: normalizeBrowserUrl(securityIssuer, { allowPathPrefix: true, allowHttpLoopback: true, frontendPort: port }).href,
       clientId,
       clientSecret,
       redirectUri: redirectUrl.href,

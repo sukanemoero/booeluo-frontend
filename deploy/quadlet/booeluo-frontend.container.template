@@ -7,17 +7,19 @@ Wants=network-online.target
 ContainerName=booeluo-frontend
 Image={{IMAGE}}
 User=1000:1000
+UserNS=keep-id:uid=1000,gid=1000
 ReadOnly=true
 Tmpfs=/tmp:rw,noexec,nosuid,size=64m,mode=1777
 DropCapability=ALL
 NoNewPrivileges=true
 PidsLimit=256
 Network={{NETWORK}}
+{{PUBLISH_PORT}}
 EnvironmentFile={{ENV_FILE}}
 Volume={{SOCKET_DIR}}:/run/booeluo-gateway:Z
 Volume={{TLS_DIR}}:/run/booeluo-tls:ro,Z
 Volume={{SECRETS_DIR}}:/run/booeluo-keys:ro,Z
-HealthCmd=["node","-e","import('node:http').then(({default:h})=>{const r=h.get({socketPath:'/run/booeluo-gateway/gateway.sock',path:'/healthz'},res=>{process.exit(res.statusCode===200?0:1)});r.on('error',()=>process.exit(1));})"]
+HealthCmd=["node","apps/gateway/healthcheck.ts"]
 HealthInterval=30s
 HealthTimeout=5s
 HealthRetries=3

@@ -130,6 +130,14 @@ export function normalizeServiceUrl(value: string, options: ServiceUrlOptions = 
   if (url.pathname.length > 1 && url.pathname.endsWith('/')) url.pathname = url.pathname.replace(/\/+$/, '');
   return url;
 }
+/** Validate an OIDC issuer or browser-facing endpoint without renaming its host.
+ * The issuer is compared as an exact string, and `localhost` and `127.0.0.1` are
+ * different cookie hosts, so the transport's localhost rewrite must not apply. */
+export function normalizeBrowserUrl(value: string, options: ServiceUrlOptions = {}): URL {
+  const url = normalizeServiceUrl(value, options);
+  if (new URL(value).hostname === 'localhost') url.hostname = 'localhost';
+  return url;
+}
 /** Explicit mesh/egress HTTP proxy validation. Rejects userinfo, paths and disallowed addresses. */
 export function normalizeProxyUrl(value: string, frontendPort = 0): URL {
   const url = normalizeServiceUrl(value, { allowPathPrefix: false, allowHttpLoopback: true, frontendPort });
