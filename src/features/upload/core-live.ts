@@ -28,7 +28,7 @@ function mapIngestionReceipt(raw: unknown): UploadReceipt {
 export function createCoreUploadAPI(http: HttpClient, auth: AuthTransportOptions = {}): UploadAPI {
   return {
     async submit(intent, onProgress) {
-      onProgress?.(10);
+      onProgress?.({ sent: 0, total: intent.file.size });
       const r = await submitCoreIngestion(
         intent.file,
         intent.originalFilename ?? 'upload.bin',
@@ -36,7 +36,7 @@ export function createCoreUploadAPI(http: HttpClient, auth: AuthTransportOptions
         'safe',
         auth,
       );
-      onProgress?.(100);
+      onProgress?.({ sent: intent.file.size, total: intent.file.size });
       try {
         const ingId = string(r.ingestion_id);
         return {

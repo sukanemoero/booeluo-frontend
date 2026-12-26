@@ -79,14 +79,15 @@ export function createCoreLibraryAPI(http: JsonClient): LibraryAPI {
           action: string(op.status),
           createdAt: typeof op.created_at === 'string' ? op.created_at : '',
           post: postId ? { instanceId: 'core', postId } : null,
-          jobId: null,
           plan: 'core-direct-ingestion',
         };
       });
       return { items, nextCursor: null, total: null };
     },
     async updateMetadata(ref, intent, context) {
-      if (intent.addTags.length === 0) return this.getPost(ref, context);
+      if (intent.addTags.length === 0) {
+        return { kind: 'confirmed', value: await this.getPost(ref, context) };
+      }
       const idemKey = `ui-${ref.postId}-${Date.now()}`;
       const raw = await http.post(`/core/v1/posts/${ref.postId}/tags/additive`, {
         idempotency_key: idemKey,
@@ -94,7 +95,7 @@ export function createCoreLibraryAPI(http: JsonClient): LibraryAPI {
       }, context);
       const res = record(raw);
       if (!Array.isArray(res.tags)) return invalidResponse();
-      return this.getPost(ref, context);
+      return { kind: 'confirmed', value: await this.getPost(ref, context) };
     },
     async setFavorite() {
       throw new AppError('unsupported', '目前版本尚未支援收藏寫入。');

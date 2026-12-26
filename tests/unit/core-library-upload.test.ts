@@ -47,8 +47,8 @@ describe('Core-mode library & credential BFF routes', () => {
     });
     const page = await api.listPosts({ tags: 'cat', sort: 'newest', limit: 20 });
     assert.equal(page.items.length, 1);
-    assert.equal(page.items[0]?.media.preview, '/core/v1/posts/7/preview');
-    assert.equal(page.items[0]?.media.original, '/core/v1/posts/7/original');
+    assert.equal(page.items[0]?.media?.preview, '/core/v1/posts/7/preview');
+    assert.equal(page.items[0]?.media?.original, '/core/v1/posts/7/original');
     await api.updateMetadata({ instanceId: 'core', postId: '7' }, { addTags: ['cute'], removeTags: [], expectedChange: 0 });
     assert.ok(calls.includes('GET /core/v1/posts'));
     assert.ok(calls.includes('POST /core/v1/posts/7/tags/additive'));
