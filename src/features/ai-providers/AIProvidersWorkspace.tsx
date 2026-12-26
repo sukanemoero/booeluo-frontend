@@ -45,7 +45,7 @@ export function AIProvidersWorkspace({
   const [editDependencyId, setEditDependencyId] = useState('');
   const [newBindingModelRevId, setNewBindingModelRevId] = useState('');
   const [newBindingRole, setNewBindingRole] = useState('vision');
-  const [editBindings, setEditBindings] = useState<Array<{ role: string; model_revision_id: string; priority: number; required: boolean }>>([]);
+  const [editBindings, setEditBindings] = useState<Array<{ role: string; model_revision_id: string; priority: number; required: boolean; overrides?: Record<string, unknown> }>>([]);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [principalQuery, setPrincipalQuery] = useState('');
   const [targetPrincipalId, setTargetPrincipalId] = useState('');
@@ -101,16 +101,17 @@ export function AIProvidersWorkspace({
     );
   }
 
-  const openResource = async (item: CoreResource) => {
+  const openResource = async (item: CoreResource, preferredRevisionId?: number | null) => {
     setSelected(item);
-    setDraftRevisionId(null);
-    setActivateRevisionId(item.activeRevisionId);
+    setDraftRevisionId(preferredRevisionId ?? null);
+    setActivateRevisionId(preferredRevisionId ?? item.activeRevisionId);
     setEditDependencyId('');
     setEditBindings([]);
     setStatusMsg(null);
-    if (item.activeRevisionId !== null) {
+    const revToLoad = preferredRevisionId ?? item.activeRevisionId;
+    if (revToLoad !== null) {
       try {
-        const rev = await api.getRevision(item.id, item.activeRevisionId, { view: 'editor' });
+        const rev = await api.getRevision(item.id, revToLoad, { view: 'editor' });
         setDraft(createDraftState(item.kind, { ...rev.settings }));
         setEditDependencyId(rev.dependencyId !== null ? String(rev.dependencyId) : '');
         setEditBindings(
@@ -119,6 +120,9 @@ export function AIProvidersWorkspace({
             model_revision_id: b.model_revision_id !== undefined ? String(b.model_revision_id) : '',
             priority: typeof b.priority === 'number' ? b.priority : 0,
             required: b.required !== false,
+            ...(b.overrides && typeof b.overrides === 'object' && !Array.isArray(b.overrides)
+              ? { overrides: b.overrides as Record<string, unknown> }
+              : {}),
           })),
         );
         return;
@@ -168,7 +172,7 @@ export function AIProvidersWorkspace({
       setActivateRevisionId(created.draftRevisionId);
       setStatusMsg(`已建立 ${created.kind}「${created.name}」（草稿修訂 #${created.draftRevisionId}）。`);
       list.refresh();
-      await openResource(created);
+      await openResource(created, created.draftRevisionId);
       setDraftRevisionId(created.draftRevisionId);
       setActivateRevisionId(created.draftRevisionId);
     } catch {
@@ -194,6 +198,7 @@ export function AIProvidersWorkspace({
           role: b.role.trim(),
           priority: Number.isInteger(b.priority) ? b.priority : 0,
           required: b.required,
+          ...(b.overrides && Object.keys(b.overrides).length > 0 ? { overrides: b.overrides } : {}),
         });
       }
       if (bindings.length === 0) {

@@ -6,11 +6,13 @@ import type { UploadAPI, UploadReceipt } from './contract.ts';
 function mapIngestionReceipt(raw: unknown): UploadReceipt {
   const r = record(raw);
   const id = string(r.ingestion_id);
-  const postId = r.post_id == null ? '' : String(integer(r.post_id));
+  const callerKey = typeof r.idempotency_key === 'string' && r.idempotency_key.length > 0 ? r.idempotency_key : id;
+  const postId = r.post_id == null ? null : String(integer(r.post_id));
   return {
-    idempotencyKey: id,
-    jobId: postId || id,
-    assetId: id,
+    idempotencyKey: callerKey,
+    // Keep Backend processing Job UUID distinct from Core ingestion/post IDs (C10).
+    jobId: typeof r.backend_job_id === 'string' && r.backend_job_id.length > 0 ? r.backend_job_id : '',
+    assetId: postId ?? id,
     revision: 1,
     plan: 'core-direct-ingestion',
     state: string(r.status),
@@ -19,8 +21,8 @@ function mapIngestionReceipt(raw: unknown): UploadReceipt {
     originalFilename: null,
     sizeBytes: typeof r.file_size === 'number' && Number.isSafeInteger(r.file_size) ? r.file_size : null,
     exactReused: false,
-    resolvedAssetId: null,
-    resolvedRevision: null,
+    resolvedAssetId: postId,
+    resolvedRevision: postId ? 1 : null,
   };
 }
 
@@ -29,20 +31,22 @@ export function createCoreUploadAPI(http: HttpClient, auth: AuthTransportOptions
   return {
     async submit(intent, onProgress) {
       onProgress?.({ sent: 0, total: intent.file.size });
+      const selectedRating = (intent as { rating?: string }).rating ?? 'safe';
       const r = await submitCoreIngestion(
         intent.file,
         intent.originalFilename ?? 'upload.bin',
         intent.idempotencyKey,
-        'safe',
+        selectedRating,
         auth,
       );
       onProgress?.({ sent: intent.file.size, total: intent.file.size });
       try {
         const ingId = string(r.ingestion_id);
+        const postId = r.post_id == null ? null : String(integer(r.post_id));
         return {
           idempotencyKey: intent.idempotencyKey,
-          jobId: String(integer(r.post_id)),
-          assetId: ingId,
+          jobId: typeof r.backend_job_id === 'string' && r.backend_job_id.length > 0 ? r.backend_job_id : '',
+          assetId: postId ?? ingId,
           revision: integer(r.revision ?? 1),
           plan: 'core-direct-ingestion',
           state: string(r.status),
