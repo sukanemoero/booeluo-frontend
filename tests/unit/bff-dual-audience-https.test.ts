@@ -284,7 +284,8 @@ describe('BFF two-step PKCE dual-audience flow, standalone HTTPS config, and Cor
       const orig = classifyCoreRoute('GET', '/core/v1/posts/42/original');
       assert.equal(orig.kind, 'allow');
       const regWrite = classifyCoreRoute('POST', '/core/v1/resources');
-      assert.equal(regWrite.kind, 'unsupported-bearer-write');
+      assert.equal(regWrite.kind, 'allow');
+      if (regWrite.kind === 'allow') assert.equal(regWrite.route.requiredScope, 'core.registry.write');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
