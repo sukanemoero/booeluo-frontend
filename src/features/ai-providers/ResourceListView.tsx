@@ -144,7 +144,7 @@ export function ResourceListView({
   };
 
   return (
-    <div className="ai-route-enter">
+    <div>
       <div className="ai-breadcrumbs" aria-label="導覽路徑">
         <Link href={aiProvidersOverviewPath()}>AI Providers</Link>
         <Icon name="chevron" />
@@ -166,6 +166,7 @@ export function ResourceListView({
 
       <SectionTabs active={section} counts={{ [kind]: { loaded: items.length, hasMore: nextCursor !== null } }} />
 
+      <div className="ai-panel-enter" key={section}>
       <div className="ai-section-header">
         <div>
           <h2>{meta.plural}</h2>
@@ -336,6 +337,7 @@ export function ResourceListView({
           </button>
         </div>
       )}
+      </div>
 
       <dialog
         ref={archiveDialogRef}

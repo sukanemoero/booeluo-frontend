@@ -134,6 +134,6 @@ export function parseRoute(location: string): Route {
 export function routePresentation(location:string):{identity:string;variant:'relay'|'monogram'}{
   const route=parseRoute(location);
   const compact=route.page==='post'||route.page==='asset'||route.page==='pool'||route.page==='job'||route.page==='processing'||route.page==='connection'||route.page==='settings'||route.page==='not-found'||(route.page==='ai-providers'&&(route.view==='new'||route.view==='detail'));
-  const identity=location.split(/[?#]/,1)[0]??location;
+  const identity=route.page==='ai-providers'?'/ai-providers':location.split(/[?#]/,1)[0]??location;
   return {identity:route.page==='asset'||route.page==='processing'?identity+':'+(route.revision??'current'):identity,variant:compact?'monogram':'relay'};
 }

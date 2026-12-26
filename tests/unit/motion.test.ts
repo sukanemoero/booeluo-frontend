@@ -86,10 +86,10 @@ test('workspace motion is a single layout guard, without Fit preparation timing'
 
 test('minimum loading overlaps the real read and never adds a full floor afterwards',()=>{
   const min=motionTiming.page.minLoading;
-  assert.equal(min,400);assert.equal(motionTiming.viewer.minLoading,min);
-  assert.equal(minimumLoadingWaitMs(0,min),400);
-  assert.equal(minimumLoadingWaitMs(80,min),320);
-  assert.equal(minimumLoadingWaitMs(450,min),0);
+  assert.equal(min,150);assert.equal(motionTiming.viewer.minLoading,min);
+  assert.equal(minimumLoadingWaitMs(0,min),150);
+  assert.equal(minimumLoadingWaitMs(50,min),100);
+  assert.equal(minimumLoadingWaitMs(200,min),0);
   assert.equal(minimumLoadingWaitMs(-1,min),min);
 });
 test('gallery reveal uses bounded ready-time slots, never blocks a later ready source',()=>{
@@ -109,7 +109,7 @@ test('gallery reveal uses bounded ready-time slots, never blocks a later ready s
 
 test('loader entry/exit shares global timing and exit is decorative only',()=>{
   const t=motionTiming.loading;
-  assert.equal(t.fadeIn,120);assert.equal(t.fadeOut,180);
+  assert.equal(t.fadeIn,70);assert.equal(t.fadeOut,100);
   assert.ok(t.fadeIn<motionTiming.page.minLoading);
   assert.ok(motionTiming.page.minLoading+t.fadeOut<1000);
   assert.equal(loadingPresencePhase(true,false,true),'enter');

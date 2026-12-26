@@ -79,7 +79,7 @@ export function OverviewView({ api }: { api: CoreRegistryAPI }) {
   ];
 
   return (
-    <div className="ai-route-enter">
+    <div>
       <div className="ai-breadcrumbs" aria-label="導覽路徑">
         <strong>AI Providers</strong>
       </div>
@@ -98,6 +98,7 @@ export function OverviewView({ api }: { api: CoreRegistryAPI }) {
 
       <SectionTabs active="overview" counts={counts} />
 
+      <div className="ai-panel-enter" key="overview">
       <div className="ai-stats">
         {cards.map(({ kind, sum, req }) => {
           const meta = KIND_META[kind];
@@ -155,6 +156,7 @@ export function OverviewView({ api }: { api: CoreRegistryAPI }) {
             </div>
           );
         })}
+      </div>
       </div>
     </div>
   );

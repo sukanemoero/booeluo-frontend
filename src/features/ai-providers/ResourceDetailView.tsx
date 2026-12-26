@@ -600,13 +600,21 @@ export function ResourceDetailView({
 
   if (loading) {
     return (
-      <div className="ai-route-enter" aria-busy="true">
-        <div className="ai-skeleton" style={{ width: 180, marginBottom: 16 }} />
-        <div className="ai-skeleton" style={{ width: 280, height: 32, marginBottom: 24 }} />
-        <div className="ai-card ai-card-pad">
-          <div className="ai-skeleton" style={{ height: 42, marginBottom: 16 }} />
-          <div className="ai-skeleton" style={{ height: 42, marginBottom: 16 }} />
-          <div className="ai-skeleton" style={{ height: 120 }} />
+      <div>
+        <div className="ai-breadcrumbs" aria-label="導覽路徑">
+          <Link href={aiProvidersOverviewPath()}>AI Providers</Link>
+          <Icon name="chevron" />
+          <Link href={aiProvidersListPath(section)}>{meta.plural}</Link>
+          <Icon name="chevron" />
+          <strong>{meta.label}</strong>
+        </div>
+        <div className="ai-panel-enter" aria-busy="true">
+          <div className="ai-skeleton" style={{ width: 280, height: 32, marginBottom: 24 }} />
+          <div className="ai-card ai-card-pad">
+            <div className="ai-skeleton" style={{ height: 42, marginBottom: 16 }} />
+            <div className="ai-skeleton" style={{ height: 42, marginBottom: 16 }} />
+            <div className="ai-skeleton" style={{ height: 120 }} />
+          </div>
         </div>
       </div>
     );
@@ -614,7 +622,7 @@ export function ResourceDetailView({
 
   if (!isNew && loadError) {
     return (
-      <div className="ai-route-enter">
+      <div>
         <Link className="ai-backlink" href={aiProvidersListPath(section)}>
           <Icon name="arrow" />
           返回 {meta.plural}
@@ -651,7 +659,7 @@ export function ResourceDetailView({
           : { title: 'Revision history', desc: '檢視歷史修訂、執行啟用或回滾。' };
 
   return (
-    <div className="ai-route-enter">
+    <div>
       <div className="ai-breadcrumbs" aria-label="導覽路徑">
         <a href={aiProvidersOverviewPath()} onClick={e => { e.preventDefault(); requestNavigate(aiProvidersOverviewPath()); }}>
           AI Providers
@@ -841,7 +849,7 @@ export function ResourceDetailView({
         </div>
       )}
 
-      <div className="ai-detail-grid">
+      <div className="ai-detail-grid ai-panel-enter" key={tab}>
         <div className="ai-card">
           <div className="ai-card-pad ai-section-header" style={{ paddingBottom: 0, marginBottom: 0 }}>
             <div>

@@ -60,11 +60,21 @@ describe('AI Providers subroutes and SPA allowlist', () => {
     assert.deepEqual(parseRoute('/ai-providers/connections/42/extra'), { page: 'not-found' });
   });
 
-  it('keeps routePresentation identity stable across query-only tab/filter changes', () => {
-    assert.equal(
-      routePresentation('/ai-providers/connections/42?tab=general').identity,
-      routePresentation('/ai-providers/connections/42?tab=permissions').identity,
-    );
+  it('keeps routePresentation identity stable across AI Providers tabs and subviews', () => {
+    const shared = '/ai-providers';
+    for (const path of [
+      '/ai-providers',
+      '/ai-providers/profiles',
+      '/ai-providers/connections',
+      '/ai-providers/models',
+      '/ai-providers/strategies',
+      '/ai-providers/connections/new',
+      '/ai-providers/connections/42',
+      '/ai-providers/connections/42?tab=general',
+      '/ai-providers/connections/42?tab=permissions',
+    ]) {
+      assert.equal(routePresentation(path).identity, shared, path);
+    }
     assert.equal(routePresentation('/ai-providers/connections/new').variant, 'monogram');
     assert.equal(routePresentation('/ai-providers/connections/42').variant, 'monogram');
     assert.equal(routePresentation('/ai-providers/connections').variant, 'relay');

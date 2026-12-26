@@ -886,13 +886,13 @@
   50% { opacity: 1; }
 }
 .ai-route-enter {
-  animation: ai-enter 190ms cubic-bezier(.2,.7,.2,1) both;
+  animation: ai-enter 130ms cubic-bezier(.2,.7,.2,1) both;
 }
 .ai-panel-enter {
-  animation: ai-panel-enter 150ms cubic-bezier(.2,.7,.2,1) both;
+  animation: ai-panel-enter 110ms cubic-bezier(.2,.7,.2,1) both;
 }
 .ai-tls-disclosure[open] > .ai-tls-body {
-  animation: ai-panel-enter 180ms cubic-bezier(.2,.7,.2,1) both;
+  animation: ai-panel-enter 130ms cubic-bezier(.2,.7,.2,1) both;
 }
 
 /* Responsive breakpoints: 1050px and 730px */
