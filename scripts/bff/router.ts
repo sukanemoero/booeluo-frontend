@@ -382,7 +382,8 @@ export function createMultiServiceBff(
     if (decision.kind === 'deny') { fail(res, 404, 'gateway_route_not_allowed'); return; }
     if (!validateCoreQuery(decision.route, query)) { fail(res, 400, 'invalid_parameter'); return; }
     const isUpload = decision.route.operation === 'create-ingestion';
-    if (!isUpload) {
+    const isJsonWrite = !isUpload && method !== 'GET' && method !== 'HEAD';
+    if (!isUpload && !isJsonWrite) {
       if (req.headers['transfer-encoding']) { fail(res, 411, 'length_required'); return; }
       if (req.headers['content-length'] && req.headers['content-length'] !== '0') { fail(res, 400, 'unexpected_body'); return; }
     }
@@ -408,6 +409,9 @@ export function createMultiServiceBff(
       extraHeaders['Idempotency-Key'] = idem;
       if (typeof req.headers['content-type'] === 'string') extraHeaders['Content-Type'] = req.headers['content-type'];
       if (typeof req.headers['content-length'] === 'string') extraHeaders['Content-Length'] = req.headers['content-length'];
+    } else if (isJsonWrite) {
+      if (typeof req.headers['content-type'] === 'string') extraHeaders['Content-Type'] = req.headers['content-type'];
+      if (typeof req.headers['content-length'] === 'string') extraHeaders['Content-Length'] = req.headers['content-length'];
     }
     const forwardWithCoreToken = (activeSession: SessionRecord) => {
       const token = store.getServiceToken(activeSession, 'core');
@@ -418,8 +422,8 @@ export function createMultiServiceBff(
       }
       proxyToTarget(config.core!, req, res, rawUrl, {
         bearerToken: token.token,
-        responseKind: decision.route.operation === 'get-post-original' ? 'media' : 'json',
-        bodyKind: isUpload ? 'upload' : 'none',
+        responseKind: decision.route.operation === 'get-post-original' || decision.route.operation === 'get-post-preview' ? 'media' : 'json',
+        bodyKind: isUpload ? 'upload' : (isJsonWrite ? 'json' : 'none'),
         extraHeaders,
       });
     };
@@ -458,7 +462,7 @@ export function createMultiServiceBff(
         core_endpoint: config.core?.url.origin ?? null,
         auth_configured: !!oidc,
         backend_audience_configured: !!config.oidc?.backendAudience,
-        admin_writes_enabled: config.adminWritesEnabled,
+        admin_writes_enabled: !!oidc || config.adminWritesEnabled,
       };
       if (method === 'HEAD') { res.writeHead(200, jsonHeaders); res.end(); return; }
       sendJson(res, 200, diag);
@@ -467,7 +471,9 @@ export function createMultiServiceBff(
     if (!config.backend) { fail(res, 503, 'backend_not_configured'); return; }
     const route = classifyGatewayRoute(method, pathname);
     if (!route) { fail(res, 404, 'gateway_route_not_allowed'); return; }
-    if ((route.access === 'admin' || route.operation === 'post-soft-delete' || route.operation === 'deletion-intent') && method !== 'GET' && method !== 'HEAD' && !config.adminWritesEnabled) {
+    // In integrated mode (OIDC configured), authoritative service permissions + CSRF
+    // replace the legacy global web_admin_writes switch.
+    if (!oidc && (route.access === 'admin' || route.operation === 'post-soft-delete' || route.operation === 'deletion-intent') && method !== 'GET' && method !== 'HEAD' && !config.adminWritesEnabled) {
       fail(res, 403, 'admin_writes_disabled');
       return;
     }

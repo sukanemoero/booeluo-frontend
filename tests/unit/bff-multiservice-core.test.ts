@@ -118,14 +118,14 @@ test('Backend outage preserves Core Registry reads and surfaces independent degr
     assert.equal(noScope.status, 403);
     assert.ok(noScope.body.includes('insufficient_scope'));
 
-    // Core BrowserSession+CSRF-only writes fail closed with 501 (never forwarded to Core!).
+    // Scope enforcement: core.registry.write endpoint rejects token lacking core.registry.write (and never forwards to Core).
     const writeRes = await rawRequest(bffPort, '/core/v1/resources', {
       method: 'POST',
-      headers: { Cookie: readCookie, Origin: origin, 'Content-Type': 'application/json', 'Content-Length': '2' },
+      headers: { Cookie: readCookie, Origin: origin, 'X-CSRF-Token': readOnly.session.csrfToken, 'Content-Type': 'application/json', 'Content-Length': '2' },
       body: '{}',
     });
-    assert.equal(writeRes.status, 501);
-    assert.ok(writeRes.body.includes('core_bearer_write_not_supported'));
+    assert.equal(writeRes.status, 403);
+    assert.ok(writeRes.body.includes('insufficient_scope'));
     assert.equal(coreWritesReceived, 0);
 
     // Backend workload execution-snapshot endpoint is NEVER exposed by Frontend BFF.

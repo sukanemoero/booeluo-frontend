@@ -1,0 +1,124 @@
+import type { ConfigDiagnostic } from './json-codec.ts';
+
+export type ConfigResourceKind = 'connection' | 'model' | 'profile' | 'strategy';
+
+const SECRET_KEYS = new Set(['api_key', 'secret', 'password', 'private_key', 'client_key', 'token', 'pem', 'authorization']);
+
+const ALLOWED_KEYS: Record<ConfigResourceKind, ReadonlySet<string>> = {
+  connection: new Set([
+    'schema_version', 'protocol', 'endpoint', 'credential_ref', 'credential_version',
+    'provider', 'dialect', 'auth', 'tls_policy_ref', 'tls_ca_ref', 'tls_client_cert_ref',
+    'tls_client_key_ref', 'tls_policy_version', 'endpoint_policy',
+    'connect_timeout_seconds', 'read_timeout_seconds', 'max_request_bytes',
+    'rate_limit_rpm', 'max_concurrency', 'budget_usd_daily', 'zero_data_retention',
+    'routing', 'capabilities', 'enabled',
+  ]),
+  model: new Set([
+    'schema_version', 'model_code', 'display_name', 'upstream_revision',
+    'capabilities', 'modalities', 'embedding_dimensions', 'context_window',
+    'max_output_tokens', 'default_params', 'pricing', 'vector_space_id',
+    'preprocessing_version', 'content_rating_contract',
+  ]),
+  profile: new Set(['schema_version', 'workflow_contract', 'workflow_version', 'overrides']),
+  strategy: new Set([
+    'semantics_version', 'timeout_seconds', 'max_attempts', 'selection',
+    'retry_backoff_ms', 'max_concurrency', 'budget_tokens',
+  ]),
+};
+
+function scanSecrets(obj: Record<string, unknown>, basePath: string, diags: ConfigDiagnostic[]): void {
+  for (const [k, v] of Object.entries(obj)) {
+    const p = `${basePath === '/' ? '' : basePath}/${k}`;
+    if (SECRET_KEYS.has(k.toLowerCase())) {
+      diags.push({
+        severity: 'error',
+        code: 'forbidden_secret_field',
+        message: `Secret field "${k}" is forbidden in configuration code. Use the dedicated credential upload panel.`,
+        path: p,
+      });
+    }
+    if (v && typeof v === 'object' && !Array.isArray(v)) {
+      scanSecrets(v as Record<string, unknown>, p, diags);
+    }
+  }
+}
+
+function isIntIn(v: unknown, min: number, max: number): boolean {
+  return typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
+}
+
+export function validateConfig(kind: ConfigResourceKind, settings: Record<string, unknown>): readonly ConfigDiagnostic[] {
+  const diags: ConfigDiagnostic[] = [];
+  scanSecrets(settings, '/', diags);
+
+  const allowed = ALLOWED_KEYS[kind];
+  for (const key of Object.keys(settings)) {
+    if (!allowed.has(key) && !SECRET_KEYS.has(key.toLowerCase())) {
+      diags.push({
+        severity: 'error',
+        code: 'unknown_property',
+        message: `Unknown property "${key}" for ${kind}.`,
+        path: `/${key}`,
+      });
+    }
+  }
+
+  if (kind === 'connection') {
+    const proto = settings.protocol;
+    if (proto !== 'https-json' && proto !== 'http-json') {
+      diags.push({ severity: 'error', code: 'invalid_enum', message: 'protocol must be "https-json" (or policy-approved "http-json").', path: '/protocol' });
+    }
+    if (typeof settings.endpoint !== 'string' || !/^https?:\/\/.+/.test(settings.endpoint)) {
+      diags.push({ severity: 'error', code: 'invalid_type', message: 'endpoint must be an absolute http(s) URL.', path: '/endpoint' });
+    }
+    if (proto === 'https-json') {
+      if (typeof settings.credential_ref !== 'string' || !/^security:[a-zA-Z0-9_-]{1,96}$/.test(settings.credential_ref)) {
+        diags.push({ severity: 'error', code: 'required', message: 'credential_ref matching security:<name> is required for https-json.', path: '/credential_ref' });
+      }
+    }
+    const hasCert = 'tls_client_cert_ref' in settings && settings.tls_client_cert_ref !== undefined;
+    const hasKey = 'tls_client_key_ref' in settings && settings.tls_client_key_ref !== undefined;
+    if (hasCert !== hasKey) {
+      diags.push({ severity: 'error', code: 'partial_mtls', message: 'tls_client_cert_ref and tls_client_key_ref must be set together.', path: '/tls_client_cert_ref' });
+    }
+    if ('read_timeout_seconds' in settings && !isIntIn(settings.read_timeout_seconds, 1, 120)) {
+      diags.push({ severity: 'error', code: 'range', message: 'read_timeout_seconds must be an integer between 1 and 120.', path: '/read_timeout_seconds' });
+    }
+    if ('connect_timeout_seconds' in settings && !isIntIn(settings.connect_timeout_seconds, 1, 30)) {
+      diags.push({ severity: 'error', code: 'range', message: 'connect_timeout_seconds must be an integer between 1 and 30.', path: '/connect_timeout_seconds' });
+    }
+    if ('credential_version' in settings && !isIntIn(settings.credential_version, 1, 1_000_000)) {
+      diags.push({ severity: 'error', code: 'range', message: 'credential_version must be an integer >= 1.', path: '/credential_version' });
+    }
+    if (proto === 'http-json' && (settings.credential_ref || settings.tls_ca_ref || hasCert || hasKey)) {
+      diags.push({ severity: 'error', code: 'insecure_http', message: 'http-json cannot carry credentials or TLS material.', path: '/protocol' });
+    }
+  } else if (kind === 'model') {
+    if (typeof settings.model_code !== 'string' || !/^[a-zA-Z0-9_./-]{1,120}$/.test(settings.model_code)) {
+      diags.push({ severity: 'error', code: 'required', message: 'model_code is required and must match [a-zA-Z0-9_./-]{1,120}.', path: '/model_code' });
+    }
+    if ('context_window' in settings && !isIntIn(settings.context_window, 1, 1_048_576)) {
+      diags.push({ severity: 'error', code: 'range', message: 'context_window must be an integer between 1 and 1048576.', path: '/context_window' });
+    }
+  } else if (kind === 'strategy') {
+    if (settings.semantics_version !== 1) {
+      diags.push({ severity: 'error', code: 'invalid_enum', message: 'semantics_version must be 1.', path: '/semantics_version' });
+    }
+    if (!isIntIn(settings.timeout_seconds, 1, 120)) {
+      diags.push({ severity: 'error', code: 'range', message: 'timeout_seconds must be an integer between 1 and 120.', path: '/timeout_seconds' });
+    }
+  }
+  return diags;
+}
+
+export function redactForExport(settings: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(settings)) {
+    if (SECRET_KEYS.has(k.toLowerCase())) continue;
+    if (k === 'credential_ref' || k === 'credential_version' || k.startsWith('tls_')) continue;
+    out[k] = v && typeof v === 'object' && !Array.isArray(v)
+      ? redactForExport(v as Record<string, unknown>)
+      : v;
+  }
+  return out;
+}

@@ -6,7 +6,7 @@ export type Route = {
   instanceId: string;
   postId: string;
 } | {
-  page: 'tags' | 'pools' | 'history' | 'upload' | 'search' | 'jobs' | 'system' | 'connection' | 'settings' | 'atlas' | 'review' | 'not-found' | 'home';
+  page: 'tags' | 'pools' | 'history' | 'upload' | 'search' | 'jobs' | 'ai-providers' | 'system' | 'connection' | 'settings' | 'atlas' | 'review' | 'not-found' | 'home';
 } | {
   page: 'graph';
   node: string;
@@ -39,7 +39,7 @@ export function parseRoute(location: string): Route {
       if (page === 'posts' || page === 'favorites')
         return { page, tags: (url.searchParams.get('tags') ?? '').slice(0, 1024) };
       if(page==='graph') return {page:'graph',node:(url.searchParams.get('node')??'').slice(0,36)};
-      if (page === 'atlas' || page === 'review' || page === 'tags' || page === 'pools' || page === 'history' || page === 'upload' || page === 'search' || page === 'jobs' || page === 'system' || page === 'settings')
+      if (page === 'atlas' || page === 'review' || page === 'tags' || page === 'pools' || page === 'history' || page === 'upload' || page === 'search' || page === 'jobs' || page === 'ai-providers' || page === 'system' || page === 'settings')
         return { page };
     }
     if (page === 'system' && parts.length === 2 && parts[1] === 'connection') return { page: 'connection' };

@@ -129,10 +129,10 @@ export function loadBffConfig(
     if (backendAudience !== null && backendAudience === coreAudience) {
       throw new Error('BOOELUO_OIDC_BACKEND_AUDIENCE must be distinct from BOOELUO_OIDC_CORE_AUDIENCE.');
     }
-    const scopesRaw = trimEnv(env, 'BOOELUO_OIDC_SCOPES') ?? trimEnv(env, 'BOOELUO_OIDC_CORE_SCOPES') ?? 'openid core-api-audience core.registry.read core.registry.use';
+    const scopesRaw = trimEnv(env, 'BOOELUO_OIDC_SCOPES') ?? trimEnv(env, 'BOOELUO_OIDC_CORE_SCOPES') ?? 'openid core-api-audience core.registry.read core.registry.use core.registry.write core.execution.delegate core.library.read core.library.write core.uploads.write core.accounts.admin';
     const scopes = scopesRaw.split(/\s+/).filter(Boolean);
     if (!scopes.includes('openid')) throw new Error('BOOELUO_OIDC_SCOPES must include openid.');
-    const backendScopesRaw = trimEnv(env, 'BOOELUO_OIDC_BACKEND_SCOPES') ?? 'openid backend-api-audience backend.jobs.read backend.jobs.write backend.jobs.admin';
+    const backendScopesRaw = trimEnv(env, 'BOOELUO_OIDC_BACKEND_SCOPES') ?? 'openid backend-api-audience backend.jobs.read backend.jobs.write backend.jobs.admin backend.admin';
     const backendScopes = backendScopesRaw.split(/\s+/).filter(Boolean);
     const requireAtJwt = (trimEnv(env, 'BOOELUO_OIDC_REQUIRE_AT_JWT') ?? '1') === '1';
     const authEp = trimEnv(env, 'BOOELUO_SECURITY_AUTH_URL');

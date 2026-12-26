@@ -1,22 +1,46 @@
 import type { HttpClient, Query } from '../../infrastructure/http/client.ts';
 import { array, bool, integer, invalidResponse, record, string } from '../../infrastructure/http/client.ts';
-import type { CoreCapabilities, CoreRegistryAPI, CoreResolution, CoreResource, CoreResourceKind, CoreResourceState, CoreRevisionSummary } from './contract.ts';
+import type {
+  CoreCapabilities,
+  CoreDependencyPermission,
+  CoreEffectivePermissions,
+  CoreGrantEntry,
+  CorePermission,
+  CorePermissionsList,
+  CorePrincipal,
+  CoreRegistryAPI,
+  CoreResolution,
+  CoreResource,
+  CoreResourceKind,
+  CoreResourceState,
+  CoreRevisionDetail,
+  CoreRevisionSummary,
+} from './contract.ts';
 
-const kinds: readonly CoreResourceKind[] = ['provider', 'model', 'profile', 'strategy'];
+const kinds: readonly CoreResourceKind[] = ['connection', 'model', 'profile', 'strategy'];
 const states: readonly CoreResourceState[] = ['draft', 'active', 'archived'];
+const perms: readonly CorePermission[] = ['view', 'use', 'edit', 'delete', 'share', 'manage'];
 
 function parseKind(value: unknown): CoreResourceKind {
   const v = string(value);
   if (!kinds.includes(v as CoreResourceKind)) return invalidResponse();
   return v as CoreResourceKind;
 }
-function parseState(value: unknown): CoreResourceState {
+function parsePerm(value: unknown): CorePermission {
   const v = string(value);
-  if (!states.includes(v as CoreResourceState)) return invalidResponse();
-  return v as CoreResourceState;
+  if (!perms.includes(v as CorePermission)) return invalidResponse();
+  return v as CorePermission;
 }
 function optionalString(value: unknown): string | null {
   return typeof value === 'string' && value.length > 0 ? value : null;
+}
+function deriveState(r: Record<string, unknown>, activeRevisionId: number | null): CoreResourceState {
+  if (typeof r.state === 'string' && states.includes(r.state as CoreResourceState)) {
+    return r.state as CoreResourceState;
+  }
+  if (optionalString(r.archived_at)) return 'archived';
+  if (activeRevisionId !== null) return 'active';
+  return 'draft';
 }
 function mapResource(raw: unknown): CoreResource {
   const r = record(raw);
@@ -27,9 +51,10 @@ function mapResource(raw: unknown): CoreResource {
     id,
     kind: parseKind(r.kind),
     name: string(r.name),
-    state: parseState(r.state),
+    state: deriveState(r, activeRevisionId),
     generation,
     activeRevisionId,
+    archivedAt: optionalString(r.archived_at),
     createdAt: optionalString(r.created_at),
     updatedAt: optionalString(r.updated_at),
   });
@@ -43,6 +68,18 @@ function mapRevisionSummary(raw: unknown, resourceId: number): CoreRevisionSumma
     createdAt: optionalString(r.created_at),
   });
 }
+function mapRevisionDetail(raw: unknown): CoreRevisionDetail {
+  const r = record(raw);
+  return Object.freeze({
+    id: integer(r.id),
+    resourceId: integer(r.resource_id),
+    kind: parseKind(r.kind),
+    createdAt: optionalString(r.created_at),
+    settings: Object.freeze({ ...(record(r.settings)) }),
+    dependencyId: r.dependency_id === null || r.dependency_id === undefined ? null : integer(r.dependency_id),
+    bindings: Object.freeze(Array.isArray(r.bindings) ? r.bindings.map(b => Object.freeze({ ...record(b) })) : []),
+  });
+}
 export function mapCoreCapabilities(raw: unknown): CoreCapabilities {
   const c = record(raw);
   if (c.version !== '1') return invalidResponse();
@@ -53,10 +90,14 @@ export function mapCoreCapabilities(raw: unknown): CoreCapabilities {
     registrySnapshots: bool(c.registry_snapshots),
     serviceDelegation: bool(c.service_delegation),
     ingestion: bool(c.ingestion),
+    ...(typeof c.registry_bearer_writes === 'boolean' ? { registryBearerWrites: c.registry_bearer_writes } : {}),
+    ...(typeof c.registry_acl_api === 'boolean' ? { registryAclApi: c.registry_acl_api } : {}),
+    ...(typeof c.library_api === 'boolean' ? { libraryApi: c.library_api } : {}),
+    ...(typeof c.execution_authz_check === 'boolean' ? { executionAuthzCheck: c.execution_authz_check } : {}),
   });
 }
 
-/** Strict typed Core OpenAPI 1.1.0 read client. Zero secrets or credential_ref projections. */
+/** Typed Core Registry client supporting reads, Bearer writes, ACL, and directory lookup. */
 export function createLiveCoreRegistryAPI(http: HttpClient): CoreRegistryAPI {
   return {
     async getCapabilities(context) {
@@ -87,6 +128,10 @@ export function createLiveCoreRegistryAPI(http: HttpClient): CoreRegistryAPI {
       const next = raw.next === null ? null : string(raw.next);
       return { items, next };
     },
+    async getRevision(id, revisionId, opts, context) {
+      const raw = await http.get(`/core/v1/resources/${id}/revisions/${revisionId}`, opts?.view ? { view: opts.view } : undefined, context);
+      return mapRevisionDetail(raw);
+    },
     async resolveActive(id, context): Promise<CoreResolution> {
       const raw = record(await http.get(`/core/v1/resources/${id}/resolution`, undefined, context));
       return Object.freeze({
@@ -94,6 +139,88 @@ export function createLiveCoreRegistryAPI(http: HttpClient): CoreRegistryAPI {
         revisionId: integer(raw.revision_id),
         kind: parseKind(raw.kind),
       });
+    },
+    async createResource(input, context) {
+      const raw = record(await http.request('POST', '/core/v1/resources', { json: input, ...(context ?? {}) }));
+      return { ...mapResource(raw), draftRevisionId: integer(raw.draft_revision_id) };
+    },
+    async createRevision(id, input, context) {
+      const raw = record(await http.request('POST', `/core/v1/resources/${id}/revisions`, { json: input, ...(context ?? {}) }));
+      return { ...mapResource(raw), draftRevisionId: integer(raw.draft_revision_id) };
+    },
+    async activateRevision(id, input, context) {
+      return mapResource(await http.request('POST', `/core/v1/resources/${id}/activation`, { json: input, ...(context ?? {}) }));
+    },
+    async archiveResource(id, input, context) {
+      return mapResource(await http.request('POST', `/core/v1/resources/${id}/archive`, { json: input, ...(context ?? {}) }));
+    },
+    async getPermissions(id, query, context): Promise<CorePermissionsList> {
+      const raw = record(await http.get(`/core/v1/resources/${id}/permissions`, query?.after ? { after: query.after } : undefined, context));
+      const items: CoreGrantEntry[] = array(raw.items).map(entry => {
+        const g = record(entry);
+        const pt = string(g.principal_type);
+        if (pt !== 'user' && pt !== 'group') return invalidResponse();
+        return Object.freeze({
+          id: integer(g.id),
+          principalType: pt,
+          principalId: integer(g.principal_id),
+          principalName: optionalString(g.principal_name),
+          permission: parsePerm(g.permission),
+        });
+      });
+      return Object.freeze({
+        resourceId: integer(raw.resource_id),
+        ownerId: integer(raw.owner_id),
+        ownerName: optionalString(raw.owner_name),
+        generation: integer(raw.generation),
+        items: Object.freeze(items),
+        next: raw.next === null ? null : string(raw.next),
+      });
+    },
+    async getEffectivePermissions(id, userId, context): Promise<CoreEffectivePermissions> {
+      const raw = record(await http.get(`/core/v1/resources/${id}/effective-permissions`, userId ? { user_id: String(userId) } : undefined, context));
+      const provRaw = record(raw.provenance);
+      const provenance: Record<string, readonly string[]> = {};
+      for (const [k, v] of Object.entries(provRaw)) {
+        provenance[k] = Object.freeze(array(v).map(string));
+      }
+      const deps: CoreDependencyPermission[] = array(raw.dependencies).map(entry => {
+        const d = record(entry);
+        return Object.freeze({
+          resourceId: d.resource_id === null || d.resource_id === undefined ? null : integer(d.resource_id),
+          revisionId: d.revision_id === null || d.revision_id === undefined ? null : integer(d.revision_id),
+          kind: parseKind(d.kind),
+          name: optionalString(d.name),
+          archived: bool(d.archived),
+          targetCanUse: bool(d.target_can_use),
+          visible: bool(d.visible),
+        });
+      });
+      return Object.freeze({
+        resourceId: integer(raw.resource_id),
+        userId: integer(raw.user_id),
+        active: bool(raw.active),
+        isOwner: bool(raw.is_owner),
+        effectivePermissions: Object.freeze(array(raw.effective_permissions).map(parsePerm)),
+        provenance: Object.freeze(provenance),
+        dependencies: Object.freeze(deps),
+      });
+    },
+    async patchPermissions(id, input, context) {
+      return mapResource(await http.request('PATCH', `/core/v1/resources/${id}/permissions`, { json: input, ...(context ?? {}) }));
+    },
+    async searchPrincipals(query, context): Promise<readonly CorePrincipal[]> {
+      const q: Query = {
+        ...(query?.q ? { q: query.q } : {}),
+        ...(query?.type ? { type: query.type } : {}),
+      };
+      const raw = record(await http.get('/core/v1/principals', q, context));
+      return Object.freeze(array(raw.items).map(entry => {
+        const p = record(entry);
+        const t = string(p.type);
+        if (t !== 'user' && t !== 'group') return invalidResponse();
+        return Object.freeze({ type: t, id: integer(p.id), name: string(p.name) });
+      }));
     },
   };
 }

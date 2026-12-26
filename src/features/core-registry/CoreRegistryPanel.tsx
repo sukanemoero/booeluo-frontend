@@ -4,7 +4,7 @@ import { Badge, EmptyState, Loading, Notice, OfflineState, PageHeader } from '..
 import { CompactToolbar, PropertyList, ResourceRow } from '../../shared/ui/Information.tsx';
 import type { CoreRegistryAPI, CoreResourceKind } from './contract.ts';
 
-const kindOptions: readonly (CoreResourceKind | 'all')[] = ['all', 'provider', 'model', 'profile', 'strategy'];
+const kindOptions: readonly (CoreResourceKind | 'all')[] = ['all', 'connection', 'model', 'profile', 'strategy'];
 
 export function CoreRegistryPanel({ api }: { api: CoreRegistryAPI | null }) {
   const [kind, setKind] = useState<CoreResourceKind | 'all'>('all');
