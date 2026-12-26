@@ -416,7 +416,7 @@ export function createMultiServiceBff(
     const forwardWithCoreToken = (activeSession: SessionRecord) => {
       const token = store.getServiceToken(activeSession, 'core');
       if (!token) { fail(res, 401, 'core_token_unavailable'); return; }
-      if (decision.route.requiredScope && token.scopes.length > 0 && !token.scopes.includes(decision.route.requiredScope)) {
+      if (decision.route.requiredScope && !token.scopes.includes(decision.route.requiredScope)) {
         fail(res, 403, 'insufficient_scope');
         return;
       }
@@ -515,6 +515,12 @@ export function createMultiServiceBff(
         const coreTok = store.getServiceToken(activeSession, 'core');
         if (coreTok) {
           extraHeaders['X-Core-Bearer-Token'] = coreTok.token;
+        }
+      }
+      if (/^\/v1\/jobs\/[^/]+\/execution-snapshot$/.test(pathname)) {
+        const coreTok = store.getServiceToken(activeSession, 'core');
+        if (coreTok) {
+          extraHeaders['X-Core-Delegation-Token'] = coreTok.token;
         }
       }
       proxyToTarget(config.backend!, req, res, rawUrl, {
