@@ -3,6 +3,7 @@ export * from './offline.ts';
 export * from './config.ts';
 export * from './queue.ts';
 export * from './live.ts';
+export * from './core-live.ts';
 export * from './live-queue.ts';
 export * from './capabilities.ts';
 

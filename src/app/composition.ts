@@ -3,12 +3,13 @@ import { capabilityContext, createCapabilityCatalog, createDeferredPorts } from 
 import { createUploadTransport } from '../infrastructure/http/upload.ts';
 import { createEventStreamTransport } from '../infrastructure/http/events.ts';
 import { createRecoveryAPI } from '../features/image-recovery/index.ts';
+import { createCredentialsAPI } from '../infrastructure/http/credentials.ts';
 import { createHttpClient, type AuthTransportOptions } from '../infrastructure/http/client.ts';
 import { AuthController, createLiveAuthSessionAPI } from '../features/auth/index.ts';
 import { createLiveCoreRegistryAPI } from '../features/core-registry/index.ts';
 import { createConnectionAPI } from '../features/connection/index.ts';
-import { createOfflineLibraryAPI, createLiveLibraryAPI, DeletionController,createFavoritedByAPI } from '../features/library/index.ts';
-import { createOfflineUploadAPI, createLiveUploadAPI, LiveUploadQueue, UploadQueue, reconnectQueueBlock } from '../features/upload/index.ts';
+import { createOfflineLibraryAPI, createLiveLibraryAPI, createCoreLibraryAPI, DeletionController,createFavoritedByAPI } from '../features/library/index.ts';
+import { createOfflineUploadAPI, createLiveUploadAPI, createCoreUploadAPI, LiveUploadQueue, UploadQueue, reconnectQueueBlock } from '../features/upload/index.ts';
 import { createOfflineSearchAPI, createLiveTextSearch } from '../features/search/index.ts';
 import { createOfflineAnalysisAPI, createLiveAnalysisRead, createAssetViewerRead,createKnowledgeCorrectionAPI } from '../features/analysis/index.ts';
 import { createOfflineJobsAPI, createOfflineJobEvents, createLiveJobsAPI, createLiveJobEvents, createJobMaintenanceAPI } from '../features/jobs/index.ts';
@@ -24,8 +25,11 @@ export function createScope(config: RuntimeConfig) {
   const auth = new AuthController(http && bffAuth ? createLiveAuthSessionAPI(http) : null, bffAuth, () => clearSessionScopedState());
   csrfReader = () => auth.getCsrfToken();
   const coreRegistry = http && config.dataSource.coreConfigured === true ? createLiveCoreRegistryAPI(http) : null;
+  const credentials = http && config.dataSource.coreConfigured === true ? createCredentialsAPI(authOptions) : null;
   const status = new StatusController(http ? createLiveSystemAPI(http, config.modules.system.checkTimeoutMs) : createOfflineSystemAPI(), config.modules.system.checkTimeoutMs, config.dataSource.mode);
-  const upload = http ? createLiveUploadAPI(http, createUploadTransport(authOptions)) : createOfflineUploadAPI();
+  const upload = http
+    ? (config.dataSource.coreConfigured === true ? createCoreUploadAPI(http, authOptions) : createLiveUploadAPI(http, createUploadTransport(authOptions)))
+    : createOfflineUploadAPI();
   const jobs = http ? createLiveJobsAPI(http) : createOfflineJobsAPI();
   const deferred = createDeferredPorts(http);
   const capabilities = createCapabilityCatalog(config, deferred);
@@ -39,14 +43,16 @@ export function createScope(config: RuntimeConfig) {
       if (item.transfer === 'awaiting_confirmation' || item.transfer === 'local_queued') queue.remove(item.id);
     }
   };
-  const library=http?createLiveLibraryAPI(http):createOfflineLibraryAPI();
+  const library = http
+    ? (config.dataSource.coreConfigured === true ? createCoreLibraryAPI(http) : createLiveLibraryAPI(http))
+    : createOfflineLibraryAPI();
   const deletion=http?new DeletionController(http,library,()=>capabilities.resolve(capabilityContext(config.dataSource.mode,status.getSnapshot()))['library.soft-delete']?.canInvoke===true):null;
   return {
     connection: config.dataSource.runtimeId && http ? createConnectionAPI(http) : null,
     connectionApplyBlock(): string | null {
       return reconnectQueueBlock(queue.getSnapshot()) ?? (deletion && Object.values(deletion.getSnapshot()).some(r => r.phase === 'pending' || r.phase === 'unknown') ? '目前分頁有尚未確認的刪除操作。請先完成對帳，再套用連線。' : null);
     },
-    config, auth, coreRegistry, status, queue, deferred, capabilities,
+    config, auth, coreRegistry, credentials, status, queue, deferred, capabilities,
     adminWrites: async () => { if(!http)return false; const v=await http.get('/v1/frontend/diagnostics'); return !!v && typeof v==='object' && 'admin_writes_enabled' in v && v.admin_writes_enabled===true; },
     recovery: http ? createRecoveryAPI(http) : null,
     operations: http ? createLiveOperationsAPI(http) : null,

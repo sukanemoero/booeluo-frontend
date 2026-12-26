@@ -3,7 +3,8 @@ import { useRequest } from '../../shared/use-request.ts';
 import { Badge, EmptyState, Loading, Notice, OfflineState, PageHeader } from '../../shared/ui/common.tsx';
 import { PropertyList, ResourceRow } from '../../shared/ui/Information.tsx';
 import { ConfigEditor } from '../../shared/config-editor/ConfigEditor.tsx';
-import { createDraftState, type ConfigDraftState } from '../../shared/config-editor/state.ts';
+import { createDraftState, updateCanonicalField, type ConfigDraftState } from '../../shared/config-editor/state.ts';
+import type { CredentialsAPI } from '../../infrastructure/http/credentials.ts';
 import type {
   CorePermission,
   CoreRegistryAPI,
@@ -26,17 +27,34 @@ function deriveTlsLabel(settings: Record<string, unknown>): string {
   return '系統 CA HTTPS（自動推導）';
 }
 
-export function AIProvidersWorkspace({ api }: { api: CoreRegistryAPI | null }) {
+export function AIProvidersWorkspace({
+  api,
+  credentials = null,
+}: {
+  api: CoreRegistryAPI | null;
+  credentials?: CredentialsAPI | null;
+}) {
   const [tab, setTab] = useState<WorkspaceTab>('overview');
   const [selected, setSelected] = useState<CoreResource | null>(null);
   const [draft, setDraft] = useState<ConfigDraftState | null>(null);
+  const [draftRevisionId, setDraftRevisionId] = useState<number | null>(null);
+  const [activateRevisionId, setActivateRevisionId] = useState<number | null>(null);
   const [newName, setNewName] = useState('');
   const [newKind, setNewKind] = useState<CoreResourceKind>('connection');
+  const [newDependencyId, setNewDependencyId] = useState('');
+  const [newBindingModelRevId, setNewBindingModelRevId] = useState('');
+  const [newBindingRole, setNewBindingRole] = useState('vision');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [principalQuery, setPrincipalQuery] = useState('');
   const [targetPrincipalId, setTargetPrincipalId] = useState('');
   const [targetPrincipalType, setTargetPrincipalType] = useState<'user' | 'group'>('user');
   const [selectedPerms, setSelectedPerms] = useState<readonly CorePermission[]>(['view', 'use']);
+
+  // Write-only transient credential/TLS inputs (never placed in ConfigEditor draft).
+  const [credApiKey, setCredApiKey] = useState('');
+  const [credCaPem, setCredCaPem] = useState('');
+  const [credClientCertPem, setCredClientCertPem] = useState('');
+  const [credClientKeyPem, setCredClientKeyPem] = useState('');
 
   const kindFilter: CoreResourceKind | undefined =
     tab === 'connections' ? 'connection' : tab === 'models' ? 'model' : tab === 'profiles' ? 'profile' : undefined;
@@ -45,6 +63,12 @@ export function AIProvidersWorkspace({ api }: { api: CoreRegistryAPI | null }) {
     useCallback(
       (signal: AbortSignal) => (api ? api.listResources(kindFilter ? { kind: kindFilter } : {}, { signal }) : Promise.resolve(null)),
       [api, kindFilter],
+    ),
+  );
+  const revisions = useRequest(
+    useCallback(
+      (signal: AbortSignal) => (api && selected ? api.listRevisions(selected.id, undefined, { signal }) : Promise.resolve(null)),
+      [api, selected],
     ),
   );
   const permissions = useRequest(
@@ -77,6 +101,8 @@ export function AIProvidersWorkspace({ api }: { api: CoreRegistryAPI | null }) {
 
   const openResource = async (item: CoreResource) => {
     setSelected(item);
+    setDraftRevisionId(null);
+    setActivateRevisionId(item.activeRevisionId);
     setStatusMsg(null);
     if (item.activeRevisionId !== null) {
       try {
@@ -101,37 +127,83 @@ export function AIProvidersWorkspace({ api }: { api: CoreRegistryAPI | null }) {
           : newKind === 'profile'
             ? { schema_version: 1, workflow_contract: 'vision_analysis', workflow_version: 1 }
             : { semantics_version: 1, timeout_seconds: 30 };
+
+    const depId = newDependencyId.trim() ? Number(newDependencyId.trim()) : null;
+    if ((newKind === 'model' || newKind === 'strategy') && (!depId || !Number.isInteger(depId) || depId < 1)) {
+      setStatusMsg(newKind === 'model' ? 'Model 必須指定有效的 Connection revision ID（dependency_id）。' : 'Strategy 必須指定有效的 Profile revision ID（dependency_id）。');
+      return;
+    }
+    const bindings: Record<string, unknown>[] = [];
+    if (newKind === 'profile') {
+      const mrev = Number(newBindingModelRevId.trim());
+      if (!Number.isInteger(mrev) || mrev < 1 || !/^[a-z][a-z0-9_]{0,31}$/.test(newBindingRole.trim())) {
+        setStatusMsg('Profile 必須至少綁定一個有效的 Model revision ID 與角色名稱。');
+        return;
+      }
+      bindings.push({ model_revision_id: mrev, role: newBindingRole.trim(), priority: 0, required: true });
+    }
     try {
-      const created = await api.createResource({ kind: newKind, name: newName.trim(), settings: defaultSettings });
+      const created = await api.createResource({
+        kind: newKind,
+        name: newName.trim(),
+        settings: defaultSettings,
+        ...(depId ? { dependency_id: depId } : {}),
+        ...(bindings.length > 0 ? { bindings } : {}),
+      });
       setNewName('');
+      setDraftRevisionId(created.draftRevisionId);
+      setActivateRevisionId(created.draftRevisionId);
       setStatusMsg(`已建立 ${created.kind}「${created.name}」（草稿修訂 #${created.draftRevisionId}）。`);
       list.refresh();
+      await openResource(created);
+      setDraftRevisionId(created.draftRevisionId);
+      setActivateRevisionId(created.draftRevisionId);
     } catch {
-      setStatusMsg('建立資源失敗，請確認權限與設定內容。');
+      setStatusMsg('建立資源失敗，請確認權限、相依 revision ID 與設定內容。');
     }
   };
 
   const handleSaveRevision = async () => {
     if (!selected || !draft || !draft.parseValid || draft.diagnostics.length > 0) return;
     setStatusMsg(null);
+    const depId = newDependencyId.trim() ? Number(newDependencyId.trim()) : null;
+    const bindings: Record<string, unknown>[] = [];
+    if (selected.kind === 'profile' && newBindingModelRevId.trim()) {
+      const mrev = Number(newBindingModelRevId.trim());
+      if (Number.isInteger(mrev) && mrev > 0 && /^[a-z][a-z0-9_]{0,31}$/.test(newBindingRole.trim())) {
+        bindings.push({ model_revision_id: mrev, role: newBindingRole.trim(), priority: 0, required: true });
+      }
+    }
     try {
-      const saved = await api.createRevision(selected.id, { generation: selected.generation, settings: draft.canonical });
+      const saved = await api.createRevision(selected.id, {
+        generation: selected.generation,
+        settings: draft.canonical,
+        ...(depId ? { dependency_id: depId } : {}),
+        ...(bindings.length > 0 ? { bindings } : {}),
+      });
       setSelected(saved);
+      setDraftRevisionId(saved.draftRevisionId);
+      setActivateRevisionId(saved.draftRevisionId);
       setStatusMsg(`已建立新修訂 #${saved.draftRevisionId}（尚未啟用）。`);
       list.refresh();
+      revisions.refresh();
     } catch {
-      setStatusMsg('儲存修訂失敗，可能是版本衝突（CAS）或權限不足。');
+      setStatusMsg('儲存修訂失敗，可能是版本衝突（CAS）、相依資源或權限不足。');
     }
   };
 
   const handleActivate = async () => {
-    if (!selected || selected.activeRevisionId === null) return;
+    const targetRev = activateRevisionId ?? draftRevisionId ?? selected?.activeRevisionId ?? null;
+    if (!selected || targetRev === null) return;
     setStatusMsg(null);
     try {
-      const active = await api.activateRevision(selected.id, { generation: selected.generation, revision_id: selected.activeRevisionId });
+      const active = await api.activateRevision(selected.id, { generation: selected.generation, revision_id: targetRev });
       setSelected(active);
+      setDraftRevisionId(null);
+      setActivateRevisionId(active.activeRevisionId);
       setStatusMsg(`已啟用修訂 #${active.activeRevisionId}。`);
       list.refresh();
+      revisions.refresh();
     } catch {
       setStatusMsg('啟用失敗，請確認權限與相依資源狀態。');
     }
@@ -148,6 +220,40 @@ export function AIProvidersWorkspace({ api }: { api: CoreRegistryAPI | null }) {
     } catch {
       setStatusMsg('封存失敗，請確認 delete 權限。');
     }
+  };
+
+  const handleUploadCredential = async () => {
+    if (!selected || !draft || !credentials) return;
+    const rawRef = typeof draft.canonical.credential_ref === 'string' ? draft.canonical.credential_ref : '';
+    const credName = rawRef.startsWith('security:') ? rawRef.slice('security:'.length) : '';
+    if (!credName || !/^[a-zA-Z0-9_-]{1,64}$/.test(credName)) {
+      setStatusMsg('請先在連線設定填寫有效的 credential_ref（例：security:openai-main）。');
+      return;
+    }
+    setStatusMsg(null);
+    try {
+      const result = await credentials.upload({
+        name: credName,
+        resourceId: selected.id,
+        apiKey: credApiKey,
+        customCaPem: credCaPem,
+        clientCertPem: credClientCertPem,
+        clientKeyPem: credClientKeyPem,
+      });
+      setCredApiKey('');
+      setCredCaPem('');
+      setCredClientCertPem('');
+      setCredClientKeyPem('');
+      setDraft(updateCanonicalField(draft, 'credential_version', result.credentialVersion));
+      setStatusMsg(`憑證已安全儲存至 OpenBao（${result.credentialRef} v${result.credentialVersion}）。請儲存並啟用新修訂以套用此版本。`);
+    } catch {
+      setStatusMsg('憑證上傳失敗（需具備此連線的 edit 或 manage 權限，且 CA/mTLS 格式須有效）。');
+    }
+  };
+
+  const handleReadFile = async (file: File | undefined, setter: (v: string) => void) => {
+    if (!file) { setter(''); return; }
+    setter(await file.text());
   };
 
   const handleApplyGrant = async (action: 'grant' | 'revoke') => {
@@ -199,7 +305,7 @@ export function AIProvidersWorkspace({ api }: { api: CoreRegistryAPI | null }) {
             role="tab"
             aria-selected={tab === key}
             className={`button small-button ${tab === key ? 'primary' : ''}`}
-            onClick={() => { setTab(key); setSelected(null); setDraft(null); }}
+            onClick={() => { setTab(key); setSelected(null); setDraft(null); setDraftRevisionId(null); setActivateRevisionId(null); }}
           >
             {label}
           </button>
@@ -223,6 +329,18 @@ export function AIProvidersWorkspace({ api }: { api: CoreRegistryAPI | null }) {
           <label>
             名稱 <input type="text" value={newName} onChange={e => setNewName(e.target.value)} placeholder="例：openai-main" />
           </label>
+          {(newKind === 'model' || newKind === 'strategy') && (
+            <label>
+              相依 Revision ID（dependency_id）{' '}
+              <input type="text" value={newDependencyId} onChange={e => setNewDependencyId(e.target.value)} placeholder={newKind === 'model' ? 'Connection revision ID' : 'Profile revision ID'} />
+            </label>
+          )}
+          {newKind === 'profile' && (
+            <>
+              <label>角色 <input type="text" value={newBindingRole} onChange={e => setNewBindingRole(e.target.value)} placeholder="vision" /></label>
+              <label>Model Revision ID <input type="text" value={newBindingModelRevId} onChange={e => setNewBindingModelRevId(e.target.value)} placeholder="Model revision ID" /></label>
+            </>
+          )}
           <button type="button" className="button" onClick={handleCreate}>建立草稿</button>
         </div>
       </section>
@@ -253,18 +371,39 @@ export function AIProvidersWorkspace({ api }: { api: CoreRegistryAPI | null }) {
           <h3>{selected.name}（{selected.kind} · #{selected.id}）</h3>
           <div className="compact-toolbar">
             <button type="button" className="button small-button" disabled={!draft.parseValid || draft.diagnostics.length > 0} onClick={handleSaveRevision}>儲存為新修訂</button>
-            <button type="button" className="button small-button" disabled={selected.activeRevisionId === null} onClick={handleActivate}>啟用修訂</button>
+            <label>
+              目標修訂{' '}
+              <select
+                value={activateRevisionId ?? ''}
+                onChange={e => setActivateRevisionId(e.target.value ? Number(e.target.value) : null)}
+              >
+                {draftRevisionId !== null && <option value={draftRevisionId}>#{draftRevisionId}（新草稿）</option>}
+                {(revisions.data?.items ?? []).filter(r => r.id !== draftRevisionId).map(r => (
+                  <option key={r.id} value={r.id}>#{r.id}{r.id === selected.activeRevisionId ? '（目前啟用）' : ''}</option>
+                ))}
+              </select>
+            </label>
+            <button type="button" className="button small-button" disabled={(activateRevisionId ?? draftRevisionId) === null} onClick={handleActivate}>啟用選定修訂</button>
             <button type="button" className="button small-button" onClick={handleArchive}>封存資源</button>
           </div>
 
           {selected.kind === 'connection' && (
             <div className="panel panel-body">
-              <h4>連線傳輸與認證（自動推導 TLS）</h4>
+              <h4>連線傳輸與憑證（自動推導 TLS，write-only 上傳至 OpenBao）</h4>
               <PropertyList items={[
                 ['推導 TLS 模式', deriveTlsLabel(draft.canonical)],
                 ['憑證參照（不含明文）', typeof draft.canonical.credential_ref === 'string' ? draft.canonical.credential_ref : '未設定'],
+                ['目前釘選版本', typeof draft.canonical.credential_version === 'number' ? `v${draft.canonical.credential_version}` : '未設定'],
               ]} />
-              <p className="small muted">API Key、CA 憑證與用戶端憑證/私鑰請透過獨立的 write-only 憑證上傳流程送交 Security/OpenBao；明文金鑰不會出現在 JSON/YAML 編輯器或匯出內容中。</p>
+              <div className="form-grid">
+                <label>API Key（write-only，不會回讀）<input type="password" autoComplete="off" value={credApiKey} onChange={e => setCredApiKey(e.target.value)} /></label>
+                <label>自訂 CA 憑證（PEM）<input type="file" accept=".pem,.crt" onChange={e => void handleReadFile(e.target.files?.[0], setCredCaPem)} /></label>
+                <label>用戶端憑證（mTLS Client Cert PEM）<input type="file" accept=".pem,.crt" onChange={e => void handleReadFile(e.target.files?.[0], setCredClientCertPem)} /></label>
+                <label>用戶端私鑰（mTLS Client Key PEM）<input type="file" accept=".pem,.key" onChange={e => void handleReadFile(e.target.files?.[0], setCredClientKeyPem)} /></label>
+              </div>
+              <button type="button" className="button small-button" disabled={!credentials} onClick={() => void handleUploadCredential()}>
+                上傳／輪替憑證（綁定資源 #{selected.id}）
+              </button>
             </div>
           )}
 

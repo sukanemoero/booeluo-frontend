@@ -37,10 +37,13 @@ const humanObservation = new RegExp('^/v1/assets/' + uuid + '/observations$');
 const snapshotRebuild = new RegExp('^/v1/assets/' + uuid + '/snapshot/rebuild$');
 const favoritedBy = new RegExp('^/v1/booru/posts/' + post + '/favorites$');
 const jobAction = new RegExp('^/v1/jobs/' + uuid + '/(?:retry|cancel)$');
+const credMeta = /^\/v1\/credentials\/[a-zA-Z0-9_-]{1,64}\/metadata$/;
+const credWrite = /^\/v1\/credentials\/[a-zA-Z0-9_-]{1,64}(?:\/revoke)?$/;
 export function classifyGatewayRoute(method: string, pathname: string): GatewayRoute | null {
   const managedAI=managedAIRoute(method,pathname);
   if(managedAI)return {access:'admin',response:'json',body:managedAI.body,managedAI};
   if (method === 'GET' || method === 'HEAD') {
+    if (credMeta.test(pathname)) return { access: 'client', response: 'json', body: 'none', operation: 'ops-read' };
     if (pathname === '/health/live' || pathname === '/health/ready') return { access: 'public', response: 'json', body: 'none' };
     if (favoritedBy.test(pathname)) return {access:'client',response:'json',body:'none',operation:'ops-read'};
     if (graphRead.test(pathname)) return { access:'client', response:'json', body:'none', operation:'graph-read' };
@@ -62,6 +65,7 @@ export function classifyGatewayRoute(method: string, pathname: string): GatewayR
   if (method === 'DELETE' && transfer.test(pathname)) return {access:'client',response:'json',body:'none',operation:'transfer'};
   if (method === 'PATCH' && metadata.test(pathname)) return {access:'client',response:'json',body:'json',operation:'metadata'};
   if (method === 'POST') {
+    if (credWrite.test(pathname)) return { access: 'client', response: 'json', body: 'json' };
     if(snapshotRebuild.test(pathname))return {access:'admin',response:'json',body:'none',operation:'snapshot-rebuild'};
     if(humanObservation.test(pathname))return {access:'admin',response:'json',body:'json',operation:'admin-write'};
     if (pathname==='/v1/lifecycle/scan'||writebackPlan.test(pathname))return {access:'admin',response:'json',body:'none',operation:'admin-write'};

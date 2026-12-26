@@ -506,11 +506,22 @@ export function createMultiServiceBff(
         fail(res, config.oidc?.backendAudience ? 401 : 503, config.oidc?.backendAudience ? 'backend_token_unavailable' : 'backend_audience_unavailable');
         return;
       }
+      const extraHeaders: Record<string, string> = { ...body.headers };
+      if (pathname.startsWith('/v1/credentials/')) {
+        const resId = req.headers['x-core-resource-id'];
+        if (typeof resId === 'string' && /^[1-9][0-9]{0,18}$/.test(resId)) {
+          extraHeaders['X-Core-Resource-Id'] = resId;
+        }
+        const coreTok = store.getServiceToken(activeSession, 'core');
+        if (coreTok) {
+          extraHeaders['X-Core-Bearer-Token'] = coreTok.token;
+        }
+      }
       proxyToTarget(config.backend!, req, res, rawUrl, {
         bearerToken: token.token,
         responseKind: route.response,
         bodyKind: route.body,
-        extraHeaders: body.headers,
+        extraHeaders,
         ...(route.managedAI ? { managedAIResponseKind: route.managedAI.response, secretRedactions: [token.token] } : {}),
       });
     };
