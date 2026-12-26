@@ -66,12 +66,28 @@ export type Job = Readonly<{
 }>;
 export type JobEvent = Readonly<{ jobId: string; seq: number; kind: 'changed' | 'resync_required' | 'end' }>;
 export type JobStreamStatus = 'offline' | 'connecting' | 'connected' | 'resync_required' | 'closed';
+export type ExecutionSnapshotReceipt = Readonly<{
+  jobId: string;
+  persisted: boolean;
+  coreResourceId?: number;
+  coreRevisionId?: number;
+  snapshotId?: string;
+  grantJti?: string;
+  persistedAt?: string;
+  credentialRefs?: readonly string[];
+}>;
 export interface JobsAPI {
   listJobs(query: PageRequest & { state?: JobState; assetId?: string; revision?: number }, context?: RequestContext): Promise<Page<Job>>;
   getJob(id: string, context?: RequestContext): Promise<Job>;
   listFailures(id: string, query: { after?: number; limit: number }, context?: RequestContext): Promise<FailurePage>;
   requestRetry(id: string, context?: RequestContext): Promise<MutationOutcome<Job>>;
   requestCancel(id: string, context?: RequestContext): Promise<MutationOutcome<Job>>;
+  getExecutionSnapshot?(id: string, context?: RequestContext): Promise<ExecutionSnapshotReceipt>;
+  redeemExecutionSnapshot?(
+    id: string,
+    input: { coreResourceId: number; coreRevisionId: number; subjectToken?: string },
+    context?: RequestContext,
+  ): Promise<ExecutionSnapshotReceipt>;
 }
 export interface JobEvents {
   subscribe(scope: { jobId: string; afterCursor: string | null }, onEvent: (event: JobEvent) => void, onStatus: (status: JobStreamStatus) => void): Unsubscribe;

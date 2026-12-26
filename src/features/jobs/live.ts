@@ -67,5 +67,41 @@ export function createLiveJobsAPI(http: JsonClient): JobsAPI {
     },
     requestRetry: (id, context) => action(id, 'retry', context),
     requestCancel: (id, context) => action(id, 'cancel', context),
+    async getExecutionSnapshot(id, context) {
+      const safeId = uuid(id);
+      const v = record(await http.get('/v1/jobs/' + safeId + '/execution-snapshot', undefined, context));
+      return {
+        jobId: uuid(v.job_id),
+        persisted: v.persisted === true,
+        ...(typeof v.core_resource_id === 'number' ? { coreResourceId: v.core_resource_id } : {}),
+        ...(typeof v.core_revision_id === 'number' ? { coreRevisionId: v.core_revision_id } : {}),
+        ...(typeof v.snapshot_id === 'string' ? { snapshotId: v.snapshot_id } : {}),
+        ...(typeof v.grant_jti === 'string' ? { grantJti: v.grant_jti } : {}),
+        ...(typeof v.persisted_at === 'string' ? { persistedAt: v.persisted_at } : {}),
+        ...(Array.isArray(v.credential_refs) ? { credentialRefs: v.credential_refs.map(String) } : {}),
+      };
+    },
+    async redeemExecutionSnapshot(id, input, context) {
+      const safeId = uuid(id);
+      if (!Number.isSafeInteger(input.coreResourceId) || input.coreResourceId < 1 || !Number.isSafeInteger(input.coreRevisionId) || input.coreRevisionId < 1) {
+        throw new AppError('validation', '無效的 Core 資源或修訂 ID。');
+      }
+      const body: Record<string, unknown> = {
+        core_resource_id: input.coreResourceId,
+        core_revision_id: input.coreRevisionId,
+        ...(input.subjectToken ? { subject_token: input.subjectToken } : {}),
+      };
+      const v = record(await http.post('/v1/jobs/' + safeId + '/execution-snapshot', body, context));
+      return {
+        jobId: uuid(v.job_id),
+        persisted: v.persisted === true,
+        ...(typeof v.core_resource_id === 'number' ? { coreResourceId: v.core_resource_id } : {}),
+        ...(typeof v.core_revision_id === 'number' ? { coreRevisionId: v.core_revision_id } : {}),
+        ...(typeof v.snapshot_id === 'string' ? { snapshotId: v.snapshot_id } : {}),
+        ...(typeof v.grant_jti === 'string' ? { grantJti: v.grant_jti } : {}),
+        ...(typeof v.persisted_at === 'string' ? { persistedAt: v.persisted_at } : {}),
+        ...(Array.isArray(v.credential_refs) ? { credentialRefs: v.credential_refs.map(String) } : {}),
+      };
+    },
   };
 }
