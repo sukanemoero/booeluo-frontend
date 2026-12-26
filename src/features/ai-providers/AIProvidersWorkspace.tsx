@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import { useRequest } from '../../shared/use-request.ts';
 import { Badge, EmptyState, Loading, Notice, OfflineState, PageHeader } from '../../shared/ui/common.tsx';
-import { CompactToolbar, PropertyList, ResourceRow } from '../../shared/ui/Information.tsx';
+import { PropertyList, ResourceRow } from '../../shared/ui/Information.tsx';
 import { ConfigEditor } from '../../shared/config-editor/ConfigEditor.tsx';
 import { createDraftState, type ConfigDraftState } from '../../shared/config-editor/state.ts';
 import type {

@@ -1,4 +1,4 @@
-import type { HttpClient, Query } from '../../infrastructure/http/client.ts';
+import type { Query, WritableJsonClient } from '../../infrastructure/http/client.ts';
 import { array, bool, integer, invalidResponse, record, string } from '../../infrastructure/http/client.ts';
 import type {
   CoreCapabilities,
@@ -98,7 +98,7 @@ export function mapCoreCapabilities(raw: unknown): CoreCapabilities {
 }
 
 /** Typed Core Registry client supporting reads, Bearer writes, ACL, and directory lookup. */
-export function createLiveCoreRegistryAPI(http: HttpClient): CoreRegistryAPI {
+export function createLiveCoreRegistryAPI(http: WritableJsonClient): CoreRegistryAPI {
   return {
     async getCapabilities(context) {
       return mapCoreCapabilities(await http.get('/core/v1/capabilities', undefined, context));
@@ -141,18 +141,18 @@ export function createLiveCoreRegistryAPI(http: HttpClient): CoreRegistryAPI {
       });
     },
     async createResource(input, context) {
-      const raw = record(await http.request('POST', '/core/v1/resources', { json: input, ...(context ?? {}) }));
+      const raw = record(await http.post('/core/v1/resources', input, context));
       return { ...mapResource(raw), draftRevisionId: integer(raw.draft_revision_id) };
     },
     async createRevision(id, input, context) {
-      const raw = record(await http.request('POST', `/core/v1/resources/${id}/revisions`, { json: input, ...(context ?? {}) }));
+      const raw = record(await http.post(`/core/v1/resources/${id}/revisions`, input, context));
       return { ...mapResource(raw), draftRevisionId: integer(raw.draft_revision_id) };
     },
     async activateRevision(id, input, context) {
-      return mapResource(await http.request('POST', `/core/v1/resources/${id}/activation`, { json: input, ...(context ?? {}) }));
+      return mapResource(await http.post(`/core/v1/resources/${id}/activation`, input, context));
     },
     async archiveResource(id, input, context) {
-      return mapResource(await http.request('POST', `/core/v1/resources/${id}/archive`, { json: input, ...(context ?? {}) }));
+      return mapResource(await http.post(`/core/v1/resources/${id}/archive`, input, context));
     },
     async getPermissions(id, query, context): Promise<CorePermissionsList> {
       const raw = record(await http.get(`/core/v1/resources/${id}/permissions`, query?.after ? { after: query.after } : undefined, context));
@@ -207,7 +207,7 @@ export function createLiveCoreRegistryAPI(http: HttpClient): CoreRegistryAPI {
       });
     },
     async patchPermissions(id, input, context) {
-      return mapResource(await http.request('PATCH', `/core/v1/resources/${id}/permissions`, { json: input, ...(context ?? {}) }));
+      return mapResource(await http.patch(`/core/v1/resources/${id}/permissions`, input, context));
     },
     async searchPrincipals(query, context): Promise<readonly CorePrincipal[]> {
       const q: Query = {
