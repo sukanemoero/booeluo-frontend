@@ -42,8 +42,10 @@ export function AIProvidersWorkspace({
   const [newName, setNewName] = useState('');
   const [newKind, setNewKind] = useState<CoreResourceKind>('connection');
   const [newDependencyId, setNewDependencyId] = useState('');
+  const [editDependencyId, setEditDependencyId] = useState('');
   const [newBindingModelRevId, setNewBindingModelRevId] = useState('');
   const [newBindingRole, setNewBindingRole] = useState('vision');
+  const [editBindings, setEditBindings] = useState<Array<{ role: string; model_revision_id: string; priority: number; required: boolean }>>([]);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [principalQuery, setPrincipalQuery] = useState('');
   const [targetPrincipalId, setTargetPrincipalId] = useState('');
@@ -103,11 +105,22 @@ export function AIProvidersWorkspace({
     setSelected(item);
     setDraftRevisionId(null);
     setActivateRevisionId(item.activeRevisionId);
+    setEditDependencyId('');
+    setEditBindings([]);
     setStatusMsg(null);
     if (item.activeRevisionId !== null) {
       try {
         const rev = await api.getRevision(item.id, item.activeRevisionId, { view: 'editor' });
         setDraft(createDraftState(item.kind, { ...rev.settings }));
+        setEditDependencyId(rev.dependencyId !== null ? String(rev.dependencyId) : '');
+        setEditBindings(
+          rev.bindings.map(b => ({
+            role: typeof b.role === 'string' ? b.role : 'vision',
+            model_revision_id: b.model_revision_id !== undefined ? String(b.model_revision_id) : '',
+            priority: typeof b.priority === 'number' ? b.priority : 0,
+            required: b.required !== false,
+          })),
+        );
         return;
       } catch {
         // Fallback to empty draft if caller lacks edit permission
@@ -166,12 +179,26 @@ export function AIProvidersWorkspace({
   const handleSaveRevision = async () => {
     if (!selected || !draft || !draft.parseValid || draft.diagnostics.length > 0) return;
     setStatusMsg(null);
-    const depId = newDependencyId.trim() ? Number(newDependencyId.trim()) : null;
+    const depRaw = editDependencyId.trim() || newDependencyId.trim();
+    const depId = depRaw ? Number(depRaw) : null;
     const bindings: Record<string, unknown>[] = [];
-    if (selected.kind === 'profile' && newBindingModelRevId.trim()) {
-      const mrev = Number(newBindingModelRevId.trim());
-      if (Number.isInteger(mrev) && mrev > 0 && /^[a-z][a-z0-9_]{0,31}$/.test(newBindingRole.trim())) {
-        bindings.push({ model_revision_id: mrev, role: newBindingRole.trim(), priority: 0, required: true });
+    if (selected.kind === 'profile') {
+      for (const b of editBindings) {
+        const mrev = Number(b.model_revision_id.trim());
+        if (!Number.isInteger(mrev) || mrev < 1 || !/^[a-z][a-z0-9_]{0,31}$/.test(b.role.trim())) {
+          setStatusMsg('Profile bindings 包含無效的角色名稱或 Model revision ID。');
+          return;
+        }
+        bindings.push({
+          model_revision_id: mrev,
+          role: b.role.trim(),
+          priority: Number.isInteger(b.priority) ? b.priority : 0,
+          required: b.required,
+        });
+      }
+      if (bindings.length === 0) {
+        setStatusMsg('Profile 修訂必須保留至少一個 Model binding。');
+        return;
       }
     }
     try {
@@ -408,6 +435,38 @@ export function AIProvidersWorkspace({
           )}
 
           <ConfigEditor state={draft} onChange={setDraft} />
+
+          {(selected.kind === 'model' || selected.kind === 'strategy') && (
+            <div className="panel panel-body">
+              <h4>相依修訂（dependency_id）</h4>
+              <label>
+                {selected.kind === 'model' ? 'Connection Revision ID' : 'Profile Revision ID'}{' '}
+                <input type="text" value={editDependencyId} onChange={e => setEditDependencyId(e.target.value)} />
+              </label>
+            </div>
+          )}
+
+          {selected.kind === 'profile' && (
+            <div className="panel panel-body">
+              <h4>Workflow Model Bindings（完整保留多筆綁定）</h4>
+              {editBindings.map((b, idx) => (
+                <div key={idx} className="compact-toolbar">
+                  <label>角色 <input type="text" value={b.role} onChange={e => setEditBindings(prev => prev.map((x, i) => i === idx ? { ...x, role: e.target.value } : x))} /></label>
+                  <label>Model Rev ID <input type="text" value={b.model_revision_id} onChange={e => setEditBindings(prev => prev.map((x, i) => i === idx ? { ...x, model_revision_id: e.target.value } : x))} /></label>
+                  <label>Priority <input type="number" min={0} max={1000} value={b.priority} onChange={e => setEditBindings(prev => prev.map((x, i) => i === idx ? { ...x, priority: Number(e.target.value) || 0 } : x))} /></label>
+                  <label><input type="checkbox" checked={b.required} onChange={e => setEditBindings(prev => prev.map((x, i) => i === idx ? { ...x, required: e.target.checked } : x))} /> required</label>
+                  <button type="button" className="button small-button" onClick={() => setEditBindings(prev => prev.filter((_, i) => i !== idx))}>移除</button>
+                </div>
+              ))}
+              <button
+                type="button"
+                className="button small-button"
+                onClick={() => setEditBindings(prev => [...prev, { role: 'vision', model_revision_id: '', priority: prev.length, required: true }])}
+              >
+                新增 Model Binding
+              </button>
+            </div>
+          )}
 
           <div className="panel panel-body">
             <h4>資源共享與權限（Owner / Users / Groups）</h4>
