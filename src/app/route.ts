@@ -1,3 +1,11 @@
+export type AIProvidersSection = 'connections' | 'models' | 'profiles' | 'strategies';
+export type AIProvidersDetailTab = 'general' | 'advanced' | 'permissions' | 'revisions';
+export type AIProvidersFilterState = '' | 'draft' | 'active' | 'archived';
+
+const AI_SECTIONS: readonly AIProvidersSection[] = ['connections', 'models', 'profiles', 'strategies'];
+const AI_DETAIL_TABS: readonly AIProvidersDetailTab[] = ['general', 'advanced', 'permissions', 'revisions'];
+const AI_STATES: readonly AIProvidersFilterState[] = ['', 'draft', 'active', 'archived'];
+
 export type Route = {
   page: 'posts' | 'favorites';
   tags: string;
@@ -6,7 +14,27 @@ export type Route = {
   instanceId: string;
   postId: string;
 } | {
-  page: 'tags' | 'pools' | 'history' | 'upload' | 'search' | 'jobs' | 'ai-providers' | 'system' | 'connection' | 'settings' | 'atlas' | 'review' | 'not-found' | 'home';
+  page: 'tags' | 'pools' | 'history' | 'upload' | 'search' | 'jobs' | 'system' | 'connection' | 'settings' | 'atlas' | 'review' | 'not-found' | 'home';
+} | {
+  page: 'ai-providers';
+  view: 'overview';
+} | {
+  page: 'ai-providers';
+  view: 'list';
+  section: AIProvidersSection;
+  q: string;
+  state: AIProvidersFilterState;
+} | {
+  page: 'ai-providers';
+  view: 'new';
+  section: AIProvidersSection;
+  tab: 'general' | 'advanced';
+} | {
+  page: 'ai-providers';
+  view: 'detail';
+  section: AIProvidersSection;
+  id: number;
+  tab: AIProvidersDetailTab;
 } | {
   page: 'graph';
   node: string;
@@ -26,6 +54,11 @@ export type Route = {
   assetId: string;
   revision: number;
 };
+
+function parseAISection(value: string | undefined): AIProvidersSection | null {
+  return value && AI_SECTIONS.includes(value as AIProvidersSection) ? (value as AIProvidersSection) : null;
+}
+
 export function parseRoute(location: string): Route {
   try {
     const url = new URL(location, 'https://frontend.invalid');
@@ -35,11 +68,42 @@ export function parseRoute(location: string): Route {
     if (parts.length === 0)
       return { page: 'home' };
     const page = parts[0];
+    if (page === 'ai-providers') {
+      if (parts.length === 1) {
+        return { page: 'ai-providers', view: 'overview' };
+      }
+      const section = parseAISection(parts[1]);
+      if (!section) return { page: 'not-found' };
+      if (parts.length === 2) {
+        const rawQ = url.searchParams.get('q') ?? '';
+        const q = rawQ.slice(0, 120);
+        const rawState = url.searchParams.get('state') ?? '';
+        const state: AIProvidersFilterState = AI_STATES.includes(rawState as AIProvidersFilterState)
+          ? (rawState as AIProvidersFilterState)
+          : '';
+        return { page: 'ai-providers', view: 'list', section, q, state };
+      }
+      if (parts.length === 3) {
+        if (parts[2] === 'new') {
+          const rawTab = url.searchParams.get('tab');
+          const tab: 'general' | 'advanced' = rawTab === 'advanced' ? 'advanced' : 'general';
+          return { page: 'ai-providers', view: 'new', section, tab };
+        }
+        if (/^[1-9][0-9]{0,15}$/.test(parts[2] ?? '') && Number.isSafeInteger(Number(parts[2]))) {
+          const rawTab = url.searchParams.get('tab') ?? 'general';
+          const tab: AIProvidersDetailTab = AI_DETAIL_TABS.includes(rawTab as AIProvidersDetailTab)
+            ? (rawTab as AIProvidersDetailTab)
+            : 'general';
+          return { page: 'ai-providers', view: 'detail', section, id: Number(parts[2]), tab };
+        }
+      }
+      return { page: 'not-found' };
+    }
     if (parts.length === 1) {
       if (page === 'posts' || page === 'favorites')
         return { page, tags: (url.searchParams.get('tags') ?? '').slice(0, 1024) };
       if(page==='graph') return {page:'graph',node:(url.searchParams.get('node')??'').slice(0,36)};
-      if (page === 'atlas' || page === 'review' || page === 'tags' || page === 'pools' || page === 'history' || page === 'upload' || page === 'search' || page === 'jobs' || page === 'ai-providers' || page === 'system' || page === 'settings')
+      if (page === 'atlas' || page === 'review' || page === 'tags' || page === 'pools' || page === 'history' || page === 'upload' || page === 'search' || page === 'jobs' || page === 'system' || page === 'settings')
         return { page };
     }
     if (page === 'system' && parts.length === 2 && parts[1] === 'connection') return { page: 'connection' };
@@ -69,7 +133,7 @@ export function parseRoute(location: string): Route {
  * motion; revision changes do represent a different image workspace. */
 export function routePresentation(location:string):{identity:string;variant:'relay'|'monogram'}{
   const route=parseRoute(location);
-  const compact=route.page==='post'||route.page==='asset'||route.page==='pool'||route.page==='job'||route.page==='processing'||route.page==='connection'||route.page==='settings'||route.page==='not-found';
+  const compact=route.page==='post'||route.page==='asset'||route.page==='pool'||route.page==='job'||route.page==='processing'||route.page==='connection'||route.page==='settings'||route.page==='not-found'||(route.page==='ai-providers'&&(route.view==='new'||route.view==='detail'));
   const identity=location.split(/[?#]/,1)[0]??location;
   return {identity:route.page==='asset'||route.page==='processing'?identity+':'+(route.revision??'current'):identity,variant:compact?'monogram':'relay'};
 }

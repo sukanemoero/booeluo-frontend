@@ -23,6 +23,7 @@ export type CoreResource = Readonly<{
   state: CoreResourceState;
   generation: number;
   activeRevisionId: number | null;
+  credentialRef?: string | null;
   archivedAt: string | null;
   createdAt: string | null;
   updatedAt: string | null;
@@ -100,6 +101,7 @@ export interface CoreRegistryAPI {
   getRevision(id: number, revisionId: number, opts?: { view?: 'editor' }, context?: RequestContext): Promise<CoreRevisionDetail>;
   resolveActive(id: number, context?: RequestContext): Promise<CoreResolution>;
   createResource(input: { kind: CoreResourceKind; name: string; settings: Record<string, unknown>; dependency_id?: number | null; bindings?: Record<string, unknown>[] }, context?: RequestContext): Promise<CoreResource & { draftRevisionId: number }>;
+  renameResource(id: number, input: { generation: number; name: string }, context?: RequestContext): Promise<CoreResource>;
   createRevision(id: number, input: { generation: number; settings: Record<string, unknown>; dependency_id?: number | null; bindings?: Record<string, unknown>[] }, context?: RequestContext): Promise<CoreResource & { draftRevisionId: number }>;
   activateRevision(id: number, input: { generation: number; revision_id: number }, context?: RequestContext): Promise<CoreResource>;
   archiveResource(id: number, input: { generation: number }, context?: RequestContext): Promise<CoreResource>;

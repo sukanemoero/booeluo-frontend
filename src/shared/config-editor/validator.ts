@@ -1,6 +1,7 @@
 import type { ConfigDiagnostic } from './json-codec.ts';
 
 export type ConfigResourceKind = 'connection' | 'model' | 'profile' | 'strategy';
+export type ValidateConfigOptions = Readonly<{ allowPendingCredentialRef?: boolean }>;
 
 const SECRET_KEYS = new Set(['api_key', 'secret', 'password', 'private_key', 'client_key', 'token', 'pem', 'authorization']);
 
@@ -47,7 +48,7 @@ function isIntIn(v: unknown, min: number, max: number): boolean {
   return typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
 }
 
-export function validateConfig(kind: ConfigResourceKind, settings: Record<string, unknown>): readonly ConfigDiagnostic[] {
+export function validateConfig(kind: ConfigResourceKind, settings: Record<string, unknown>, options: ValidateConfigOptions = {}): readonly ConfigDiagnostic[] {
   const diags: ConfigDiagnostic[] = [];
   scanSecrets(settings, '/', diags);
 
@@ -70,9 +71,18 @@ export function validateConfig(kind: ConfigResourceKind, settings: Record<string
     }
     if (typeof settings.endpoint !== 'string' || !/^https?:\/\/.+/.test(settings.endpoint)) {
       diags.push({ severity: 'error', code: 'invalid_type', message: 'endpoint must be an absolute http(s) URL.', path: '/endpoint' });
+    } else if (proto === 'https-json' && !settings.endpoint.startsWith('https://')) {
+      diags.push({ severity: 'error', code: 'protocol_mismatch', message: 'https-json requires an https:// endpoint URL.', path: '/endpoint' });
+    } else if (proto === 'http-json' && !settings.endpoint.startsWith('http://')) {
+      diags.push({ severity: 'error', code: 'protocol_mismatch', message: 'http-json requires an http:// endpoint URL.', path: '/endpoint' });
     }
     if (proto === 'https-json') {
-      if (typeof settings.credential_ref !== 'string' || !/^security:[a-zA-Z0-9_-]{1,96}$/.test(settings.credential_ref)) {
+      const hasRef = settings.credential_ref !== undefined && settings.credential_ref !== '';
+      if (hasRef) {
+        if (typeof settings.credential_ref !== 'string' || !/^security:[a-zA-Z0-9_-]{1,96}$/.test(settings.credential_ref)) {
+          diags.push({ severity: 'error', code: 'invalid_format', message: 'credential_ref must match security:<name>.', path: '/credential_ref' });
+        }
+      } else if (!options.allowPendingCredentialRef) {
         diags.push({ severity: 'error', code: 'required', message: 'credential_ref matching security:<name> is required for https-json.', path: '/credential_ref' });
       }
     }

@@ -1,6 +1,6 @@
 import { formatJson, parseStrictJson, type ConfigDiagnostic } from './json-codec.ts';
 import { formatYaml, parseStrictYaml } from './yaml-codec.ts';
-import { redactForExport, validateConfig, type ConfigResourceKind } from './validator.ts';
+import { redactForExport, validateConfig, type ConfigResourceKind, type ValidateConfigOptions } from './validator.ts';
 
 export type EditorMode = 'normal' | 'json' | 'yaml';
 
@@ -13,9 +13,10 @@ export type ConfigDraftState = Readonly<{
   diagnostics: readonly ConfigDiagnostic[];
   history: readonly Record<string, unknown>[];
   historyIndex: number;
+  validationOptions?: ValidateConfigOptions;
 }>;
 
-export function createDraftState(kind: ConfigResourceKind, initial: Record<string, unknown>): ConfigDraftState {
+export function createDraftState(kind: ConfigResourceKind, initial: Record<string, unknown>, validationOptions?: ValidateConfigOptions): ConfigDraftState {
   const cloned = JSON.parse(JSON.stringify(initial)) as Record<string, unknown>;
   return {
     kind,
@@ -23,9 +24,10 @@ export function createDraftState(kind: ConfigResourceKind, initial: Record<strin
     canonical: cloned,
     rawText: formatJson(cloned),
     parseValid: true,
-    diagnostics: validateConfig(kind, cloned),
+    diagnostics: validateConfig(kind, cloned, validationOptions),
     history: [cloned],
     historyIndex: 0,
+    ...(validationOptions ? { validationOptions } : {}),
   };
 }
 
@@ -49,7 +51,7 @@ export function updateRawText(state: ConfigDraftState, text: string): ConfigDraf
   if (!parsed.ok) {
     return { ...state, rawText: text, parseValid: false, diagnostics: parsed.diagnostics };
   }
-  const diags = validateConfig(state.kind, parsed.value);
+  const diags = validateConfig(state.kind, parsed.value, state.validationOptions);
   const nextHistory = state.history.slice(0, state.historyIndex + 1);
   nextHistory.push(parsed.value);
   return {
@@ -67,7 +69,7 @@ export function updateCanonicalField(state: ConfigDraftState, key: string, value
   const next = { ...state.canonical };
   if (value === undefined) delete next[key];
   else next[key] = value;
-  const diags = validateConfig(state.kind, next);
+  const diags = validateConfig(state.kind, next, state.validationOptions);
   const nextHistory = state.history.slice(0, state.historyIndex + 1);
   nextHistory.push(next);
   return {
@@ -90,7 +92,7 @@ export function undoDraft(state: ConfigDraftState): ConfigDraftState {
     canonical,
     rawText: state.mode === 'yaml' ? formatYaml(canonical) : formatJson(canonical),
     parseValid: true,
-    diagnostics: validateConfig(state.kind, canonical),
+    diagnostics: validateConfig(state.kind, canonical, state.validationOptions),
     historyIndex: idx,
   };
 }
@@ -104,7 +106,7 @@ export function redoDraft(state: ConfigDraftState): ConfigDraftState {
     canonical,
     rawText: state.mode === 'yaml' ? formatYaml(canonical) : formatJson(canonical),
     parseValid: true,
-    diagnostics: validateConfig(state.kind, canonical),
+    diagnostics: validateConfig(state.kind, canonical, state.validationOptions),
     historyIndex: idx,
   };
 }

@@ -1,0 +1,1083 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useNavigate } from '../../shared/navigation.tsx';
+import { Icon } from '../../shared/ui/Icon.tsx';
+import { createDraftState, switchEditorMode, type ConfigDraftState, type EditorMode } from '../../shared/config-editor/state.ts';
+import type { CredentialMetadata, CredentialsAPI } from '../../infrastructure/http/credentials.ts';
+import type { CoreRegistryAPI, CoreResource } from '../core-registry/index.ts';
+import { ConnectionCredentialsSection } from './ConnectionCredentialsSection.tsx';
+import { GeneralForm, ModeSegmentedControl, type DependencyOption } from './GeneralForm.tsx';
+import { AdvancedForm } from './AdvancedForm.tsx';
+import { PermissionsTab } from './PermissionsTab.tsx';
+import { RevisionsTab } from './RevisionsTab.tsx';
+import { StateChip } from './ResourceListView.tsx';
+import {
+  KIND_META,
+  SECTION_TO_KIND,
+  aiProvidersDetailPath,
+  aiProvidersListPath,
+  aiProvidersOverviewPath,
+  defaultSettingsForKind,
+  deriveTlsSummary,
+  emptySecretIntent,
+  errorMessage,
+  errorStatus,
+  extractCredentialName,
+  hasSecretIntent,
+  normalizeBindings,
+  serializeBindings,
+  type AIProvidersDetailTab,
+  type AIProvidersSection,
+  type BindingDraft,
+  type SecretIntent,
+  type StagedSaveState,
+} from './types.ts';
+import { runNewResourceStages, validateSavePreconditions } from './workflow.ts';
+
+function serializeSnapshot(obj: Record<string, unknown>): string {
+  return JSON.stringify(obj, Object.keys(obj).sort());
+}
+
+export function ResourceDetailView({
+  api,
+  credentials,
+  section,
+  resourceId,
+  initialTab = 'general',
+}: {
+  api: CoreRegistryAPI;
+  credentials: CredentialsAPI | null;
+  section: AIProvidersSection;
+  resourceId: number | null;
+  initialTab?: AIProvidersDetailTab;
+}) {
+  const navigate = useNavigate();
+  const isNew = resourceId === null;
+  const kind = SECTION_TO_KIND[section];
+  const meta = KIND_META[kind];
+
+  const [tab, setTab] = useState<AIProvidersDetailTab>(
+    isNew && (initialTab === 'permissions' || initialTab === 'revisions') ? 'general' : initialTab,
+  );
+  const [resource, setResource] = useState<CoreResource | null>(null);
+  const [loading, setLoading] = useState(!isNew);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [canEdit, setCanEdit] = useState(true);
+  const [canRevokeCred, setCanRevokeCred] = useState(false);
+
+  const [nameDraft, setNameDraft] = useState('');
+  const [baseName, setBaseName] = useState('');
+  const [draft, setDraft] = useState<ConfigDraftState>(() =>
+    createDraftState(kind, defaultSettingsForKind(kind), { allowPendingCredentialRef: isNew && kind === 'connection' }),
+  );
+  const [baseCanonicalJson, setBaseCanonicalJson] = useState(() => serializeSnapshot(defaultSettingsForKind(kind)));
+  const [activeSettings, setActiveSettings] = useState<Record<string, unknown> | null>(null);
+  const [loadedRevisionId, setLoadedRevisionId] = useState<number | null>(null);
+  const [draftRevisionId, setDraftRevisionId] = useState<number | null>(null);
+
+  const [dependencyId, setDependencyId] = useState('');
+  const [baseDependencyId, setBaseDependencyId] = useState('');
+  const [bindings, setBindings] = useState<BindingDraft[]>([]);
+  const [baseBindingsJson, setBaseBindingsJson] = useState('[]');
+
+  const [secretIntent, setSecretIntent] = useState<SecretIntent>(() => emptySecretIntent());
+  const [credMeta, setCredMeta] = useState<CredentialMetadata | null>(null);
+  const [credMetaState, setCredMetaState] = useState<'idle' | 'loading' | 'loaded' | 'unknown' | 'unavailable'>('idle');
+  const [revokeBusy, setRevokeBusy] = useState(false);
+
+  const [connectionOptions, setConnectionOptions] = useState<DependencyOption[]>([]);
+  const [modelOptions, setModelOptions] = useState<DependencyOption[]>([]);
+  const [profileOptions, setProfileOptions] = useState<DependencyOption[]>([]);
+
+  const [modeNotice, setModeNotice] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [staged, setStaged] = useState<StagedSaveState>({ stage: 'idle' });
+  const [toast, setToast] = useState<string | null>(null);
+  const [activateBusy, setActivateBusy] = useState(false);
+  const [discardDialogOpen, setDiscardDialogOpen] = useState(false);
+  const [pendingLeaveHref, setPendingLeaveHref] = useState<string | null>(null);
+
+  const savingRef = useRef(false);
+  const toastTimerRef = useRef<number | null>(null);
+  const discardDialogRef = useRef<HTMLDialogElement>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 4200);
+  }, []);
+
+  const clearSecrets = useCallback(() => {
+    setSecretIntent(emptySecretIntent());
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  // Always clear secret inputs on unmount.
+  useEffect(() => () => clearSecrets(), [clearSecrets]);
+
+  // Sync tab with URL query prop when navigating.
+  useEffect(() => {
+    if (isNew && (initialTab === 'permissions' || initialTab === 'revisions')) {
+      setTab('general');
+    } else {
+      setTab(initialTab);
+    }
+  }, [initialTab, isNew]);
+
+  const loadCredentialMetadata = useCallback(async (res: CoreResource, signal?: AbortSignal) => {
+    if (res.kind !== 'connection' || !credentials) {
+      setCredMetaState('idle');
+      return;
+    }
+    const credName = extractCredentialName(res.credentialRef);
+    if (!credName) {
+      setCredMeta(null);
+      setCredMetaState('loaded');
+      return;
+    }
+    setCredMetaState('loading');
+    try {
+      const metaRes = await credentials.getMetadata(credName, res.id, signal ? { signal } : undefined);
+      setCredMeta(metaRes);
+      setCredMetaState('loaded');
+    } catch (err) {
+      if (err && typeof err === 'object' && 'name' in err && (err as { name: unknown }).name === 'AbortError') return;
+      const st = errorStatus(err);
+      setCredMeta(null);
+      setCredMetaState(st === 503 || st === 502 ? 'unavailable' : 'unknown');
+    }
+  }, [credentials]);
+
+  const loadRevisionIntoEditor = useCallback(async (res: CoreResource, revId: number, markAsActive: boolean) => {
+    try {
+      const rev = await api.getRevision(res.id, revId, { view: 'editor' });
+      const nextSettings = { ...rev.settings };
+      setDraft(createDraftState(res.kind, nextSettings));
+      setBaseCanonicalJson(serializeSnapshot(nextSettings));
+      if (markAsActive) setActiveSettings(nextSettings);
+      const depStr = rev.dependencyId !== null ? String(rev.dependencyId) : '';
+      setDependencyId(depStr);
+      setBaseDependencyId(depStr);
+      const nextBindings = normalizeBindings(rev.bindings);
+      setBindings(nextBindings);
+      setBaseBindingsJson(JSON.stringify(nextBindings));
+      setLoadedRevisionId(revId);
+      setCanEdit(res.state !== 'archived');
+    } catch (err) {
+      const st = errorStatus(err);
+      if (st === 403 || st === 404) {
+        setCanEdit(false);
+      }
+      throw err;
+    }
+  }, [api]);
+
+  const loadExistingResource = useCallback(async (id: number, signal?: AbortSignal) => {
+    setLoading(true);
+    setLoadError(null);
+    setSaveError(null);
+    try {
+      const res = await api.getResource(id, signal ? { signal } : undefined);
+      if (res.kind !== kind) {
+        setLoadError(`找不到指定的 ${meta.label}（資源類型不符）。`);
+        setResource(null);
+        return;
+      }
+      setResource(res);
+      setNameDraft(res.name);
+      setBaseName(res.name);
+      setCanEdit(res.state !== 'archived');
+
+      // Check effective permissions for edit/manage hint
+      try {
+        const eff = await api.getEffectivePermissions(res.id, undefined, signal ? { signal } : undefined);
+        const editable = res.state !== 'archived' && (eff.isOwner || eff.effectivePermissions.includes('edit') || eff.effectivePermissions.includes('manage'));
+        setCanEdit(editable);
+        setCanRevokeCred(eff.isOwner || eff.effectivePermissions.includes('manage'));
+      } catch {
+        // Keep optimistic edit until server rejects.
+      }
+
+      // Load latest or active revision into editor.
+      let revToLoad = res.activeRevisionId;
+      try {
+        const revList = await api.listRevisions(res.id, undefined, signal ? { signal } : undefined);
+        if (revList.items.length > 0) {
+          const newest = revList.items.reduce((a, b) => (b.id > a.id ? b : a));
+          if (revToLoad === null) {
+            revToLoad = newest.id;
+            setDraftRevisionId(newest.id);
+          } else if (newest.id > revToLoad) {
+            setDraftRevisionId(newest.id);
+          }
+        }
+      } catch {
+        // Proceed with activeRevisionId if listRevisions unavailable.
+      }
+
+      if (revToLoad !== null) {
+        try {
+          await loadRevisionIntoEditor(res, revToLoad, revToLoad === res.activeRevisionId);
+        } catch {
+          // Viewer without edit permission: keep default empty read-only view.
+          setDraft(createDraftState(res.kind, defaultSettingsForKind(res.kind), { allowPendingCredentialRef: true }));
+        }
+      } else {
+        setDraft(createDraftState(res.kind, defaultSettingsForKind(res.kind), { allowPendingCredentialRef: true }));
+      }
+
+      if (res.kind === 'connection') {
+        void loadCredentialMetadata(res, signal);
+      }
+    } catch (err) {
+      if (err && typeof err === 'object' && 'name' in err && (err as { name: unknown }).name === 'AbortError') return;
+      setLoadError(errorMessage(err, `無法載入 ${meta.label} #${id}。`));
+      setResource(null);
+    } finally {
+      setLoading(false);
+    }
+  }, [api, kind, meta.label, loadRevisionIntoEditor, loadCredentialMetadata]);
+
+  useEffect(() => {
+    if (isNew) {
+      setResource(null);
+      setLoading(false);
+      setLoadError(null);
+      setSaveError(null);
+      setStaged({ stage: 'idle' });
+      setNameDraft('');
+      setBaseName('');
+      const def = defaultSettingsForKind(kind);
+      setDraft(createDraftState(kind, def, { allowPendingCredentialRef: kind === 'connection' }));
+      setBaseCanonicalJson(serializeSnapshot(def));
+      setDependencyId('');
+      setBaseDependencyId('');
+      setBindings([]);
+      setBaseBindingsJson('[]');
+      setLoadedRevisionId(null);
+      setDraftRevisionId(null);
+      setActiveSettings(null);
+      setCredMeta(null);
+      setCredMetaState('idle');
+      setCanEdit(true);
+      clearSecrets();
+      return;
+    }
+    const ac = new AbortController();
+    void loadExistingResource(resourceId, ac.signal);
+    return () => ac.abort();
+  }, [isNew, resourceId, kind, loadExistingResource, clearSecrets]);
+
+  // Load authorized dependency options for Model / Profile / Strategy.
+  useEffect(() => {
+    const ac = new AbortController();
+    const loadOptions = async () => {
+      try {
+        if (kind === 'model') {
+          const res = await api.listResources({ kind: 'connection' }, { signal: ac.signal });
+          setConnectionOptions(res.items.map(r => ({ resource: r, revisionId: r.activeRevisionId })));
+        } else if (kind === 'profile') {
+          const res = await api.listResources({ kind: 'model' }, { signal: ac.signal });
+          setModelOptions(res.items.map(r => ({ resource: r, revisionId: r.activeRevisionId })));
+        } else if (kind === 'strategy') {
+          const res = await api.listResources({ kind: 'profile' }, { signal: ac.signal });
+          setProfileOptions(res.items.map(r => ({ resource: r, revisionId: r.activeRevisionId })));
+        }
+      } catch {
+        // Leave options empty; user sees honest unavailable options.
+      }
+    };
+    void loadOptions();
+    return () => ac.abort();
+  }, [api, kind]);
+
+  const dirtyName = nameDraft.trim() !== baseName;
+  const dirtyConfig =
+    serializeSnapshot(draft.canonical) !== baseCanonicalJson ||
+    dependencyId !== baseDependencyId ||
+    JSON.stringify(bindings) !== baseBindingsJson;
+  const dirtySecret = hasSecretIntent(secretIntent);
+  const dirty = dirtyName || dirtyConfig || dirtySecret;
+
+  // Warn before browser tab close/reload if unsaved changes (including secret intent).
+  useEffect(() => {
+    if (!dirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [dirty]);
+
+  useEffect(() => {
+    const dlg = discardDialogRef.current;
+    if (!dlg) return;
+    if (discardDialogOpen && !dlg.open) dlg.showModal();
+    if (!discardDialogOpen && dlg.open) dlg.close();
+  }, [discardDialogOpen]);
+
+  const requestNavigate = (href: string) => {
+    if (dirty || staged.stage === 'partial-created' || staged.stage === 'upload-uncertain' || staged.stage === 'upload-confirmed-pending-finalize') {
+      setPendingLeaveHref(href);
+      setDiscardDialogOpen(true);
+      return;
+    }
+    clearSecrets();
+    navigate(href);
+  };
+
+  const confirmDiscardAndLeave = () => {
+    const target = pendingLeaveHref ?? aiProvidersListPath(section);
+    clearSecrets();
+    setDiscardDialogOpen(false);
+    setPendingLeaveHref(null);
+    setStaged({ stage: 'idle' });
+    navigate(target);
+  };
+
+  const handleTabChange = (nextTab: AIProvidersDetailTab) => {
+    setTab(nextTab);
+    if (isNew) {
+      navigate(`/ai-providers/${section}/new${nextTab === 'advanced' ? '?tab=advanced' : ''}`, true);
+    } else if (resource) {
+      navigate(aiProvidersDetailPath(section, resource.id, nextTab), true);
+    }
+  };
+
+  const handleModeSwitch = (nextMode: EditorMode) => {
+    const res = switchEditorMode(draft, nextMode);
+    setModeNotice(res.blockedReason);
+    setDraft(res.state);
+  };
+
+  const handleSave = async () => {
+    if (savingRef.current) return;
+    setSaveError(null);
+    setModeNotice(null);
+
+    if (!draft.parseValid || draft.diagnostics.length > 0) {
+      setSaveError('設定草稿尚有語法或驗證錯誤，請修正後再儲存。');
+      return;
+    }
+
+    const hasExistingCred = Boolean(
+      !isNew &&
+      kind === 'connection' &&
+      ((credMeta?.currentVersion ?? 0) > 0 || typeof draft.canonical.credential_version === 'number'),
+    );
+
+    const preErr = validateSavePreconditions({
+      isNew,
+      resource,
+      nameDraft,
+      canonical: draft.canonical,
+      secretIntent,
+      hasExistingCredential: hasExistingCred,
+      dirtyConfig,
+      staged,
+      dependencyId: dependencyId ? Number(dependencyId) : null,
+      bindings: kind === 'profile' ? serializeBindings(bindings) : [],
+    });
+    if (preErr) {
+      setSaveError(preErr);
+      return;
+    }
+
+    let depNum: number | null = null;
+    if (kind === 'model' || kind === 'strategy') {
+      depNum = Number(dependencyId);
+      if (!Number.isInteger(depNum) || depNum < 1) {
+        setSaveError(kind === 'model' ? '請選擇一個有效的 Connection 修訂。' : '請選擇一個有效的 Profile 修訂。');
+        return;
+      }
+    }
+
+    let serializedBindings: Record<string, unknown>[] = [];
+    if (kind === 'profile') {
+      if (bindings.length === 0) {
+        setSaveError('Profile 必須至少包含一個 Model binding。');
+        return;
+      }
+      for (const b of bindings) {
+        const mrev = Number(b.model_revision_id);
+        if (!Number.isInteger(mrev) || mrev < 1 || !/^[a-z][a-z0-9_]{0,31}$/.test(b.role.trim())) {
+          setSaveError('Model binding 包含無效的角色名稱或模型修訂 ID。');
+          return;
+        }
+      }
+      serializedBindings = serializeBindings(bindings);
+    }
+
+    savingRef.current = true;
+    try {
+      // CASE A: Creating a new resource (staged 1 -> 2 -> 3)
+      if (isNew) {
+        const result = await runNewResourceStages({
+          api,
+          credentials,
+          kind,
+          name: nameDraft,
+          settings: draft.canonical,
+          dependencyId: depNum,
+          bindings: serializedBindings,
+          secretIntent,
+          existingStaged: staged,
+          onStageChange: setStaged,
+          onClearSecrets: clearSecrets,
+        });
+        if (!result.ok) {
+          setSaveError('error' in result.state ? result.state.error : '建立草稿失敗，請確認欄位內容與權限。');
+          return;
+        }
+        showToast(`已建立 ${meta.label}「${result.resource.name}」草稿（尚未啟用）。`);
+        clearSecrets();
+        navigate(aiProvidersDetailPath(section, result.resource.id), true);
+        return;
+      }
+
+      // CASE B: Existing resource
+      if (!resource) return;
+      let current = resource;
+
+      // Step B1: Rename if display name changed (does NOT create a config revision).
+      if (dirtyName) {
+        try {
+          current = await api.renameResource(current.id, { generation: current.generation, name: nameDraft.trim() });
+          setResource(current);
+          setBaseName(current.name);
+        } catch (err) {
+          const st = errorStatus(err);
+          const msg = errorMessage(err, '重新命名失敗。');
+          setSaveError(msg);
+          if (st === 409) setStaged({ stage: 'conflict', resource: current, error: msg });
+          return;
+        }
+      }
+
+      // If name-only change, finish cleanly without creating a revision!
+      if (!dirtyConfig && !dirtySecret && staged.stage !== 'upload-confirmed-pending-finalize') {
+        showToast(`已更新名稱為「${current.name}」。`);
+        return;
+      }
+
+      // Step B2: Upload credential bundle if secret intent present.
+      let nextSettings: Record<string, unknown> = { ...draft.canonical };
+      if (kind === 'connection' && nextSettings.protocol !== 'http-json' && dirtySecret) {
+        if (!credentials) {
+          setSaveError('憑證服務未設定，無法上傳憑證。');
+          return;
+        }
+        const credName = extractCredentialName(current.credentialRef);
+        if (!credName) {
+          setSaveError('此連線缺少 Core 配發的憑證參照（credential_ref），無法上傳。');
+          return;
+        }
+        setStaged({ stage: 'uploading', resource: current, draftRevisionId: draftRevisionId ?? current.activeRevisionId ?? 0 });
+        try {
+          const receipt = await credentials.upload({
+            name: credName,
+            resourceId: current.id,
+            apiKey: secretIntent.apiKey,
+            customCaPem: secretIntent.caPem,
+            clientCertPem: secretIntent.clientCertPem,
+            clientKeyPem: secretIntent.clientKeyPem,
+          });
+          clearSecrets();
+          nextSettings = {
+            ...nextSettings,
+            credential_ref: receipt.credentialRef,
+            credential_version: receipt.credentialVersion,
+          };
+          setStaged({ stage: 'finalizing', resource: current, draftRevisionId, receipt });
+        } catch (err) {
+          const st = errorStatus(err);
+          const uncertain = st === null || st === 504 || st === 502 || st === 0;
+          if (uncertain) {
+            let observedVersion: number | null = null;
+            try {
+              const m = await credentials.getMetadata(credName, current.id);
+              if (m && m.currentVersion > 0) observedVersion = m.currentVersion;
+            } catch {
+              // ignore
+            }
+            const msg = '憑證上傳結果未確認（網路或逾時）。請先確認實際版本狀態，再決定是否重試。';
+            setStaged({ stage: 'upload-uncertain', resource: current, draftRevisionId, observedVersion, error: msg });
+            setSaveError(msg);
+          } else {
+            setStaged({ stage: 'idle' });
+            setSaveError(errorMessage(err, '憑證上傳失敗。'));
+          }
+          return;
+        }
+      } else if (staged.stage === 'upload-confirmed-pending-finalize') {
+        nextSettings = {
+          ...nextSettings,
+          credential_ref: staged.receipt.credentialRef,
+          credential_version: staged.receipt.credentialVersion,
+        };
+      }
+
+      // Step B3: Append immutable revision referencing confirmed credential version.
+      try {
+        const saved = await api.createRevision(current.id, {
+          generation: current.generation,
+          settings: nextSettings,
+          ...(depNum !== null ? { dependency_id: depNum } : {}),
+          ...(serializedBindings.length > 0 ? { bindings: serializedBindings } : {}),
+        });
+        setResource(saved);
+        setDraftRevisionId(saved.draftRevisionId);
+        setLoadedRevisionId(saved.draftRevisionId);
+        setDraft(createDraftState(saved.kind, nextSettings));
+        setBaseCanonicalJson(serializeSnapshot(nextSettings));
+        setBaseDependencyId(dependencyId);
+        setBaseBindingsJson(JSON.stringify(bindings));
+        setStaged({ stage: 'idle' });
+        showToast(`已儲存為新修訂 #${saved.draftRevisionId}（尚未啟用）。`);
+        if (saved.kind === 'connection') void loadCredentialMetadata(saved);
+      } catch (err) {
+        const st = errorStatus(err);
+        const msg = errorMessage(err, '儲存新修訂失敗。');
+        setSaveError(msg);
+        if (st === 409) setStaged({ stage: 'conflict', resource: current, error: msg });
+        else setStaged({ stage: 'idle' });
+      }
+    } finally {
+      savingRef.current = false;
+    }
+  };
+
+  const handleActivateTarget = async () => {
+    const targetRev = draftRevisionId ?? loadedRevisionId;
+    if (!resource || targetRev === null || dirty) return;
+    setActivateBusy(true);
+    setSaveError(null);
+    try {
+      const updated = await api.activateRevision(resource.id, {
+        generation: resource.generation,
+        revision_id: targetRev,
+      });
+      setResource(updated);
+      setActiveSettings({ ...draft.canonical });
+      showToast(`已啟用修訂 #${targetRev}。`);
+    } catch (err) {
+      setSaveError(errorMessage(err, '啟用修訂失敗，請確認權限、相依修訂與憑證狀態。'));
+    } finally {
+      setActivateBusy(false);
+    }
+  };
+
+  const handleRevokeCredentialVersion = async (version: number) => {
+    if (!resource || !credentials) return;
+    const credName = extractCredentialName(resource.credentialRef);
+    if (!credName) return;
+    setRevokeBusy(true);
+    setSaveError(null);
+    try {
+      await credentials.revoke(credName, resource.id, version);
+      showToast(`已銷毀憑證版本 v${version}。`);
+      await loadCredentialMetadata(resource);
+    } catch (err) {
+      setSaveError(errorMessage(err, `銷毀憑證版本 v${version} 失敗。`));
+    } finally {
+      setRevokeBusy(false);
+    }
+  };
+
+  const busy = staged.stage === 'creating' || staged.stage === 'uploading' || staged.stage === 'finalizing';
+  const busyLabel =
+    staged.stage === 'creating' ? '建立草稿中…'
+      : staged.stage === 'uploading' ? '安全上傳憑證中…'
+        : staged.stage === 'finalizing' ? '儲存最終修訂中…'
+          : null;
+
+  const displayName = nameDraft.trim() || (isNew ? `新增 ${meta.label}` : (resource?.name ?? meta.label));
+  const targetRevForActivate = draftRevisionId ?? (loadedRevisionId !== resource?.activeRevisionId ? loadedRevisionId : null);
+
+  if (loading) {
+    return (
+      <div className="ai-route-enter" aria-busy="true">
+        <div className="ai-skeleton" style={{ width: 180, marginBottom: 16 }} />
+        <div className="ai-skeleton" style={{ width: 280, height: 32, marginBottom: 24 }} />
+        <div className="ai-card ai-card-pad">
+          <div className="ai-skeleton" style={{ height: 42, marginBottom: 16 }} />
+          <div className="ai-skeleton" style={{ height: 42, marginBottom: 16 }} />
+          <div className="ai-skeleton" style={{ height: 120 }} />
+        </div>
+      </div>
+    );
+  }
+
+  if (!isNew && loadError) {
+    return (
+      <div className="ai-route-enter">
+        <Link className="ai-backlink" href={aiProvidersListPath(section)}>
+          <Icon name="arrow" />
+          返回 {meta.plural}
+        </Link>
+        <div className="ai-callout error" role="alert">
+          <Icon name="alert" />
+          <div className="ai-grow">{loadError}</div>
+          {resourceId !== null && (
+            <button type="button" className="button small-button" onClick={() => void loadExistingResource(resourceId)}>
+              重試
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  const tabs: Array<{ key: AIProvidersDetailTab; label: string }> = isNew
+    ? [
+      { key: 'general', label: 'General' },
+      { key: 'advanced', label: 'Advanced' },
+    ]
+    : [
+      { key: 'general', label: 'General' },
+      { key: 'advanced', label: 'Advanced' },
+      { key: 'permissions', label: 'Permissions' },
+      { key: 'revisions', label: 'Revisions' },
+    ];
+
+  const sectionHeading =
+    tab === 'general' ? { title: 'General settings', desc: '編輯資源的主要設定。' }
+      : tab === 'advanced' ? { title: 'Advanced settings', desc: '不常使用的進階參數與唯讀診斷資訊。' }
+        : tab === 'permissions' ? { title: 'Access management', desc: '管理共享對象、有效權限與相依檢查。' }
+          : { title: 'Revision history', desc: '檢視歷史修訂、執行啟用或回滾。' };
+
+  return (
+    <div className="ai-route-enter">
+      <div className="ai-breadcrumbs" aria-label="導覽路徑">
+        <a href={aiProvidersOverviewPath()} onClick={e => { e.preventDefault(); requestNavigate(aiProvidersOverviewPath()); }}>
+          AI Providers
+        </a>
+        <Icon name="chevron" />
+        <a href={aiProvidersListPath(section)} onClick={e => { e.preventDefault(); requestNavigate(aiProvidersListPath(section)); }}>
+          {meta.plural}
+        </a>
+        <Icon name="chevron" />
+        <strong>{displayName}</strong>
+      </div>
+
+      <button
+        type="button"
+        className="ai-backlink"
+        style={{ background: 'transparent', border: 0, padding: 0 }}
+        onClick={() => requestNavigate(aiProvidersListPath(section))}
+      >
+        <Icon name="arrow" />
+        返回 {meta.plural}
+      </button>
+
+      <div className="ai-heading">
+        <div className="ai-heading-left">
+          <span className="ai-resource-icon">
+            <Icon name={meta.icon} />
+          </span>
+          <div>
+            <div className="ai-heading-title-row">
+              <h1>{displayName}</h1>
+              {isNew ? (
+                <span className="ai-chip draft">
+                  <span className="ai-chip-dot" aria-hidden="true" />
+                  未建立
+                </span>
+              ) : resource ? (
+                <StateChip state={resource.state} />
+              ) : null}
+            </div>
+            <p className="ai-sub">
+              {isNew
+                ? '填寫基本設定後建立草稿（進入本頁不會送出任何建立請求）'
+                : `${meta.label} · #${resource?.id ?? ''} · g${resource?.generation ?? 0}${resource?.activeRevisionId ? ` · Active #${resource.activeRevisionId}` : ' · 尚未啟用'}`}
+            </p>
+          </div>
+        </div>
+        <div className="ai-heading-actions">
+          {isNew ? (
+            <button
+              type="button"
+              className="button"
+              onClick={() => requestNavigate(aiProvidersListPath(section))}
+            >
+              取消新增
+            </button>
+          ) : (
+            <>
+              {kind === 'connection' && (
+                <button
+                  type="button"
+                  className="button"
+                  disabled
+                  title="目前後端未提供安全的 Core 連線即時測試 API，因此暫停提供以免顯示虛假成功。"
+                >
+                  測試連線（未提供 API）
+                </button>
+              )}
+              {resource && resource.state !== 'archived' && targetRevForActivate !== null && (
+                <button
+                  type="button"
+                  className="button"
+                  disabled={dirty || activateBusy || busy}
+                  title={dirty ? '請先儲存或取消變更，再啟用指定修訂。' : undefined}
+                  onClick={() => void handleActivateTarget()}
+                >
+                  {activateBusy ? '啟用中…' : `啟用修訂 #${targetRevForActivate}`}
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+
+      <nav className="ai-tabs" role="tablist" aria-label="資源設定分頁">
+        {tabs.map(t => (
+          <button
+            key={t.key}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.key}
+            className={`ai-tab ${tab === t.key ? 'active' : ''}`}
+            onClick={() => handleTabChange(t.key)}
+          >
+            {t.label}
+          </button>
+        ))}
+      </nav>
+
+      {staged.stage === 'partial-created' && (
+        <div className="ai-callout warning" role="alert">
+          <Icon name="alert" />
+          <div className="ai-grow">
+            <strong>部分完成：草稿「{staged.resource.name}」（#{staged.resource.id}）已建立</strong>
+            <p className="small" style={{ marginTop: 4 }}>{staged.error}</p>
+            <div className="ai-row-actions" style={{ justifyContent: 'flex-start', marginTop: 10 }}>
+              <button type="button" className="button small-button primary" onClick={() => void handleSave()}>
+                重試上傳並完成
+              </button>
+              <button
+                type="button"
+                className="button small-button"
+                onClick={() => {
+                  clearSecrets();
+                  navigate(aiProvidersDetailPath(section, staged.resource.id), true);
+                }}
+              >
+                前往已建立的草稿
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {staged.stage === 'upload-uncertain' && (
+        <div className="ai-callout warning" role="alert">
+          <Icon name="alert" />
+          <div className="ai-grow">
+            <strong>憑證上傳狀態未確認（資源 #{staged.resource.id}）</strong>
+            <p className="small" style={{ marginTop: 4 }}>
+              {staged.error}
+              {staged.observedVersion !== null ? `（目前查詢到最新版本為 v${staged.observedVersion}）` : ''}
+            </p>
+            <div className="ai-row-actions" style={{ justifyContent: 'flex-start', marginTop: 10 }}>
+              <button
+                type="button"
+                className="button small-button"
+                onClick={() => {
+                  clearSecrets();
+                  navigate(aiProvidersDetailPath(section, staged.resource.id), true);
+                }}
+              >
+                前往資源頁面確認
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {staged.stage === 'upload-confirmed-pending-finalize' && (
+        <div className="ai-callout warning" role="alert">
+          <Icon name="alert" />
+          <div className="ai-grow">
+            <strong>憑證已儲存為 v{staged.receipt.credentialVersion}，尚未套用至新修訂</strong>
+            <p className="small" style={{ marginTop: 4 }}>{staged.error}</p>
+            <div className="ai-row-actions" style={{ justifyContent: 'flex-start', marginTop: 10 }}>
+              <button type="button" className="button small-button primary" onClick={() => void handleSave()}>
+                重試最終化修訂
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {staged.stage === 'conflict' && resource && (
+        <div className="ai-callout error" role="alert">
+          <Icon name="alert" />
+          <div className="ai-grow">
+            <strong>{staged.error}</strong>
+          </div>
+          <button
+            type="button"
+            className="button small-button"
+            onClick={() => {
+              setStaged({ stage: 'idle' });
+              void loadExistingResource(resource.id);
+            }}
+          >
+            重新載入最新狀態
+          </button>
+        </div>
+      )}
+
+      {saveError && staged.stage === 'idle' && (
+        <div className="ai-callout error" role="alert">
+          <Icon name="alert" />
+          <div className="ai-grow">{saveError}</div>
+        </div>
+      )}
+
+      <div className="ai-detail-grid">
+        <div className="ai-card">
+          <div className="ai-card-pad ai-section-header" style={{ paddingBottom: 0, marginBottom: 0 }}>
+            <div>
+              <h2>{sectionHeading.title}</h2>
+              <p>{sectionHeading.desc}</p>
+            </div>
+            {tab === 'general' && (
+              <ModeSegmentedControl mode={draft.mode} onSelect={handleModeSwitch} />
+            )}
+          </div>
+
+          <div className="ai-settings-body">
+            {tab === 'general' && (
+              <GeneralForm
+                kind={kind}
+                nameDraft={nameDraft}
+                onNameChange={setNameDraft}
+                draft={draft}
+                onDraftChange={setDraft}
+                bindings={bindings}
+                onBindingsChange={setBindings}
+                dependencyId={dependencyId}
+                onDependencyIdChange={setDependencyId}
+                connectionOptions={connectionOptions}
+                modelOptions={modelOptions}
+                profileOptions={profileOptions}
+                modeNotice={modeNotice}
+                onModeNotice={setModeNotice}
+                readOnly={!canEdit || busy}
+              >
+                {kind === 'connection' && (
+                  <ConnectionCredentialsSection
+                    isNew={isNew}
+                    settings={draft.canonical}
+                    secretIntent={secretIntent}
+                    onSecretIntentChange={setSecretIntent}
+                    metadata={credMeta}
+                    metadataState={credMetaState}
+                    canEdit={canEdit && !busy}
+                    canRevoke={canRevokeCred}
+                    revokeBusy={revokeBusy}
+                    onRevokeVersion={v => void handleRevokeCredentialVersion(v)}
+                  />
+                )}
+              </GeneralForm>
+            )}
+
+            {tab === 'advanced' && (
+              <AdvancedForm
+                kind={kind}
+                draft={draft}
+                onDraftChange={setDraft}
+                readOnly={!canEdit || busy}
+              />
+            )}
+
+            {tab === 'permissions' && resource && (
+              <PermissionsTab
+                api={api}
+                resource={resource}
+                onResourceUpdated={setResource}
+                onToast={showToast}
+              />
+            )}
+
+            {tab === 'revisions' && resource && (
+              <RevisionsTab
+                api={api}
+                resource={resource}
+                activeSettings={activeSettings}
+                currentDraftSettings={draft.canonical}
+                dirty={dirty}
+                onLoadRevision={revId => {
+                  void loadRevisionIntoEditor(resource, revId, revId === resource.activeRevisionId).then(() => {
+                    setTab('general');
+                    navigate(aiProvidersDetailPath(section, resource.id, 'general'), true);
+                    showToast(`已載入修訂 #${revId} 至編輯器。`);
+                  }).catch(err => setSaveError(errorMessage(err, `無法載入修訂 #${revId}。`)));
+                }}
+                onResourceUpdated={setResource}
+                onArchived={archived => {
+                  setResource(archived);
+                  setCanEdit(false);
+                  showToast(`已封存「${archived.name}」。`);
+                }}
+                onToast={showToast}
+              />
+            )}
+          </div>
+
+          {(tab === 'general' || tab === 'advanced') && (
+            <div className="ai-savebar">
+              <span className="ai-savebar-status" role="status" aria-live="polite">
+                {busyLabel
+                  ? busyLabel
+                  : isNew
+                    ? '尚未建立資源'
+                    : !canEdit
+                      ? '唯讀檢視模式'
+                      : dirty
+                        ? (dirtyName && !dirtyConfig && !dirtySecret ? '僅修改名稱（不建立新修訂）' : '有未儲存的變更')
+                        : '所有變更已儲存'}
+              </span>
+              <div className="ai-heading-actions">
+                <button
+                  type="button"
+                  className="button"
+                  disabled={busy}
+                  onClick={() => requestNavigate(aiProvidersListPath(section))}
+                >
+                  {isNew ? '取消' : '返回清單'}
+                </button>
+                {canEdit && (
+                  <button
+                    type="button"
+                    className="button primary"
+                    aria-busy={busy}
+                    disabled={busy || (!isNew && !dirty && staged.stage !== 'upload-confirmed-pending-finalize') || !draft.parseValid || draft.diagnostics.length > 0}
+                    onClick={() => void handleSave()}
+                  >
+                    {busyLabel ?? (isNew ? '建立草稿' : dirtyName && !dirtyConfig && !dirtySecret ? '儲存名稱' : '儲存草稿')}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
+        <aside className="ai-aside">
+          <div className="ai-card">
+            <div className="ai-aside-title">Resource summary</div>
+            <div className="ai-aside-body">
+              <div className="ai-kv">
+                <span>狀態</span>
+                <span>{isNew ? '未建立' : resource?.state ?? '—'}</span>
+              </div>
+              <div className="ai-kv">
+                <span>Generation</span>
+                <span>{isNew ? '—' : `g${resource?.generation ?? 0}`}</span>
+              </div>
+              <div className="ai-kv">
+                <span>Active revision</span>
+                <span>{resource?.activeRevisionId ? `#${resource.activeRevisionId}` : '—'}</span>
+              </div>
+              {draftRevisionId !== null && draftRevisionId !== resource?.activeRevisionId && (
+                <div className="ai-kv">
+                  <span>Draft revision</span>
+                  <span>#{draftRevisionId}</span>
+                </div>
+              )}
+              {kind === 'connection' && (
+                <>
+                  <div className="ai-kv">
+                    <span>Credential</span>
+                    <span>
+                      {credMeta?.currentVersion
+                        ? `v${credMeta.currentVersion}`
+                        : typeof draft.canonical.credential_version === 'number'
+                          ? `v${draft.canonical.credential_version}`
+                          : credMetaState === 'unavailable'
+                            ? '無法確認'
+                            : '未設定'}
+                    </span>
+                  </div>
+                  <div className="ai-kv">
+                    <span>TLS</span>
+                    <span>{deriveTlsSummary(draft.canonical).split('（')[0]}</span>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+
+          <div className="ai-card">
+            <div className="ai-aside-title">
+              <Icon name="help" />
+              工作方式
+            </div>
+            <div className="ai-aside-body">
+              <p className="small muted">
+                編輯設定不會立即影響執行中的工作。儲存草稿後，需另行啟用指定修訂。
+              </p>
+              {isNew ? (
+                <p className="small muted" style={{ marginTop: 10 }}>
+                  建立草稿後即可管理權限、憑證版本與歷史修訂。
+                </p>
+              ) : (
+                <div style={{ marginTop: 10 }}>
+                  <button type="button" className="ai-aside-link" onClick={() => handleTabChange('revisions')}>
+                    <Icon name="clock" />
+                    查看歷史修訂
+                  </button>
+                  <button type="button" className="ai-aside-link" onClick={() => handleTabChange('permissions')}>
+                    <Icon name="shield" />
+                    管理資源權限
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </aside>
+      </div>
+
+      {toast && (
+        <div className="ai-toast" role="status" aria-live="polite">
+          {toast}
+        </div>
+      )}
+
+      <dialog
+        ref={discardDialogRef}
+        className="ai-dialog"
+        aria-labelledby="ai-discard-title"
+        onClose={() => { setDiscardDialogOpen(false); setPendingLeaveHref(null); }}
+        onClick={e => { if (e.target === e.currentTarget) { setDiscardDialogOpen(false); setPendingLeaveHref(null); } }}
+      >
+        <div className="ai-dialog-head">
+          <h3 id="ai-discard-title">捨棄未儲存的變更？</h3>
+          <button type="button" className="icon-button" aria-label="關閉" onClick={() => { setDiscardDialogOpen(false); setPendingLeaveHref(null); }}>
+            <Icon name="close" />
+          </button>
+        </div>
+        <div className="ai-dialog-body">
+          <p className="small">
+            目前有尚未儲存的設定變更或已輸入的憑證資料。離開後將捨棄本機變更，並立即清除暫存的機密欄位。
+          </p>
+        </div>
+        <div className="ai-dialog-foot">
+          <button type="button" className="button" onClick={() => { setDiscardDialogOpen(false); setPendingLeaveHref(null); }}>
+            繼續編輯
+          </button>
+          <button type="button" className="button ai-btn-danger" onClick={confirmDiscardAndLeave}>
+            捨棄並離開
+          </button>
+        </div>
+      </dialog>
+    </div>
+  );
+}

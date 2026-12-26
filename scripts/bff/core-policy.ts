@@ -10,6 +10,7 @@ export type CoreRoute = Readonly<{
     | 'list-principals'
     | 'list-resources'
     | 'get-resource'
+    | 'update-resource'
     | 'create-resource'
     | 'list-revisions'
     | 'get-revision'
@@ -105,6 +106,9 @@ export function classifyCoreRoute(method: string, pathname: string): CoreRouteDe
     if (archivePath.test(pathname)) return { kind: 'allow', route: { access: 'core-write', operation: 'archive-resource', requiredScope: 'core.registry.write' } };
     if (adminAccountActionPath.test(pathname)) return { kind: 'allow', route: { access: 'core-write', operation: 'admin-accounts', requiredScope: 'core.accounts.admin' } };
     if (pathname === '/core/v1/admin/groups' || adminGroupMembersPath.test(pathname)) return { kind: 'allow', route: { access: 'core-write', operation: 'admin-groups', requiredScope: 'core.accounts.admin' } };
+  }
+  if (method === 'PATCH' && resourcePath.test(pathname)) {
+    return { kind: 'allow', route: { access: 'core-write', operation: 'update-resource', requiredScope: 'core.registry.write' } };
   }
   if (method === 'PATCH' && permissionsPath.test(pathname)) {
     return { kind: 'allow', route: { access: 'core-write', operation: 'patch-permissions', requiredScope: 'core.registry.write' } };

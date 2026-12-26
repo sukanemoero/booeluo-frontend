@@ -54,6 +54,7 @@ function mapResource(raw: unknown): CoreResource {
     state: deriveState(r, activeRevisionId),
     generation,
     activeRevisionId,
+    ...(typeof r.credential_ref === 'string' && r.credential_ref.length > 0 ? { credentialRef: r.credential_ref } : r.credential_ref === null ? { credentialRef: null } : {}),
     archivedAt: optionalString(r.archived_at),
     createdAt: optionalString(r.created_at),
     updatedAt: optionalString(r.updated_at),
@@ -143,6 +144,9 @@ export function createLiveCoreRegistryAPI(http: WritableJsonClient): CoreRegistr
     async createResource(input, context) {
       const raw = record(await http.post('/core/v1/resources', input, context));
       return { ...mapResource(raw), draftRevisionId: integer(raw.draft_revision_id) };
+    },
+    async renameResource(id, input, context) {
+      return mapResource(await http.patch(`/core/v1/resources/${id}`, input, context));
     },
     async createRevision(id, input, context) {
       const raw = record(await http.post(`/core/v1/resources/${id}/revisions`, input, context));

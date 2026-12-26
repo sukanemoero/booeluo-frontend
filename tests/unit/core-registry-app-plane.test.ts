@@ -28,6 +28,16 @@ describe('Core BFF policy (integrated application plane)', () => {
     const archive = classifyCoreRoute('POST', '/core/v1/resources/42/archive');
     assert.equal(archive.kind, 'allow');
     if (archive.kind === 'allow') assert.equal(archive.route.requiredScope, 'core.registry.write');
+
+    const rename = classifyCoreRoute('PATCH', '/core/v1/resources/42');
+    assert.equal(rename.kind, 'allow');
+    if (rename.kind === 'allow') {
+      assert.equal(rename.route.operation, 'update-resource');
+      assert.equal(rename.route.requiredScope, 'core.registry.write');
+    }
+
+    const badRename = classifyCoreRoute('PATCH', '/core/v1/resources/not-an-id');
+    assert.equal(badRename.kind, 'deny');
   });
 
   it('allows Core library and admin routes with proper scopes', () => {
