@@ -66,9 +66,12 @@ export function createCoreUploadAPI(http: HttpClient, auth: AuthTransportOptions
       }
     },
     async lookupReceipt(key, context) {
-      const raw = record(await http.get('/core/v1/ingestions', undefined, context));
-      const items = array(raw.items).map(mapIngestionReceipt);
-      return items.find(i => i.idempotencyKey === key) ?? null;
+      const raw = record(await http.get('/core/v1/ingestions', { idempotency_key: key }, context));
+      // Only an exact, published receipt completes an uncertain upload.
+      // A staged operation can be resumed with the original idempotency key;
+      // cancellation still never resends the bytes.
+      const matched = array(raw.items).map(mapIngestionReceipt).find(i => i.idempotencyKey === key);
+      return matched?.state === 'published' && matched.resolvedAssetId !== null ? matched : null;
     },
     async listReceipts(_query, context) {
       const raw = record(await http.get('/core/v1/ingestions', undefined, context));

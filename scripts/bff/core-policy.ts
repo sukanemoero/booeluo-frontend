@@ -125,6 +125,10 @@ export function validateCoreQuery(route: CoreRoute, query: string): boolean {
   for (const key of params.keys()) {
     if (params.getAll(key).length !== 1) return false;
   }
+  if (route.operation === 'list-ingestions') {
+    return [...params.keys()].every(k => k === 'idempotency_key') &&
+      /^[a-zA-Z0-9._:-]{1,128}$/.test(params.get('idempotency_key') ?? '');
+  }
   if (route.operation === 'list-resources') {
     for (const [key, value] of params.entries()) {
       if (key === 'kind') {

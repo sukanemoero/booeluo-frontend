@@ -2,6 +2,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { classifyGatewayRoute } from '../../scripts/gateway-policy.ts';
 import { createCoreLibraryAPI } from '../../src/features/library/core-live.ts';
+import { createCoreUploadAPI } from '../../src/features/upload/core-live.ts';
+import { classifyCoreRoute, validateCoreQuery } from '../../scripts/bff/core-policy.ts';
 
 describe('Core-mode library & credential BFF routes', () => {
   it('allows credential upload/metadata/revoke via client access', () => {
@@ -52,5 +54,40 @@ describe('Core-mode library & credential BFF routes', () => {
     await api.updateMetadata({ instanceId: 'core', postId: '7' }, { addTags: ['cute'], removeTags: [], expectedChange: 0 });
     assert.ok(calls.includes('GET /core/v1/posts'));
     assert.ok(calls.includes('POST /core/v1/posts/7/tags/additive'));
+  });
+});
+
+describe('Core direct-ingestion receipt reconciliation', () => {
+  it('accepts only the exact bounded lookup query through the gateway', () => {
+    const decision = classifyCoreRoute('GET', '/core/v1/ingestions');
+    assert.equal(decision.kind, 'allow');
+    if (decision.kind !== 'allow') return;
+    assert.equal(validateCoreQuery(decision.route, 'idempotency_key=upload-1'), true);
+    for (const bad of ['idempotency_key=', 'idempotency_key=x&idempotency_key=y', 'idempotency_key=x&user_id=7', 'idempotency_key=%20', 'idempotency_key%5B%5D=x']) {
+      assert.equal(validateCoreQuery(decision.route, bad), false, bad);
+    }
+  });
+  it('looks up exact receipts instead of scanning history and does not complete a pending upload', async () => {
+    const key = 'upload-1';
+    let status = 'pending';
+    let returnedKey = key;
+    const api = createCoreUploadAPI({
+      async get(path, query) {
+        assert.equal(path, '/core/v1/ingestions');
+        assert.deepEqual(query, { idempotency_key: key });
+        return { items: [{ ingestion_id: 'ingestion-1', idempotency_key: returnedKey, status, post_id: status === 'published' ? 7 : null }] };
+      },
+      async post() { throw new Error('lookup must not mutate'); },
+    });
+    assert.equal(await api.lookupReceipt(key), null);
+    status = 'published';
+    returnedKey = 'another-upload';
+    assert.equal(await api.lookupReceipt(key), null);
+    returnedKey = key;
+    const receipt = await api.lookupReceipt(key);
+    assert.equal(receipt?.idempotencyKey, key);
+    assert.equal(receipt?.plan, 'core-direct-ingestion');
+    assert.equal(receipt?.resolvedAssetId, '7');
+    assert.equal(receipt?.state, 'published');
   });
 });
