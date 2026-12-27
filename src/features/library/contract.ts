@@ -61,7 +61,20 @@ export type HistoryEntry = Readonly<{
   createdAt: string;
   post: PostRef | null;
 }>;
+/** Identity-only Core native source. Never used as an executable AssetRef. */
+export type NativeMediaLink = Readonly<{
+  state: 'linked' | 'unlinked';
+  assetId: string | null;
+  assetRevision: number | null;
+  generation: number | null;
+  postId: string;
+  ingestionId: string;
+  sha256: string;
+  analysisReady: false;
+}>;
 export interface LibraryAPI {
+  getNativeMediaLink?(ref: PostRef, context?: RequestContext): Promise<NativeMediaLink>;
+  linkNativeMedia?(ref: PostRef, context?: RequestContext): Promise<NativeMediaLink>;
   listPosts(query: PostQuery, context?: RequestContext): Promise<Page<Post>>;
   getPost(ref: PostRef, context?: RequestContext): Promise<Post>;
   listTags(query: PageRequest & {

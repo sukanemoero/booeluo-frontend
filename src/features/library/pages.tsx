@@ -1,4 +1,5 @@
 import { FavoritedByPanel } from './FavoritedByPanel.tsx';
+import { NativeMediaLinkPanel } from './NativeMediaLinkPanel.tsx';
 import { GalleryRevealProvider } from '../../shared/ui/gallery-reveal.tsx';
 import { RelatedImageGallery } from './RelatedGallery.tsx';
 import type { FavoritedByAPI } from './favorited-by.ts';
@@ -163,7 +164,9 @@ export function PostDetailPage({api,refId,analysis,hasLiveAnalysis=false,ratingD
       </>} summary={<><div className="inspector-heading"><ContentRatingBadge summary={post.nsfw}/><span className="muted small">{post.width??'—'} × {post.height??'—'}</span></div>{!deletionBlocked&&<ProcessingIndicator summary={processing} {...indicatorProps}/>}</>}>
       {tab==='overview'&&<>
         <section className="inspector-stack"><h3>基本資訊</h3><PropertyList items={[[t.dimensions,`${post.width??'—'} × ${post.height??'—'}`],[t.format,post.format??'—'],['Revision',post.asset?.contentRevision??'—'],[t.source,post.source??'—'],[`Booru ${t.rating}`,post.rating]]}/></section>
-        {!fullAnalysis&&<p className="muted small">{post.asset?'目前未啟用完整圖片理解。':'尚未連結 AI 分析資產。'}</p>}
+        {!concealed&&!result.checking&&post.ref.instanceId==='core'&&!post.asset&&api.getNativeMediaLink&&api.linkNativeMedia
+          ? <NativeMediaLinkPanel key={post.ref.postId} api={api} refId={post.ref}/>
+          : !fullAnalysis&&<p className="muted small">{post.asset?'目前未啟用完整圖片理解。':'尚未連結可執行的 AI 分析資產。'}</p>}
       </>}
       {tagsVisited&&<div className="inspector-stack" hidden={tab!=='tags'} inert={tab!=='tags'}><TagInspector tags={post.tags} types={post.tagTypes}/><ContentRatingDetails summary={post.nsfw}/>{!deletionBlocked&&<MetadataEditor key={post.ref.postId+':'+(post.change??'unknown')} api={api} post={post} reload={result.refresh}/>}</div>}
       {tab==='evidence'&&<section className="inspector-stack"><h3>圖片詳細資料</h3><PropertyList items={[[`Booru ${t.rating}`,post.rating],['AI Content Rating',<ContentRatingBadge summary={post.nsfw}/>],[t.dimensions,`${post.width??'—'} × ${post.height??'—'}`],[t.format,post.format??'—'],[t.source,post.source??'—'],['Post ID',post.ref.postId],['Instance',post.ref.instanceId],['Change',post.change??'—'],['Asset／版本',post.asset?<Link href={'/asset/'+post.asset.assetId+'?revision='+post.asset.contentRevision}>查看資產版本</Link>:'未連結']]}/></section>}

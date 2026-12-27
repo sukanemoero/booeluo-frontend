@@ -7,7 +7,7 @@ export type GatewayRoute = Readonly<{
   access: 'public' | 'client' | 'admin';
   response: 'json' | 'media' | 'events';
   body: 'none' | 'json' | 'upload';
-  operation?: 'post-soft-delete' | 'deletion-intent' | 'metadata' | 'search' | 'refresh' | 'admin-write' | 'transfer' | 'provider-usage' | 'proposal-list' | 'incident-list' | 'ops-read' | 'reprocess' | 'profile-apply' | 'step-retry' | 'graph-read' | 'review-read' | 'writeback-export' | 'snapshot-rebuild';
+  operation?: 'post-soft-delete' | 'deletion-intent' | 'metadata' | 'search' | 'refresh' | 'admin-write' | 'transfer' | 'provider-usage' | 'proposal-list' | 'incident-list' | 'ops-read' | 'reprocess' | 'profile-apply' | 'native-media-link' | 'step-retry' | 'graph-read' | 'review-read' | 'writeback-export' | 'snapshot-rebuild';
 }>;
 const post = '[1-9][0-9]{0,15}';
 const uuid = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
@@ -26,6 +26,7 @@ const events = new RegExp('^/v1/jobs/' + uuid + '/events$');
 const stageRetry = new RegExp('^/v1/jobs/' + uuid + '/steps/' + uuid + '/retry$');
 const reprocess = new RegExp('^/v1/assets/' + uuid + '/reprocess$');
 const profileApply = new RegExp('^/v1/assets/' + uuid + '/profile-apply$');
+const nativeMediaLink = new RegExp('^/v1/core/posts/' + post + '/asset-link$');
 const graphRead = new RegExp('^/v1/graph/nodes/' + uuid + '/neighborhood$');
 const atlasRead = new RegExp('^/v1/atlas/projections/' + uuid + '$');
 const reviewDecision = new RegExp('^/v1/review/items/' + uuid + '/(?:approve|reject)$');
@@ -43,6 +44,7 @@ const credWrite = /^\/v1\/credentials\/[a-zA-Z0-9_-]{1,64}(?:\/revoke)?$/;
 export function classifyGatewayRoute(method: string, pathname: string): GatewayRoute | null {
   const managedAI=managedAIRoute(method,pathname);
   if(managedAI)return {access:'admin',response:'json',body:managedAI.body,managedAI};
+  if (method === 'GET' && nativeMediaLink.test(pathname)) return {access:'client',response:'json',body:'none',operation:'native-media-link'};
   if (method === 'GET' || method === 'HEAD') {
     if (credMeta.test(pathname)) return { access: 'client', response: 'json', body: 'none', operation: 'ops-read' };
     if (pathname === '/health/live' || pathname === '/health/ready') return { access: 'public', response: 'json', body: 'none' };
@@ -66,6 +68,7 @@ export function classifyGatewayRoute(method: string, pathname: string): GatewayR
   if (method === 'DELETE' && transfer.test(pathname)) return {access:'client',response:'json',body:'none',operation:'transfer'};
   if (method === 'PATCH' && metadata.test(pathname)) return {access:'client',response:'json',body:'json',operation:'metadata'};
   if (method === 'POST') {
+    if (nativeMediaLink.test(pathname)) return {access:'client',response:'json',body:'none',operation:'native-media-link'};
     if (credWrite.test(pathname)) return { access: 'client', response: 'json', body: 'json' };
     if(snapshotRebuild.test(pathname))return {access:'admin',response:'json',body:'none',operation:'snapshot-rebuild'};
     if(humanObservation.test(pathname))return {access:'admin',response:'json',body:'json',operation:'admin-write'};
@@ -126,7 +129,7 @@ export function bodyPolicy(route: GatewayRoute, headers: IncomingMessage['header
     }
     return {ok:true,headers:out};
   }
-  if (route.operation && ['metadata','search','admin-write','transfer','ops-read','deletion-intent'].includes(route.operation) && query) return reject(400, 'invalid_parameter');
+  if (route.operation && ['metadata','search','admin-write','transfer','ops-read','deletion-intent','native-media-link'].includes(route.operation) && query) return reject(400, 'invalid_parameter');
   if(route.operation==='snapshot-rebuild') {
     const params=new URLSearchParams(query),rev=params.get('revision');
     if([...params.keys()].some(k=>!['revision','writeback'].includes(k)||params.getAll(k).length!==1)||!rev||! /^[1-9][0-9]*$/.test(rev)||!Number.isSafeInteger(Number(rev))||params.get('writeback')!=='false')return reject(400,'invalid_parameter');

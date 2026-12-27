@@ -507,10 +507,13 @@ export function createMultiServiceBff(
         return;
       }
       const extraHeaders: Record<string, string> = { ...body.headers };
-      if (route.operation === 'profile-apply') {
+      if (route.operation === 'profile-apply' || route.operation === 'native-media-link') {
         const coreTok = store.getServiceToken(activeSession, 'core');
         if (!coreTok) { fail(res, 401, 'core_token_unavailable'); return; }
-        if (!coreTok.scopes.includes('core.registry.use') || !token.scopes.includes('backend.jobs.write')) {
+        const coreScope = route.operation === 'native-media-link' ? 'core.library.read' : 'core.registry.use';
+        const backendAllowed = token.scopes.includes('backend.jobs.write') ||
+          (route.operation === 'native-media-link' && method === 'GET' && token.scopes.includes('backend.jobs.read'));
+        if (!coreTok.scopes.includes(coreScope) || !backendAllowed) {
           fail(res, 403, 'insufficient_scope'); return;
         }
         // Both credentials are taken from this same verified server-side
@@ -542,7 +545,7 @@ export function createMultiServiceBff(
       });
     };
     const forwardWithCoreIfRequired = (activeSession: SessionRecord) => {
-      if (route.operation !== 'profile-apply' || store.getServiceToken(activeSession, 'core')) {
+      if ((route.operation !== 'profile-apply' && route.operation !== 'native-media-link') || store.getServiceToken(activeSession, 'core')) {
         forwardWithBackendToken(activeSession);
         return;
       }

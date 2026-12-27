@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyGatewayRoute } from '../../scripts/gateway-policy.ts';
+import { bodyPolicy, classifyGatewayRoute } from '../../scripts/gateway-policy.ts';
 import { createCoreLibraryAPI } from '../../src/features/library/core-live.ts';
 import { createCoreUploadAPI } from '../../src/features/upload/core-live.ts';
 import { classifyCoreRoute, validateCoreQuery } from '../../scripts/bff/core-policy.ts';
@@ -88,5 +88,39 @@ describe('Core direct-ingestion receipt reconciliation', () => {
     assert.equal(receipt?.plan, 'core-direct-ingestion');
     assert.equal(receipt?.resolvedAssetId, '7');
     assert.equal(receipt?.state, 'published');
+  });
+});
+
+describe('Native Core media identity-only links',()=>{
+  it('allows only bounded body-free link routes',()=>{
+    const path='/v1/core/posts/7/asset-link';
+    for(const method of ['GET','POST']){
+      const route=classifyGatewayRoute(method,path);
+      assert.ok(route);assert.equal(route.operation,'native-media-link');assert.equal(route.body,'none');
+      assert.equal(bodyPolicy(route,{},'').ok,true);
+      assert.equal(bodyPolicy(route,{'content-length':'10'},'').ok,false);
+      assert.equal(bodyPolicy(route,{},'sha256=caller').ok,false);
+    }
+    assert.equal(classifyGatewayRoute('DELETE',path),null);
+    assert.equal(classifyGatewayRoute('POST','/v1/core/posts/0/asset-link'),null);
+  });
+  it('never exposes an identity-only link as a ready Processing asset',async()=>{
+    const ref={instanceId:'core',postId:'7'};
+    const source={schema_version:1,post_id:7,ingestion_id:'11111111-1111-4111-8111-111111111111',media_revision:1,
+      sha256:'a'.repeat(64),file_size:123,content_type:'image/png'};
+    const raw={state:'unlinked',analysis_ready:false,source};
+    let response:unknown=raw;
+    const api=createCoreLibraryAPI({
+      async get(path){assert.equal(path,'/v1/core/posts/7/asset-link');return response;},
+      async post(path,body){assert.equal(path,'/v1/core/posts/7/asset-link');assert.equal(body,undefined);return response;},
+    });
+    assert.equal((await api.getNativeMediaLink!(ref)).assetId,null);
+    response={...raw,state:'linked',asset_id:'22222222-2222-4222-8222-222222222222',asset_revision:1,generation:1};
+    assert.equal((await api.linkNativeMedia!(ref)).analysisReady,false);
+    response={...raw,analysis_ready:true};
+    await assert.rejects(api.getNativeMediaLink!(ref));
+    response={...raw,source:{...source,post_id:8}};
+    await assert.rejects(api.getNativeMediaLink!(ref));
+    await assert.rejects(api.getNativeMediaLink!({...ref,instanceId:'other'}),{code:'validation'});
   });
 });
