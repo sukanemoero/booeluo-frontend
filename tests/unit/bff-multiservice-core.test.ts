@@ -213,3 +213,50 @@ test('HttpClient attaches same-origin credentials and CSRF header on mutations, 
     controller.dispose();
   }
 });
+
+
+test('Profile apply requires both session audiences and CSRF, never browser-supplied tokens',async()=>{
+  let received=0;
+  const backend=http.createServer((req,res)=>{
+    received++;
+    assert.equal(req.headers.authorization,'Bearer backend-fixture');
+    assert.equal(req.headers['x-core-delegation-token'],'core-fixture');
+    assert.equal(req.headers['idempotency-key'],'apply-fixture');
+    req.resume();
+    res.writeHead(202,{'Content-Type':'application/json'});res.end('{}');
+  });
+  const backendPort=await listen(backend);
+  let bff!:ReturnType<typeof createMultiServiceBff>;
+  const server=http.createServer((req,res)=>{if(!bff.handle(req,res)){res.writeHead(404);res.end();}});
+  const port=await listen(server),origin='http://127.0.0.1:'+port;
+  bff=createMultiServiceBff({
+    publicOrigin:new URL(origin),trustedProxyMode:'loopback-proxy',
+    core:{url:new URL('http://127.0.0.1:'+backendPort),tls:{}},
+    backend:{url:new URL('http://127.0.0.1:'+backendPort),tls:{}},
+    oidc:{issuer:'https://auth.example.internal/realms/booeluo',clientId:'frontend-gateway',redirectUri:origin+'/auth/callback',scopes:['openid','core.registry.use'],coreAudience:'core-api',backendAudience:'backend-api'},
+    sessionIdleTimeoutMs:900000,sessionAbsoluteTimeoutMs:7200000,adminWritesEnabled:false,
+  });
+  try{
+    const user={sub:'u1',preferredUsername:'fixture',name:'Fixture',acr:'aal2',authTime:null};
+    const coreToken={token:'core-fixture',audience:'core-api',scopes:['core.registry.use'],expiresAtMs:Date.now()+60000,acr:'aal2'};
+    const backendToken={token:'backend-fixture',audience:'backend-api',scopes:['backend.jobs.write'],expiresAtMs:Date.now()+60000,acr:'aal2'};
+    const both=bff.store!.createAuthenticatedSession({user,coreToken,backendToken}).session;
+    const noCore=bff.store!.createAuthenticatedSession({user,coreToken:null,backendToken}).session;
+    const noBackend=bff.store!.createAuthenticatedSession({user,coreToken}).session;
+    const noUse=bff.store!.createAuthenticatedSession({user,coreToken:{...coreToken,scopes:['core.registry.read']},backendToken}).session;
+    const body=JSON.stringify({capability:'vision',expected_asset_revision:1,expected_generation:1,core_resource_id:7,core_revision_id:9});
+    const path='/v1/assets/11111111-1111-4111-8111-111111111111/profile-apply';
+    const post=(session:typeof both,csrf=true)=>rawRequest(port,path,{method:'POST',body,headers:{
+      Cookie:'booeluo_sid='+session.id,Origin:origin,...(csrf?{'X-CSRF-Token':session.csrfToken}:{}),
+      'Content-Type':'application/json','Content-Length':String(Buffer.byteLength(body)),'Idempotency-Key':'apply-fixture',
+      Authorization:'Bearer attacker-supplied','X-Core-Delegation-Token':'attacker-supplied',
+    }});
+    assert.equal((await post(both,false)).status,403);
+    assert.equal((await post(noCore)).status,401);
+    assert.equal((await post(noBackend)).status,401);
+    assert.equal((await post(noUse)).status,403);
+    assert.equal(received,0);
+    assert.equal((await post(both)).status,202);
+    assert.equal(received,1);
+  }finally{await Promise.all([closeServer(server),closeServer(backend)]);}
+});

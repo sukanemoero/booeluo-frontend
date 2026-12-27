@@ -10,6 +10,7 @@ import { PageHeader,Badge } from '../../shared/ui/common.tsx';
 import { useRecovery } from './context.tsx';
 import { checkIntent,isCurrent,makeIntent,processingHref,repairStages,hasJobIssues,processingLabels,summarizeProcessing } from './model.ts';
 import { runRepairBatch,type BatchUpdate } from './batch.ts';
+import { ProfileApplyPicker } from './ProfileApplyPicker.tsx';
 import type { RecoveryAPI,RecoveryIntent,ProcessingStage } from './live.ts';
 import type { Job } from '../jobs/index.ts';
 import { JobProgressBar } from '../../shared/ui/JobProgressBar.tsx';
@@ -208,6 +209,7 @@ function RecoveryBody({api,assetId,revision,sourceJob,disabled=false,onBusyChang
   const selectionValid=!!choice&&!!current&&allowed&&choice.every(i=>checkIntent(current,i)===null);
   const confirmation=choice&&<div className="recovery-confirm" role="group" aria-label="確認階段操作"><strong>{choice.length>1?'確認依序批次重試':'確認'+(choice[0]!.mode==='retry'?'修復':'重新處理')}</strong>
       <p>{choice.map(i=>name(i.capability)).join('、')}</p>
+      {choice[0]?.coreProfile&&<p>Profile：{choice[0].coreProfile.name} · Revision {choice[0].coreProfile.revisionId}。實際執行計畫由後端依固定版本編譯。</p>}
       <p className="small">影響階段：{[...new Set(choice.flatMap(i=>current?.stages.find(s=>s.capability===i.capability)?.[i.mode].affected??[]))].map(name).join('、')||'以後端方案為準'}。不會先刪除有效成果；可能產生 AI 費用，仍受外傳授權與預算限制。批次逐項等待、重新查證資格，遇到失敗或未知停止。</p>
       <div className="button-row"><button type="button" className="button primary" disabled={!selectionValid} onClick={()=>void execute(choice)}>確認提交</button><button type="button" className="button" onClick={()=>setChoice(null)}>取消</button></div>
     </div>;
@@ -228,7 +230,7 @@ function RecoveryBody({api,assetId,revision,sourceJob,disabled=false,onBusyChang
         </details>
       </div>
       {issue(s)&&(!action.supported||!action.allowed)&&<span className="small muted processing-stage-reason">{action.reason??'後端未開放此操作'}</span>}
-      {choice?.length===1&&choice[0]?.capability===s.capability&&confirmation}
+      {choice?.length===1&&!choice[0]?.coreProfile&&choice[0]?.capability===s.capability&&confirmation}
     </li>;
   }
   return <div className="recovery-content">
@@ -236,7 +238,8 @@ function RecoveryBody({api,assetId,revision,sourceJob,disabled=false,onBusyChang
       {sourceJob&&<button type="button" className="button small-button" disabled={busy||status.checking} onClick={refreshAll}>重新讀取</button>}
       <button type="button" className="button small-button" disabled={!allowed||candidates.length===0} onClick={selectBatch}>批次重試{candidates.length?' ('+candidates.length+')':''}</button>
     </div></div>
-    {choice&&(choice.length>1||!visibleStages.some(s=>s.capability===choice[0]?.capability))&&confirmation}
+    {!sourceJob&&current?.coreProfileApply&&<ProfileApplyPicker api={api} current={current} allowed={allowed&&!choice} onSelect={intent=>setChoice([intent])} label={name}/>}
+    {choice&&(!!choice[0]?.coreProfile||choice.length>1||!visibleStages.some(s=>s.capability===choice[0]?.capability))&&confirmation}
     {status.phase==='loading'&&<p role="status">讀取處理狀態…</p>}
     {current&&<p className="small muted processing-refresh-status" role="status">{status.checking?'重新確認中；以下為最近取得的狀態，暫停提交。':'已取得目前處理狀態。'}</p>}
     {status.phase==='error'&&<p role="status">{status.error.message}（重試資格未確認）</p>}
@@ -250,7 +253,7 @@ function RecoveryBody({api,assetId,revision,sourceJob,disabled=false,onBusyChang
     {historical.length>0&&<details><summary>原工作其餘失敗階段（{historical.length}，無已確認的修復資格）</summary><ul>{historical.map((s,i)=><li key={s.id??i}>{name(s.name)} · {s.errorCode??'失敗'} <button type="button" className="button small-button" disabled>重試</button></li>)}</ul><p className="small muted">目前狀態未將此原始 Step 宣告為可修復來源；不可推測或重跑歷史版本。</p></details>}
     {sourceJob&&!disabled&&<Link className="text-link" href={processingHref(assetId,revision)}>查看此圖片的所有處理階段與歷史</Link>}
     {busy&&<p role="status">正在提交或核對修復工作。離開頁面會停止後續批次提交，已受理工作仍由後端執行。</p>}
-    {unresolved&&<div className="recovery-confirm"><p>受理結果未知；只允許用原 Idempotency-Key 查證。</p><button type="button" className="button" disabled={busy||disabled||status.checking||unresolved.revision!==revision||!!sourceJob&&unresolved.jobId!==sourceJob.id} onClick={()=>void execute([unresolved],true)}>使用原識別碼查證／提交</button></div>}
+    {unresolved&&<div className="recovery-confirm"><p>受理結果未知；只允許用原 Idempotency-Key 查證。</p>{unresolved.coreProfile&&<p className="small">原 Profile：{unresolved.coreProfile.name} · Revision {unresolved.coreProfile.revisionId}</p>}<button type="button" className="button" disabled={busy||disabled||status.checking||unresolved.revision!==revision||!!sourceJob&&unresolved.jobId!==sourceJob.id} onClick={()=>void execute([unresolved],true)}>使用原識別碼查證／提交</button></div>}
     {message&&<p role="status">{message}</p>}{job&&<Link href={jobLink(job)} onClick={e=>openLink(e,onOpenJob?()=>onOpenJob(job):undefined)}>查看已受理工作</Link>}
     {updates.length>0&&<ul className="processing-stage-list">{updates.map(u=><li key={repairKey(u.intent)} className="processing-stage-row"><span>{name(u.intent.capability)} · {u.message}</span>{u.jobId&&<Link href={jobLink(u.jobId)} onClick={e=>openLink(e,onOpenJob?()=>onOpenJob(u.jobId!):undefined)}>查看工作</Link>}</li>)}</ul>}
   </div>;

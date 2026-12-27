@@ -7,7 +7,7 @@ export type GatewayRoute = Readonly<{
   access: 'public' | 'client' | 'admin';
   response: 'json' | 'media' | 'events';
   body: 'none' | 'json' | 'upload';
-  operation?: 'post-soft-delete' | 'deletion-intent' | 'metadata' | 'search' | 'refresh' | 'admin-write' | 'transfer' | 'provider-usage' | 'proposal-list' | 'incident-list' | 'ops-read' | 'reprocess' | 'step-retry' | 'graph-read' | 'review-read' | 'writeback-export' | 'snapshot-rebuild';
+  operation?: 'post-soft-delete' | 'deletion-intent' | 'metadata' | 'search' | 'refresh' | 'admin-write' | 'transfer' | 'provider-usage' | 'proposal-list' | 'incident-list' | 'ops-read' | 'reprocess' | 'profile-apply' | 'step-retry' | 'graph-read' | 'review-read' | 'writeback-export' | 'snapshot-rebuild';
 }>;
 const post = '[1-9][0-9]{0,15}';
 const uuid = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
@@ -25,6 +25,7 @@ const client = new RegExp('^/v1/(?:booru(?:/posts(?:/' + post + ')?|/tags|/pools
 const events = new RegExp('^/v1/jobs/' + uuid + '/events$');
 const stageRetry = new RegExp('^/v1/jobs/' + uuid + '/steps/' + uuid + '/retry$');
 const reprocess = new RegExp('^/v1/assets/' + uuid + '/reprocess$');
+const profileApply = new RegExp('^/v1/assets/' + uuid + '/profile-apply$');
 const graphRead = new RegExp('^/v1/graph/nodes/' + uuid + '/neighborhood$');
 const atlasRead = new RegExp('^/v1/atlas/projections/' + uuid + '$');
 const reviewDecision = new RegExp('^/v1/review/items/' + uuid + '/(?:approve|reject)$');
@@ -76,6 +77,7 @@ export function classifyGatewayRoute(method: string, pathname: string): GatewayR
     if (refresh.test(pathname)) return {access:'client',response:'json',body:'none',operation:'refresh'};
     if (stageRetry.test(pathname)) return {access:'client',response:'json',body:'none',operation:'step-retry'};
     if (reprocess.test(pathname)) return {access:'client',response:'json',body:'json',operation:'reprocess'};
+    if (profileApply.test(pathname)) return {access:'client',response:'json',body:'json',operation:'profile-apply'};
     if (jobAction.test(pathname)) return { access: 'client', response: 'json', body: 'none' };
     if (['/v1/search/text','/v1/search/image','/v1/search/hybrid'].includes(pathname) || rerank.test(pathname)) return { access: 'client', response: 'json', body: 'json', operation:'search' };
     if (pathname === '/v1/uploads') return { access: 'client', response: 'json', body: 'upload' };
@@ -165,7 +167,7 @@ export function bodyPolicy(route: GatewayRoute, headers: IncomingMessage['header
     if (rawLength !== undefined && rawLength !== '0') return reject(400,'unexpected_body');
     return {ok:true,headers:{'Idempotency-Key':key}};
   }
-  if (route.operation === 'step-retry' || route.operation === 'reprocess') {
+  if (route.operation === 'step-retry' || route.operation === 'reprocess' || route.operation === 'profile-apply') {
     if (query) return reject(400,'invalid_parameter');
     const key=headers['idempotency-key'];
     if (typeof key!=='string'||! /^[A-Za-z0-9._-]{1,128}$/.test(key)) return reject(400,'invalid_idempotency_key');

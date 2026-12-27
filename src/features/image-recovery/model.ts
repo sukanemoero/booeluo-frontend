@@ -40,6 +40,11 @@ export function makeIntent(data:Processing,stage:ProcessingStage,mode:'retry'|'r
 export function checkIntent(data:Processing,intent:RecoveryIntent):string|null {
   if(!isCurrent(data,intent.assetId,intent.revision)||data.generation!==intent.generation)return '圖片版本或 Generation 已變更';
   if(data.busy||data.blocked||data.storage!=='stored')return data.blocked??'有其他任務執行中或圖片尚未可靠儲存';
+  if(intent.coreProfile){
+    if(intent.mode!=='reprocess'||!data.coreProfileApply||!data.coreProfileTargets?.includes(intent.capability))
+      return data.coreProfileReason??'後端尚未確認此能力的 Profile 套用資格';
+    return null;
+  }
   const stage=data.stages.find(s=>s.capability===intent.capability);
   if(!stage||!stage[intent.mode].supported||!stage[intent.mode].allowed)return stage?.[intent.mode].reason??'後端不允許此操作';
   if(intent.mode==='retry'&&(stage.latest?.state!=='failed'||stage.latest.jobId!==intent.jobId||stage.latest.stepId!==intent.stepId))return '失敗階段已更新或已修復';

@@ -507,6 +507,16 @@ export function createMultiServiceBff(
         return;
       }
       const extraHeaders: Record<string, string> = { ...body.headers };
+      if (route.operation === 'profile-apply') {
+        const coreTok = store.getServiceToken(activeSession, 'core');
+        if (!coreTok) { fail(res, 401, 'core_token_unavailable'); return; }
+        if (!coreTok.scopes.includes('core.registry.use') || !token.scopes.includes('backend.jobs.write')) {
+          fail(res, 403, 'insufficient_scope'); return;
+        }
+        // Both credentials are taken from this same verified server-side
+        // session. Browser-supplied delegation/authorization headers are ignored.
+        extraHeaders['X-Core-Delegation-Token'] = coreTok.token;
+      }
       if (pathname.startsWith('/v1/credentials/')) {
         const resId = req.headers['x-core-resource-id'];
         if (typeof resId === 'string' && /^[1-9][0-9]{0,18}$/.test(resId)) {
@@ -531,14 +541,25 @@ export function createMultiServiceBff(
         ...(route.managedAI ? { managedAIResponseKind: route.managedAI.response, secretRedactions: [token.token] } : {}),
       });
     };
+    const forwardWithCoreIfRequired = (activeSession: SessionRecord) => {
+      if (route.operation !== 'profile-apply' || store.getServiceToken(activeSession, 'core')) {
+        forwardWithBackendToken(activeSession);
+        return;
+      }
+      if (!activeSession.coreRefreshToken) { fail(res, 401, 'core_token_unavailable'); return; }
+      void oidc.refreshCoreToken(activeSession).then(refreshed => {
+        if (!refreshed) { fail(res, 401, 'core_token_unavailable'); return; }
+        forwardWithBackendToken(refreshed);
+      }).catch(() => fail(res, 503, 'security_unavailable'));
+    };
     if (store.getServiceToken(session, 'backend')) {
-      forwardWithBackendToken(session);
+      forwardWithCoreIfRequired(session);
       return;
     }
     if (config.oidc?.backendAudience && session.backendRefreshToken) {
       void oidc.refreshBackendToken(session).then(refreshed => {
         if (!refreshed) { fail(res, 401, 'backend_token_unavailable'); return; }
-        forwardWithBackendToken(refreshed);
+        forwardWithCoreIfRequired(refreshed);
       }).catch(() => fail(res, 503, 'security_unavailable'));
       return;
     }

@@ -29,3 +29,7 @@ Then run isolated browser/fixture and live acceptance. In particular:
 - Verify mobile, dark/light, keyboard/focus and zero unintended mutations. Review source and live endpoint compatibility; do not substitute mocked success for deployment verification.
 
 Merge order: common Foundation into the integration candidate first, then Processing and Monitor. Do not merge or deploy before the authorized integration review. This document deliberately lives in a separate path to avoid documentation merge conflicts.
+
+### Core Profile apply
+
+The linked stored-asset Processing workspace now exposes an explicit Profile picker only when Backend reports `core_profile_apply` and eligible capabilities. Visible active Profiles are paginated through the existing Core Registry client. Resolution verifies recursive use permission; a changed active revision is rejected rather than silently substituted. Confirmation shows the exact Profile revision and targeted capability. The BFF injects the separate Core delegation token from the verified session, requires Backend write/Core use scopes and CSRF, and never forwards browser-supplied tokens. The existing Recovery intent reconciliation retains the exact selection and key after ambiguous acceptance. No new browser persistence or dependencies. This does not yet import Core-native posts as Backend assets, implement Region/Compare Apply, or replace pinned repair/default selection.

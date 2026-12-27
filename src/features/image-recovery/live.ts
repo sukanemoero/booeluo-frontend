@@ -3,6 +3,7 @@ import { safeError, AppError } from '../../core/errors.ts';
 import { relationshipScore,relationshipDisplayScore } from '../../core/relationship-score.ts';
 import type { RequestContext } from '../../core/contracts.ts';
 import { createLiveJobsAPI,mapJob } from '../jobs/index.ts';
+import type { CoreRegistryAPI } from '../core-registry/index.ts';
 
 const optional = (v: unknown) => v == null ? null : string(v);
 function action(v: unknown) {
@@ -19,6 +20,7 @@ function execution(v: unknown) {
 export function mapProcessing(v: unknown) {
   const r=record(v);
   return {assetId:uuid(r.asset_id),revision:integer(r.asset_revision),generation:integer(r.generation),storage:string(r.storage_state),busy:bool(r.busy),blocked:optional(r.blocked_reason),
+    ...(r.core_profile_apply===true?{coreProfileApply:true as const,coreProfileTargets:array(r.core_profile_targets??[]).map(string),coreProfileReason:optional(r.core_profile_reason)}:{}),
     stages:array(r.stages).map(v=>{const s=record(v);return {capability:string(s.capability),latest:execution(s.latest_execution),result:string(s.result_state),resultProfile:optional(s.result_profile_id),retry:action(s.retry),reprocess:action(s.reprocess)};})};
 }
 export type Processing = ReturnType<typeof mapProcessing>;
@@ -28,14 +30,39 @@ export function mapRelationships(v: unknown) {
   return {assetId:uuid(r.asset_id),revision:integer(r.asset_revision),state:string(r.analysis_state),next:optional(r.next_cursor),
     items:array(r.relationships??[]).map(v=>{const e=record(v);return {id:uuid(e.id),relation:string(e.relation),direction:string(e.direction),verdict:string(e.verdict),algorithm:string(e.algorithm),assetId:uuid(e.related_asset_id),revision:integer(e.related_asset_revision),score:relationshipScore(string(e.algorithm),e.evidence)};})};
 }
-export type RecoveryIntent = Readonly<{assetId:string;revision:number;generation:number;capability:string;mode:'retry'|'reprocess';jobId?:string;stepId?:string;key:string}>;
-export function createRecoveryAPI(http: JsonClient) {
+export type CoreProfileSelection = Readonly<{resourceId:number;revisionId:number;name:string}>;
+export type RecoveryIntent = Readonly<{assetId:string;revision:number;generation:number;capability:string;mode:'retry'|'reprocess';jobId?:string;stepId?:string;key:string;coreProfile?:CoreProfileSelection}>;
+function sameIntent(a:RecoveryIntent,b:RecoveryIntent){
+  return a.assetId===b.assetId&&a.revision===b.revision&&a.generation===b.generation&&a.capability===b.capability&&
+    a.mode===b.mode&&a.jobId===b.jobId&&a.stepId===b.stepId&&a.key===b.key&&
+    a.coreProfile?.resourceId===b.coreProfile?.resourceId&&a.coreProfile?.revisionId===b.coreProfile?.revisionId;
+}
+export function createRecoveryAPI(http: JsonClient,registry:Pick<CoreRegistryAPI,'listResources'|'resolveActive'>|null=null) {
   // Retain uncertain requests across viewer mounts, in memory only.
   const uncertain=new Map<string,RecoveryIntent>();
   const active=new Set<string>();
   const jobs=createLiveJobsAPI(http);
+  let sessionEpoch=0;
+  async function verifyCoreProfile(profile:CoreProfileSelection,context?:RequestContext){
+    if(!registry)throw new AppError('unsupported','尚未取得 Core Profile Registry。');
+    if(!Number.isSafeInteger(profile.resourceId)||profile.resourceId<1||!Number.isSafeInteger(profile.revisionId)||profile.revisionId<1)
+      throw new AppError('validation','Profile 或 Revision 識別碼無效。');
+    const resolved=await registry.resolveActive(profile.resourceId,context);
+    if(resolved.kind!=='profile'||resolved.resourceId!==profile.resourceId||resolved.revisionId!==profile.revisionId)
+      throw new AppError('conflict','Profile 的啟用版本已變更，請重新選擇。');
+    return profile;
+  }
   return {
     job:jobs.getJob,
+    clearSession(){sessionEpoch++;uncertain.clear();active.clear();},
+    async coreProfiles(after?:string,context?:RequestContext){
+      if(!registry)throw new AppError('unsupported','尚未取得 Core Profile Registry。');
+      const page=await registry.listResources({kind:'profile',state:'active',...(after?{after}:{})},context);
+      const items=page.items.flatMap(p=>p.kind==='profile'&&p.state==='active'&&p.id>0&&p.activeRevisionId!==null&&p.activeRevisionId>0?
+        [Object.freeze({resourceId:p.id,revisionId:p.activeRevisionId,name:p.name})]:[]);
+      return {items,next:page.next};
+    },
+    verifyCoreProfile,
     async processing(id:string,context?:RequestContext){const d=mapProcessing(await http.get('/v1/assets/'+uuid(id)+'/processing',undefined,context));if(d.assetId!==id)return invalidResponse();return d;},
     async relationships(id:string,after?:string,context?:RequestContext){
       const d=mapRelationships(await http.get('/v1/assets/'+uuid(id)+'/relationships',{limit:30,after},context));
@@ -63,16 +90,30 @@ export function createRecoveryAPI(http: JsonClient) {
     pending(id:string){return uncertain.get(id)??null;},
     async submit(intent:RecoveryIntent){
       const previous=uncertain.get(intent.assetId);
-      if(active.has(intent.assetId)||previous&&previous.key!==intent.key)throw new AppError('conflict','此資產有待查證的受理請求。');
-      uncertain.set(intent.assetId,intent);active.add(intent.assetId);
+      if(active.has(intent.assetId)||previous&&!sameIntent(previous,intent))throw new AppError('conflict','此資產有待查證的受理請求。');
+      const frozen=previous??Object.freeze({...intent,...(intent.coreProfile?{coreProfile:Object.freeze({...intent.coreProfile})}:{})});
+      const epoch=sessionEpoch;
+      active.add(intent.assetId);
+      let sent=!!previous;
       try{
-        const path=intent.mode==='retry'?'/v1/jobs/'+uuid(intent.jobId)+'/steps/'+uuid(intent.stepId)+'/retry':'/v1/assets/'+uuid(intent.assetId)+'/reprocess';
-        const body=intent.mode==='retry'?undefined:{capability:intent.capability,expected_asset_revision:intent.revision,expected_generation:intent.generation};
-        const raw=await http.post(path,body,undefined,{idempotencyKey:intent.key});
-        let job;try{job=mapJob(raw);if(job.assetId!==intent.assetId||job.revision!==intent.revision)return invalidResponse();}catch{throw new AppError('acceptance_unknown','受理回應尚未確認。');}
-        uncertain.delete(intent.assetId);return job;
-      }catch(e){const error=safeError(e);if(!['acceptance_unknown','offline','unavailable','timeout','unknown','canceled'].includes(error.code))uncertain.delete(intent.assetId);throw error;}
-      finally{active.delete(intent.assetId);}
+        if(frozen.coreProfile){
+          if(frozen.mode!=='reprocess')throw new AppError('validation','修復工作不可換用其他 Profile。');
+          // A new operation confirms use and the exact active revision. A
+          // replay must retain the old intent, even after activation changes.
+          if(!previous)await verifyCoreProfile(frozen.coreProfile);
+        }
+        if(epoch!==sessionEpoch)throw new AppError('canceled','工作階段已變更。');
+        const path=frozen.mode==='retry'?'/v1/jobs/'+uuid(frozen.jobId)+'/steps/'+uuid(frozen.stepId)+'/retry':'/v1/assets/'+uuid(frozen.assetId)+(frozen.coreProfile?'/profile-apply':'/reprocess');
+        const body=frozen.mode==='retry'?undefined:{capability:frozen.capability,expected_asset_revision:frozen.revision,expected_generation:frozen.generation,
+          ...(frozen.coreProfile?{core_resource_id:frozen.coreProfile.resourceId,core_revision_id:frozen.coreProfile.revisionId}:{})};
+        uncertain.set(frozen.assetId,frozen);sent=true;
+        const raw=await http.post(path,body,undefined,{idempotencyKey:frozen.key});
+        if(epoch!==sessionEpoch)throw new AppError('canceled','工作階段已變更。');
+        let job;try{job=mapJob(raw);if(job.assetId!==frozen.assetId||job.revision!==frozen.revision||
+          (frozen.coreProfile&&job.plan!=='p2-reprocess-'+frozen.capability.replaceAll('_','-')+'-v1'))return invalidResponse();}catch{throw new AppError('acceptance_unknown','受理回應尚未確認。');}
+        uncertain.delete(frozen.assetId);return job;
+      }catch(e){const error=safeError(e);if(epoch===sessionEpoch&&(!sent||!['acceptance_unknown','offline','unavailable','timeout','unknown','canceled'].includes(error.code)))uncertain.delete(frozen.assetId);throw error;}
+      finally{if(epoch===sessionEpoch)active.delete(frozen.assetId);}
     },
   };
 }

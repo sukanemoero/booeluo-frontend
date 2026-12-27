@@ -37,7 +37,9 @@ export function createScope(config: RuntimeConfig) {
     available: () => capabilities.resolve(capabilityContext(config.dataSource.mode, status.getSnapshot()))['jobs.workspace']?.canInvoke === true,
     request: jobs.requestCancel,
   }) : new UploadQueue(config.modules.upload);
+  const recovery=http?createRecoveryAPI(http,coreRegistry):null;
   clearSessionScopedState = () => {
+    recovery?.clearSession();
     // Discard unconfirmed local upload drafts on logout or account switch.
     for (const item of queue.getSnapshot().items) {
       if (item.transfer === 'awaiting_confirmation' || item.transfer === 'local_queued') queue.remove(item.id);
@@ -54,7 +56,7 @@ export function createScope(config: RuntimeConfig) {
     },
     config, auth, coreRegistry, credentials, status, queue, deferred, capabilities,
     adminWrites: async () => { if(!http)return false; const v=await http.get('/v1/frontend/diagnostics'); return !!v && typeof v==='object' && 'admin_writes_enabled' in v && v.admin_writes_enabled===true; },
-    recovery: http ? createRecoveryAPI(http) : null,
+    recovery,
     operations: http ? createLiveOperationsAPI(http) : null,
     managedAI: http ? createLiveManagedAIAPI(http) : null,
     operationsMaintenance:http?createOperationsMaintenanceAPI(http):null,
