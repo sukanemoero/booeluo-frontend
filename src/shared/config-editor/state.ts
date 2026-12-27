@@ -16,6 +16,16 @@ export type ConfigDraftState = Readonly<{
   validationOptions?: ValidateConfigOptions;
 }>;
 
+/** Compare all nested configuration fields, preserving array order. */
+export function configFingerprint(value: Record<string, unknown>): string {
+  return JSON.stringify(value, (_key, item: unknown) => {
+    if (item && typeof item === 'object' && !Array.isArray(item)) {
+      return Object.fromEntries(Object.entries(item).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
+    }
+    return item;
+  });
+}
+
 export function createDraftState(kind: ConfigResourceKind, initial: Record<string, unknown>, validationOptions?: ValidateConfigOptions): ConfigDraftState {
   const cloned = JSON.parse(JSON.stringify(initial)) as Record<string, unknown>;
   return {
@@ -40,6 +50,12 @@ export function switchEditorMode(state: ConfigDraftState, nextMode: EditorMode):
     };
   }
   const rawText = nextMode === 'yaml' ? formatYaml(state.canonical) : formatJson(state.canonical);
+  if (nextMode === 'yaml') {
+    const roundTrip = parseStrictYaml(rawText);
+    if (!roundTrip.ok || configFingerprint(roundTrip.value) !== configFingerprint(state.canonical)) {
+      return { state, blockedReason: '此設定無法無損轉換為目前支援的 YAML 格式；原始草稿已保留。' };
+    }
+  }
   return {
     state: { ...state, mode: nextMode, rawText },
     blockedReason: null,
@@ -66,6 +82,8 @@ export function updateRawText(state: ConfigDraftState, text: string): ConfigDraf
 }
 
 export function updateCanonicalField(state: ConfigDraftState, key: string, value: unknown): ConfigDraftState {
+  // A form edit must never discard an invalid, still-in-progress code document.
+  if (!state.parseValid) return state;
   const next = { ...state.canonical };
   if (value === undefined) delete next[key];
   else next[key] = value;

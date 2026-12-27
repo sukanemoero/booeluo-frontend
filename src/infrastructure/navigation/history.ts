@@ -29,7 +29,10 @@ export function createBrowserNavigation(browser: Window): NavigationPort {
       const url = new URL(path, browser.location.origin);
       if (url.origin !== browser.location.origin || !path.startsWith('/') || path.startsWith('//'))
         throw new Error('Navigation must be same-origin.');
-      browser.history[replace ? 'replaceState' : 'pushState']({ [stateKey]: createUuidV4() }, '', url.pathname + url.search + url.hash);
+      // Query-only replacement changes presentation, not the mounted page identity.
+      // A different pathname (including new -> saved resource) still gets a fresh key.
+      const key = replace && url.pathname === browser.location.pathname ? entryKey() : createUuidV4();
+      browser.history[replace ? 'replaceState' : 'pushState']({ [stateKey]: key }, '', url.pathname + url.search + url.hash);
       browser.dispatchEvent(new Event(navigationEvent));
     },
   };

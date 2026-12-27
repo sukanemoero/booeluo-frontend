@@ -293,6 +293,29 @@ try {
   await page.fill('#ai-cred-api-key', 'sk-synthetic-demo-only');
   await page.screenshot({ path: path.join(outDir, '02-new-connection-general-1440.png'), fullPage: true });
 
+  // Tab changes must preserve the new resource and unsaved credentials.
+  await page.getByRole('tab', { name: 'Advanced', exact: true }).click();
+  await page.fill('#ai-adv-read-timeout', '91');
+  await page.getByRole('button', { name: 'JSON', exact: true }).click();
+  assert.equal(await page.getByRole('tab', { name: 'Advanced', exact: true }).count(), 0);
+  assert.equal(await page.locator('#ai-resource-name').inputValue(), 'Synthetic OpenAI');
+  assert.equal(await page.locator('#ai-cred-api-key').inputValue(), 'sk-synthetic-demo-only');
+  assert.equal(JSON.parse(await page.locator('#ai-raw-editor').inputValue()).read_timeout_seconds, 91);
+  await page.fill('#ai-raw-editor', '{ incomplete');
+  await page.getByRole('button', { name: 'YAML', exact: true }).click();
+  assert.equal(await page.locator('#ai-raw-editor').inputValue(), '{ incomplete');
+  const validDraft = { protocol: 'https-json', provider: 'openai_compatible', dialect: 'openai_v1', auth: 'bearer', endpoint: 'https://api.example.com/v1', enabled: true, read_timeout_seconds: 91 };
+  await page.fill('#ai-raw-editor', JSON.stringify(validDraft, null, 2));
+  await page.getByRole('button', { name: 'YAML', exact: true }).click();
+  assert.match(await page.locator('#ai-raw-editor').inputValue(), /read_timeout_seconds: 91/);
+  await page.getByRole('button', { name: 'Normal', exact: true }).click();
+  assert.equal(await page.locator('#ai-adv-read-timeout').inputValue(), '91');
+  await page.getByRole('tab', { name: 'General', exact: true }).click();
+  assert.equal(await page.locator('#ai-resource-name').inputValue(), 'Synthetic OpenAI');
+  assert.equal(await page.locator('#ai-conn-endpoint').inputValue(), validDraft.endpoint);
+  assert.equal(await page.locator('#ai-cred-api-key').inputValue(), 'sk-synthetic-demo-only');
+  assert.equal(requestLog.length, 0, 'Tab and code-mode changes must not send mutations');
+
   // 3. Expand TLS & mTLS disclosure
   await page.locator('.ai-tls-disclosure summary').click();
   await page.screenshot({ path: path.join(outDir, '03-new-connection-tls-expanded-1440.png'), fullPage: true });

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from '../../shared/navigation.tsx';
 import { Icon } from '../../shared/ui/Icon.tsx';
-import { createDraftState, switchEditorMode, type ConfigDraftState, type EditorMode } from '../../shared/config-editor/state.ts';
+import { configFingerprint as serializeSnapshot, createDraftState, switchEditorMode, type ConfigDraftState, type EditorMode } from '../../shared/config-editor/state.ts';
 import type { CredentialMetadata, CredentialsAPI } from '../../infrastructure/http/credentials.ts';
 import type { CoreRegistryAPI, CoreResource } from '../core-registry/index.ts';
 import { ConnectionCredentialsSection } from './ConnectionCredentialsSection.tsx';
@@ -33,10 +33,6 @@ import {
 } from './types.ts';
 import { runNewResourceStages, validateSavePreconditions } from './workflow.ts';
 
-function serializeSnapshot(obj: Record<string, unknown>): string {
-  return JSON.stringify(obj, Object.keys(obj).sort());
-}
-
 export function ResourceDetailView({
   api,
   credentials,
@@ -58,6 +54,7 @@ export function ResourceDetailView({
   const [tab, setTab] = useState<AIProvidersDetailTab>(
     isNew && (initialTab === 'permissions' || initialTab === 'revisions') ? 'general' : initialTab,
   );
+  const normalTabRef = useRef<'general' | 'advanced'>(initialTab === 'advanced' ? 'advanced' : 'general');
   const [resource, setResource] = useState<CoreResource | null>(null);
   const [loading, setLoading] = useState(!isNew);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -297,6 +294,7 @@ export function ResourceDetailView({
 
   const dirtyName = nameDraft.trim() !== baseName;
   const dirtyConfig =
+    !draft.parseValid ||
     serializeSnapshot(draft.canonical) !== baseCanonicalJson ||
     dependencyId !== baseDependencyId ||
     JSON.stringify(bindings) !== baseBindingsJson;
@@ -339,7 +337,7 @@ export function ResourceDetailView({
     navigate(target);
   };
 
-  const handleTabChange = (nextTab: AIProvidersDetailTab) => {
+  const navigateToTab = (nextTab: AIProvidersDetailTab) => {
     setTab(nextTab);
     if (isNew) {
       navigate(`/ai-providers/${section}/new${nextTab === 'advanced' ? '?tab=advanced' : ''}`, true);
@@ -348,10 +346,25 @@ export function ResourceDetailView({
     }
   };
 
+  const handleTabChange = (nextTab: AIProvidersDetailTab) => {
+    if (nextTab === 'advanced' && draft.mode !== 'normal') return;
+    if (draft.mode === 'normal' && (nextTab === 'general' || nextTab === 'advanced')) {
+      normalTabRef.current = nextTab;
+    }
+    navigateToTab(nextTab);
+  };
+
   const handleModeSwitch = (nextMode: EditorMode) => {
     const res = switchEditorMode(draft, nextMode);
     setModeNotice(res.blockedReason);
+    if (res.blockedReason || nextMode === draft.mode) return;
     setDraft(res.state);
+    if (nextMode !== 'normal' && tab === 'advanced') {
+      normalTabRef.current = 'advanced';
+      navigateToTab('general');
+    } else if (nextMode === 'normal' && tab === 'general' && normalTabRef.current === 'advanced') {
+      navigateToTab('advanced');
+    }
   };
 
   const handleSave = async () => {
@@ -532,7 +545,10 @@ export function ResourceDetailView({
         setResource(saved);
         setDraftRevisionId(saved.draftRevisionId);
         setLoadedRevisionId(saved.draftRevisionId);
-        setDraft(createDraftState(saved.kind, nextSettings));
+        const savedDraft = createDraftState(saved.kind, nextSettings);
+        const restoredMode = switchEditorMode(savedDraft, draft.mode);
+        setDraft(restoredMode.state);
+        setModeNotice(restoredMode.blockedReason);
         setBaseCanonicalJson(serializeSnapshot(nextSettings));
         setBaseDependencyId(dependencyId);
         setBaseBindingsJson(JSON.stringify(bindings));
@@ -653,7 +669,7 @@ export function ResourceDetailView({
     ];
 
   const sectionHeading =
-    tab === 'general' ? { title: 'General settings', desc: '編輯資源的主要設定。' }
+    tab === 'general' ? (draft.mode === 'normal' ? { title: 'General settings', desc: '編輯資源的主要設定。' } : { title: 'Complete configuration', desc: '完整設定（包含 General 與 Advanced）；相依修訂及憑證獨立管理。' })
       : tab === 'advanced' ? { title: 'Advanced settings', desc: '不常使用的進階參數與唯讀診斷資訊。' }
         : tab === 'permissions' ? { title: 'Access management', desc: '管理共享對象、有效權限與相依檢查。' }
           : { title: 'Revision history', desc: '檢視歷史修訂、執行啟用或回滾。' };
@@ -744,7 +760,7 @@ export function ResourceDetailView({
       </div>
 
       <nav className="ai-tabs" role="tablist" aria-label="資源設定分頁">
-        {tabs.map(t => (
+        {tabs.filter(t => draft.mode === 'normal' || t.key !== 'advanced').map(t => (
           <button
             key={t.key}
             type="button"
@@ -753,7 +769,7 @@ export function ResourceDetailView({
             className={`ai-tab ${tab === t.key ? 'active' : ''}`}
             onClick={() => handleTabChange(t.key)}
           >
-            {t.label}
+            {t.key === 'general' && draft.mode !== 'normal' ? 'Configuration' : t.label}
           </button>
         ))}
       </nav>
@@ -855,14 +871,15 @@ export function ResourceDetailView({
             <div>
               <h2>{sectionHeading.title}</h2>
               <p>{sectionHeading.desc}</p>
+              {tab === 'advanced' && modeNotice && <p role="alert" className="small">{modeNotice}</p>}
             </div>
-            {tab === 'general' && (
+            {(tab === 'general' || tab === 'advanced') && (
               <ModeSegmentedControl mode={draft.mode} onSelect={handleModeSwitch} />
             )}
           </div>
 
           <div className="ai-settings-body">
-            {tab === 'general' && (
+            {(tab === 'general' || (tab === 'advanced' && draft.mode !== 'normal')) && (
               <GeneralForm
                 kind={kind}
                 nameDraft={nameDraft}
@@ -897,7 +914,7 @@ export function ResourceDetailView({
               </GeneralForm>
             )}
 
-            {tab === 'advanced' && (
+            {tab === 'advanced' && draft.mode === 'normal' && (
               <AdvancedForm
                 kind={kind}
                 draft={draft}

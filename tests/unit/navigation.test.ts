@@ -52,3 +52,19 @@ test('browser history initializes on private HTTP LAN without crypto.randomUUID'
     else Reflect.deleteProperty(globalThis.crypto, 'randomUUID');
   }
 });
+
+test('query-only replace retains mounted entry identity; pathname changes and pushes do not', () => {
+  const f = browserFixture();
+  const nav = createBrowserNavigation(f.browser);
+  nav.navigate('/ai-providers/connections/new');
+  const editor = nav.getEntryKey!();
+  nav.navigate('/ai-providers/connections/new?tab=advanced', true);
+  assert.equal(nav.getEntryKey!(), editor);
+  nav.navigate('/ai-providers/connections/new', true);
+  assert.equal(nav.getEntryKey!(), editor);
+  nav.navigate('/ai-providers/connections/42', true);
+  assert.notEqual(nav.getEntryKey!(), editor);
+  const saved = nav.getEntryKey!();
+  nav.navigate('/ai-providers/connections/42?tab=revisions');
+  assert.notEqual(nav.getEntryKey!(), saved);
+});

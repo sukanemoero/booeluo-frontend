@@ -114,12 +114,71 @@ export function GeneralForm({
         </div>
       </section>
 
+      {/* Dependencies are revision references, not keys in settings JSON/YAML. */}
+      {kind === 'model' && (
+        <section className="ai-section">
+          <div className="ai-section-title"><h3>Connection</h3><p>選取確切的連線修訂；此參照獨立於設定文件。</p></div>
+                  <div className="ai-field">
+                    <label htmlFor="ai-model-conn">Connection（依名稱選取）</label>
+                    <select
+                      id="ai-model-conn"
+                      className="ai-select"
+                      disabled={readOnly}
+                      value={dependencyId}
+                      onChange={e => onDependencyIdChange(e.target.value)}
+                    >
+                      <option value="">請選擇 Connection 修訂</option>
+                      {connectionOptions.map(opt => (
+                        <option
+                          key={`${opt.resource.id}-${opt.revisionId ?? 'none'}`}
+                          value={opt.revisionId !== null ? String(opt.revisionId) : ''}
+                          disabled={opt.revisionId === null}
+                        >
+                          {opt.resource.name}
+                          {opt.revisionId !== null ? ` · Revision #${opt.revisionId}` : '（無啟用修訂）'}
+                        </option>
+                      ))}
+                    </select>
+                    <div className="ai-hint">
+                      {dependencyId ? `將釘選 Connection 修訂 #${dependencyId}` : '不會以 Connection ID 取代修訂 ID。'}
+                    </div>
+                  </div>
+        </section>
+      )}
+      {kind === 'strategy' && (
+        <section className="ai-section">
+          <div className="ai-section-title"><h3>Profile</h3><p>選取確切的 Profile 修訂；此參照獨立於設定文件。</p></div>
+                <div className="ai-field full">
+                  <label htmlFor="ai-strat-profile">Profile（依名稱選取）</label>
+                  <select
+                    id="ai-strat-profile"
+                    className="ai-select"
+                    disabled={readOnly}
+                    value={dependencyId}
+                    onChange={e => onDependencyIdChange(e.target.value)}
+                  >
+                    <option value="">請選擇 Profile 修訂</option>
+                    {profileOptions.map(opt => (
+                      <option
+                        key={`${opt.resource.id}-${opt.revisionId ?? 'none'}`}
+                        value={opt.revisionId !== null ? String(opt.revisionId) : ''}
+                        disabled={opt.revisionId === null}
+                      >
+                        {opt.resource.name}
+                        {opt.revisionId !== null ? ` · #${opt.revisionId}` : '（無啟用修訂）'}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+        </section>
+      )}
+
       {draft.mode !== 'normal' ? (
         <section className="ai-section ai-panel-enter" key={`mode-${draft.mode}`}>
           <div className="ai-callout">
             <Icon name="help" />
             <div>
-              同一份設定草稿的 <strong>{draft.mode.toUpperCase()}</strong> 表示。顯示名稱為獨立資源資料，API Key 與私鑰不會出現在此處。
+              同一份完整設定草稿的 <strong>{draft.mode.toUpperCase()}</strong> 表示（包含 General 與 Advanced）。名稱、相依修訂、Bindings 與憑證獨立管理；API Key 與私鑰不會出現在此處。
             </div>
           </div>
           {modeNotice && <div className="ai-callout warning" role="alert">{modeNotice}</div>}
@@ -281,31 +340,6 @@ export function GeneralForm({
                 </div>
                 <div className="ai-field-grid">
                   <div className="ai-field">
-                    <label htmlFor="ai-model-conn">Connection（依名稱選取）</label>
-                    <select
-                      id="ai-model-conn"
-                      className="ai-select"
-                      disabled={readOnly}
-                      value={dependencyId}
-                      onChange={e => onDependencyIdChange(e.target.value)}
-                    >
-                      <option value="">請選擇 Connection 修訂</option>
-                      {connectionOptions.map(opt => (
-                        <option
-                          key={`${opt.resource.id}-${opt.revisionId ?? 'none'}`}
-                          value={opt.revisionId !== null ? String(opt.revisionId) : ''}
-                          disabled={opt.revisionId === null}
-                        >
-                          {opt.resource.name}
-                          {opt.revisionId !== null ? ` · Revision #${opt.revisionId}` : '（無啟用修訂）'}
-                        </option>
-                      ))}
-                    </select>
-                    <div className="ai-hint">
-                      {dependencyId ? `將釘選 Connection 修訂 #${dependencyId}` : '不會以 Connection ID 取代修訂 ID。'}
-                    </div>
-                  </div>
-                  <div className="ai-field">
                     <label htmlFor="ai-model-code">上游 Model ID</label>
                     <input
                       id="ai-model-code"
@@ -454,6 +488,50 @@ export function GeneralForm({
                 </div>
               </section>
 
+            </>
+          )}
+
+          {kind === 'strategy' && (
+            <section className="ai-section">
+              <div className="ai-section-title">
+                <h3>相容性策略設定</h3>
+                <p>指向既有 Profile 修訂，供需要 Strategy 相容路徑的執行流程使用。</p>
+              </div>
+              <div className="ai-field-grid">
+                <div className="ai-field">
+                  <label htmlFor="ai-strat-timeout">Timeout（秒）</label>
+                  <input
+                    id="ai-strat-timeout"
+                    className="ai-input"
+                    type="number"
+                    min={1}
+                    max={120}
+                    readOnly={readOnly}
+                    value={typeof canonical.timeout_seconds === 'number' ? String(canonical.timeout_seconds) : '30'}
+                    onChange={e => setField('timeout_seconds', e.target.value ? Number(e.target.value) : undefined)}
+                  />
+                </div>
+                <div className="ai-field">
+                  <label htmlFor="ai-strat-selection">選取策略</label>
+                  <select
+                    id="ai-strat-selection"
+                    className="ai-select"
+                    disabled={readOnly}
+                    value={typeof canonical.selection === 'string' ? canonical.selection : 'ordered'}
+                    onChange={e => setField('selection', e.target.value)}
+                  >
+                    <option value="ordered">ordered</option>
+                    <option value="primary_only">primary_only</option>
+                  </select>
+                </div>
+              </div>
+            </section>
+          )}
+        </div>
+      )}
+
+      {/* Bindings remain editable in every code/form representation. */}
+      {kind === 'profile' && (
               <section className="ai-section">
                 <div className="ai-section-title">
                   <h3>Model bindings</h3>
@@ -630,68 +708,6 @@ export function GeneralForm({
                   新增 Model binding
                 </button>
               </section>
-            </>
-          )}
-
-          {kind === 'strategy' && (
-            <section className="ai-section">
-              <div className="ai-section-title">
-                <h3>相容性策略設定</h3>
-                <p>指向既有 Profile 修訂，供需要 Strategy 相容路徑的執行流程使用。</p>
-              </div>
-              <div className="ai-field-grid">
-                <div className="ai-field full">
-                  <label htmlFor="ai-strat-profile">Profile（依名稱選取）</label>
-                  <select
-                    id="ai-strat-profile"
-                    className="ai-select"
-                    disabled={readOnly}
-                    value={dependencyId}
-                    onChange={e => onDependencyIdChange(e.target.value)}
-                  >
-                    <option value="">請選擇 Profile 修訂</option>
-                    {profileOptions.map(opt => (
-                      <option
-                        key={`${opt.resource.id}-${opt.revisionId ?? 'none'}`}
-                        value={opt.revisionId !== null ? String(opt.revisionId) : ''}
-                        disabled={opt.revisionId === null}
-                      >
-                        {opt.resource.name}
-                        {opt.revisionId !== null ? ` · #${opt.revisionId}` : '（無啟用修訂）'}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="ai-field">
-                  <label htmlFor="ai-strat-timeout">Timeout（秒）</label>
-                  <input
-                    id="ai-strat-timeout"
-                    className="ai-input"
-                    type="number"
-                    min={1}
-                    max={120}
-                    readOnly={readOnly}
-                    value={typeof canonical.timeout_seconds === 'number' ? String(canonical.timeout_seconds) : '30'}
-                    onChange={e => setField('timeout_seconds', e.target.value ? Number(e.target.value) : undefined)}
-                  />
-                </div>
-                <div className="ai-field">
-                  <label htmlFor="ai-strat-selection">選取策略</label>
-                  <select
-                    id="ai-strat-selection"
-                    className="ai-select"
-                    disabled={readOnly}
-                    value={typeof canonical.selection === 'string' ? canonical.selection : 'ordered'}
-                    onChange={e => setField('selection', e.target.value)}
-                  >
-                    <option value="ordered">ordered</option>
-                    <option value="primary_only">primary_only</option>
-                  </select>
-                </div>
-              </div>
-            </section>
-          )}
-        </div>
       )}
 
       {/* Credential & TLS section ALWAYS remains visible on General for Connection, even in JSON/YAML mode */}

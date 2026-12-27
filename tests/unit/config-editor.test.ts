@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { parseStrictJson } from '../../src/shared/config-editor/json-codec.ts';
 import { parseStrictYaml } from '../../src/shared/config-editor/yaml-codec.ts';
 import { validateConfig, redactForExport } from '../../src/shared/config-editor/validator.ts';
-import { createDraftState, switchEditorMode, updateRawText, undoDraft, redoDraft, exportDraft } from '../../src/shared/config-editor/state.ts';
+import { configFingerprint, createDraftState, switchEditorMode, updateRawText, updateCanonicalField, undoDraft, redoDraft, exportDraft } from '../../src/shared/config-editor/state.ts';
 
 describe('UnifiedConfigEditor codecs and validator', () => {
   it('rejects duplicate JSON keys with line/column diagnostics', () => {
@@ -104,5 +104,29 @@ describe('UnifiedConfigEditor codecs and validator', () => {
       credential_ref: 'security:main',
     });
     assert.equal(exportDraft(state, 'json').includes('credential_ref'), false);
+  });
+});
+
+describe('Resource editor draft invariants', () => {
+  it('does not lose invalid raw text through a canonical form edit', () => {
+    const base = createDraftState('model', { model_code: 'demo', context_window: 8192 });
+    for (const mode of ['json', 'yaml'] as const) {
+      const broken = updateRawText(switchEditorMode(base, mode).state, mode === 'json' ? '{ broken' : 'model_code: !env SECRET');
+      assert.equal(broken.parseValid, false);
+      assert.strictEqual(updateCanonicalField(broken, 'context_window', 4096), broken);
+      assert.equal(switchEditorMode(broken, 'normal').state.rawText, broken.rawText);
+    }
+  });
+  it('detects nested-only edits and ignores object key order', () => {
+    const a = { model_code: 'demo', default_params: { temperature: 0.2, top_p: 0.9 } };
+    const b = { default_params: { top_p: 0.9, temperature: 0.2 }, model_code: 'demo' };
+    assert.equal(configFingerprint(a), configFingerprint(b));
+    assert.notEqual(configFingerprint(a), configFingerprint({ ...a, default_params: { ...a.default_params, temperature: 0.1 } }));
+  });
+  it('blocks a YAML conversion if the generated representation would change a value', () => {
+    const state = createDraftState('model', { model_code: '1e3' });
+    const result = switchEditorMode(state, 'yaml');
+    assert.strictEqual(result.state, state);
+    assert.ok(result.blockedReason);
   });
 });
