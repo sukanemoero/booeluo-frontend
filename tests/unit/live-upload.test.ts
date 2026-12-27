@@ -128,3 +128,33 @@ test('unknown acceptance stays visible even when bulk-clearing definitive failur
     assert.equal(submits,2);assert.equal(lookups,0);
   }finally{q.dispose();}
 });
+
+test('Core direct ingestion never accepts an AI plan and reports a published storage receipt honestly', async () => {
+  let calls = 0;
+  const api: UploadAPI = {
+    admission: 'core-storage-only',
+    submit: async intent => {
+      calls++;
+      assert.equal(intent.plan, 'p1-storage-v2');
+      assert.equal(intent.externalTransferApproved, false);
+      return { ...receipt, idempotencyKey: intent.idempotencyKey, jobId: '', plan: 'core-direct-ingestion', state: 'published', storageState: 'published' };
+    },
+    lookupReceipt: async () => null,
+    listReceipts: async () => ({ items: [], nextCursor: null, total: null }),
+  };
+  const queue = new LiveUploadQueue(config, api);
+  try {
+    queue.add([file()], ai);
+    assert.equal(queue.confirm(drafts(queue), { ...ai, externalTransferApproved: true }, catalog, true).reason, 'plan_required');
+    assert.equal(drafts(queue).length, 1);
+    assert.equal(calls, 0);
+    assert.equal(queue.confirm(drafts(queue), meta, catalog, true).confirmed, 1);
+    await tick();
+    const item = queue.getSnapshot().items[0];
+    assert.equal(calls, 1);
+    assert.equal(item?.ingestion, 'stored');
+    assert.equal(item?.security, 'passed');
+    assert.equal(item?.ai, 'disabled');
+    assert.equal(item?.jobId, '');
+  } finally { queue.dispose(); }
+});

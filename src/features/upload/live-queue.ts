@@ -59,7 +59,8 @@ export class LiveUploadQueue implements UploadQueuePort {
     if (this.disposed || !drafts.length || selected.size !== ids.length || drafts.length !== selected.size ||
         drafts.some(item => !selected.has(item.id) || !this.drafts.has(item.id))) return { confirmed: 0, reason: 'selection_changed' };
     const plan = metadata.plan ?? (metadata.analyze ? null : storagePlan);
-    if (!isUploadPlan(plan) || !planSelectable(catalog, plan, analysisEnabled)) return { confirmed: 0, reason: 'plan_required' };
+    if (!isUploadPlan(plan) || (this.api.admission === 'core-storage-only' && plan !== storagePlan) ||
+        !planSelectable(this.api.admission === 'core-storage-only' ? null : catalog, plan, analysisEnabled)) return { confirmed: 0, reason: 'plan_required' };
     if (usesAI(plan) && metadata.externalTransferApproved !== true) return { confirmed: 0, reason: 'approval_required' };
     const writebackOptOut = usesAI(plan) && metadata.writebackOptOut === true;
     // One immutable confirmation group, not one per file or attempt.
@@ -164,7 +165,7 @@ export class LiveUploadQueue implements UploadQueuePort {
         const intent = this.intents.get(id);
         const receipt = await this.api.lookupReceipt(item.idempotencyKey, { signal: ctrl.signal });
         if (!valid()) return;
-        if (!receipt || !intent || receipt.idempotencyKey !== item.idempotencyKey || receipt.plan !== intent.plan || (receipt.batchId!=null && receipt.batchId!==intent.batchId)) {
+        if (!receipt || !intent || receipt.idempotencyKey !== item.idempotencyKey || !this.receiptPlanMatches(receipt, intent) || (receipt.batchId!=null && receipt.batchId!==intent.batchId)) {
           // A missing receipt can race a late durable commit. Do not infer
           // non-acceptance from a single lookup and never resend canceled bytes.
           this.store.patch(id, { acceptance: 'acceptance_unknown', transfer: 'transfer_failed', cancellation: 'receipt_unknown', cancellationMessage: '尚未確認受理結果；可重新查詢收據，不會重傳。' });
@@ -240,9 +241,14 @@ export class LiveUploadQueue implements UploadQueuePort {
       void this.run(item.id, intent, ctrl);
     }
   }
+  private receiptPlanMatches(receipt: UploadReceipt, intent: UploadIntent): boolean {
+    return receipt.plan === intent.plan ||
+      (this.api.admission === 'core-storage-only' && intent.plan === storagePlan && receipt.plan === 'core-direct-ingestion');
+  }
   private accepted(id: string, receipt: UploadReceipt): void {
     this.intents.delete(id); this.reconcile.delete(id);
-    this.store.patch(id, { transfer: 'transferred', acceptance: 'staged', security: 'unknown', ingestion: 'unknown', ai: receipt.plan === storagePlan ? 'disabled' : 'unknown', plan: receipt.plan, ...(receipt.batchId?{batchId:receipt.batchId}:{}), ...(typeof receipt.writebackOptOut === 'boolean' ? { writebackOptOut: receipt.writebackOptOut } : {}), writebackReason: receipt.writebackReason ?? null, jobId: receipt.jobId, assetId: receipt.assetId, receiptRevision: receipt.revision, exactReused: receipt.exactReused===true, resolvedAssetId: receipt.resolvedAssetId??null, resolvedRevision: receipt.resolvedRevision??null, externalTransfer: receipt.externalTransfer, reason: null, error: '', followState: 'pending' });
+    const corePublished = this.api.admission === 'core-storage-only' && receipt.plan === 'core-direct-ingestion' && receipt.state === 'published' && receipt.storageState === 'published';
+    this.store.patch(id, { transfer: 'transferred', acceptance: 'staged', security: corePublished ? 'passed' : 'unknown', ingestion: corePublished ? 'stored' : 'unknown', ai: receipt.plan === storagePlan || this.api.admission === 'core-storage-only' ? 'disabled' : 'unknown', plan: receipt.plan, ...(receipt.batchId?{batchId:receipt.batchId}:{}), ...(typeof receipt.writebackOptOut === 'boolean' ? { writebackOptOut: receipt.writebackOptOut } : {}), writebackReason: receipt.writebackReason ?? null, jobId: receipt.jobId, assetId: receipt.assetId, receiptRevision: receipt.revision, exactReused: receipt.exactReused===true, resolvedAssetId: receipt.resolvedAssetId??null, resolvedRevision: receipt.resolvedRevision??null, externalTransfer: receipt.externalTransfer, reason: null, error: '', followState: 'pending' });
     this.schedulePoll(0);
   }
   /** Read snapshots only, with bounded concurrency; no re-upload or AI retry. */
@@ -288,7 +294,7 @@ export class LiveUploadQueue implements UploadQueuePort {
       if (this.reconcile.has(id)) {
         const receipt = await this.api.lookupReceipt(intent.idempotencyKey, { signal: ctrl.signal });
         if (receipt) {
-          if (receipt.plan !== intent.plan || (receipt.batchId!=null && receipt.batchId!==intent.batchId)) throw new AppError('acceptance_unknown', '原受理方案與請求不符，請在收據及任務頁確認；不會重送。');
+          if (!this.receiptPlanMatches(receipt, intent) || (receipt.batchId!=null && receipt.batchId!==intent.batchId)) throw new AppError('acceptance_unknown', '原受理方案與請求不符，請在收據及任務頁確認；不會重送。');
           if (!this.disposed) this.accepted(id, receipt); return;
         }
       }

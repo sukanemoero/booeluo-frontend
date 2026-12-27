@@ -11,7 +11,7 @@ import type { FileDescriptor, QueueItem, UploadQueuePort } from './queue.ts';
 import type { UploadAPI, UploadReceipt } from './contract.ts';
 import { canClearQueueItem, queueRemovalReason } from './removal-policy.ts';
 import { matchingLocalReceipt, readReceiptJobs, receiptDisplay, receiptJobFinished, type ReadReceiptJob, type UploadDisplayItem } from './receipt-view.ts';
-import { isUploadPlan, planSelectable, preferredUploadPlan, usesAI, uploadPlanVersions, type UploadPlan, type UploadPlanCatalog } from '../../core/upload-plans.ts';
+import { isUploadPlan, planSelectable, preferredUploadPlan, storagePlan, usesAI, uploadPlanVersions, type UploadPlan, type UploadPlanCatalog } from '../../core/upload-plans.ts';
 import { useRequest } from '../../shared/use-request.ts';
 import { uploadTracks, processingTracks, type Track } from './progress.ts';
 import { CollapsibleSection, CompactToolbar, PropertyList, SummaryStrip, TechnicalDetails, WrappingTabs } from '../../shared/ui/Information.tsx';
@@ -59,8 +59,12 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
   const [cancelTargets, setCancelTargets] = useState<readonly string[] | null>(null);
   const [retryTargets, setRetryTargets] = useState<readonly string[] | null>(null);
   const [dragging, setDragging] = useState(false); const input = useRef<HTMLInputElement>(null);
-  const plan = selectedPlan ?? preferredUploadPlan(planCatalog, analysisEnabled);
-  const planAllowed = planSelectable(planCatalog, plan, analysisEnabled);
+  const coreStorageOnly = api.admission === 'core-storage-only';
+  // The legacy Backend plan catalog is not authoritative for Core ingestion.
+  const effectiveCatalog = coreStorageOnly ? null : planCatalog;
+  const effectiveAnalysis = analysisEnabled && !coreStorageOnly;
+  const plan = coreStorageOnly ? storagePlan : selectedPlan ?? preferredUploadPlan(effectiveCatalog, effectiveAnalysis);
+  const planAllowed = planSelectable(effectiveCatalog, plan, effectiveAnalysis);
   const needsApproval = usesAI(plan);
   const draftIds = snapshot.items.filter(item => item.transfer === 'awaiting_confirmation').map(item => item.id);
   const draftKey = draftIds.join(',');
@@ -68,7 +72,7 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
   useEffect(() => { setApproval(null); }, [draftKey, plan, planAllowed]);
   function confirm() {
     if (!live) { queue.start(); return; }
-    const result = queue.confirm?.(draftIds, { tags: '', source: '', analyze: needsApproval, plan, externalTransferApproved: approved, writebackOptOut }, planCatalog, analysisEnabled);
+    const result = queue.confirm?.(draftIds, { tags: '', source: '', analyze: needsApproval, plan, externalTransferApproved: approved, writebackOptOut: !coreStorageOnly && writebackOptOut }, effectiveCatalog, effectiveAnalysis);
     if (!result || result.reason) {
       setNotice(result?.reason === 'approval_required' ? '請先確認本批圖片及衍生資料可外傳；已選檔案會保留。' : result?.reason === 'plan_required' ? '處理方案目前不可用；已選檔案會保留。' : '待確認檔案已變更，請重新確認。');
       if (result?.reason === 'approval_required') approvalInput.current?.focus();
@@ -121,7 +125,14 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
         <p className="eyebrow">{live?'UPLOAD PLAN':'METADATA'}</p>
         {!live&&<><label>{t.tagsOptional}<input value={tags} maxLength={500} onChange={(e) => setTags(e.target.value)} placeholder="landscape, illustration" /></label>
         <label>{t.sourceOptional}<input value={source} maxLength={1000} onChange={(e) => setSource(e.target.value)} placeholder="https://..." /></label></>}
-        {live ? <>
+        {live && coreStorageOnly ? <>
+          <label htmlFor="upload-processing-plan">處理方案</label>
+          <select id="upload-processing-plan" value={storagePlan} disabled>
+            <option value={storagePlan}>Core · 僅安全儲存</option>
+          </select>
+          <p className="muted small" role="status">目前 Core 直連上傳只會驗證並發佈圖片，不會建立 AI 工作。Profile 已啟用不代表已套用。<Link href="/ai-providers">管理 AI Profiles</Link></p>
+          <p className="muted small">不會將本批圖片送往 AI Provider；安全掃描及解碼仍由 Core 執行。</p>
+        </> : live ? <>
           <label htmlFor="upload-processing-plan">處理方案</label><select id="upload-processing-plan" value={plan} onChange={(e) => { if (isUploadPlan(e.target.value)) { setSelectedPlan(e.target.value); setApproval(null); } }}>
             {uploadPlanVersions.filter((v) => !usesAI(v) || analysisEnabled || v === plan).map((v) => <option key={v} value={v} disabled={!planSelectable(planCatalog, v, analysisEnabled)}>{planNames[v]}{planSelectable(planCatalog, v, analysisEnabled) ? '' : ' · 不可用'}</option>)}
           </select>
@@ -139,7 +150,7 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
       {live && <section className="upload-submit-bar" aria-label="本批確認送出">
         <div className="upload-submit-summary">
           <strong>本批待確認 <span>{draftIds.length}</span> 張</strong>
-          <small>{planNames[plan]}{!planAllowed ? ' · 方案不可用' : ''}</small>
+          <small>{coreStorageOnly ? 'Core · 僅安全儲存' : planNames[plan]}{!planAllowed ? ' · 方案不可用' : ''}</small>
         </div>
         <div className="upload-submit-actions">
           {needsApproval && <label className={'upload-submit-consent' + (approved ? ' is-approved' : '') + (!planAllowed || !draftKey ? ' is-unavailable' : '')}>
