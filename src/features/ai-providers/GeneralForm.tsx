@@ -81,7 +81,7 @@ export function GeneralForm({
   const toggleListItem = (key: string, value: string) => {
     const current = Array.isArray(canonical[key]) ? (canonical[key] as string[]) : [];
     const next = current.includes(value) ? current.filter(x => x !== value) : [...new Set([...current, value])];
-    setField(key, next.length > 0 ? next : undefined);
+    setField(key, next);
   };
 
   const selectedCapabilities = Array.isArray(canonical.capabilities) ? (canonical.capabilities as string[]) : [];
@@ -271,7 +271,7 @@ export function GeneralForm({
                     onChange={e => setField('dialect', e.target.value || undefined)}
                   >
                     <option value="">（未設定）</option>
-                    {DIALECT_OPTIONS.map(([val, lbl]) => <option key={val} value={val}>{lbl}</option>)}
+                    {DIALECT_OPTIONS.map(([val, lbl]) => <option key={val} value={val} disabled={val !== 'openai_v1'}>{lbl}{val !== 'openai_v1' ? '（執行器未支援）' : ''}</option>)}
                   </select>
                 </div>
                 <div className="ai-field full">
@@ -298,7 +298,7 @@ export function GeneralForm({
                     onChange={e => setField('auth', e.target.value || undefined)}
                   >
                     <option value="">{isHttp ? '無驗證（HTTP）' : '（未設定）'}</option>
-                    {!isHttp && AUTH_OPTIONS.map(([val, lbl]) => <option key={val} value={val}>{lbl}</option>)}
+                    {!isHttp && AUTH_OPTIONS.map(([val, lbl]) => <option key={val} value={val} disabled={val !== 'bearer'}>{lbl}{val !== 'bearer' ? '（執行器未支援）' : ''}</option>)}
                   </select>
                 </div>
                 <div className="ai-field">
@@ -350,7 +350,7 @@ export function GeneralForm({
                       value={typeof canonical.model_code === 'string' ? canonical.model_code : ''}
                       onChange={e => setField('model_code', e.target.value || undefined)}
                     />
-                    <div className="ai-hint">上游 API 使用的模型識別碼（允許自由輸入）。</div>
+                    <div className="ai-hint">上游 API 使用的模型識別碼，支援 OpenRouter :free 及 Ollama :tag 後綴。</div>
                   </div>
                 </div>
               </section>

@@ -130,3 +130,26 @@ describe('Resource editor draft invariants', () => {
     assert.ok(result.blockedReason);
   });
 });
+
+describe('Integrated provider settings', () => {
+  it('accepts tagged model codes and typed model routing and image pricing', () => {
+    assert.deepEqual(validateConfig('model', {
+      model_code: 'nvidia/demo:free',
+      capabilities: ['rerank'],
+      routing: { only: ['nvidia'], data_collection: 'deny' },
+      pricing: { image_per_1m_usd: 0.45 },
+    }), []);
+    assert.deepEqual(validateConfig('model', { model_code: 'qwen3:8b' }), []);
+    assert.ok(validateConfig('model', { model_code: 'invalid id' }).length);
+  });
+  it('rejects arbitrary routing bodies, duplicate slugs and invalid parameter values', () => {
+    for (const routing of [{ only: ['nvidia', 'nvidia'] }, { allow_fallbacks: true }, { only: [] }, { zdr: 'true' }, { data_collection: 'allow' }]) {
+      assert.ok(validateConfig('model', { model_code: 'demo', routing }).some(d => d.code === 'invalid_routing'));
+    }
+    assert.ok(validateConfig('model', { model_code: 'demo', default_params: { top_p: 0 } }).some(d => d.code === 'invalid_parameter'));
+    assert.ok(validateConfig('model', { model_code: 'demo', pricing: { image_per_1m_usd: -1 } }).some(d => d.code === 'invalid_price'));
+  });
+  it('does not advertise native dialects as working integrated adapters', () => {
+    assert.ok(validateConfig('connection', { protocol: 'https-json', endpoint: 'https://example.test/v1', credential_ref: 'security:demo', provider: 'ollama', dialect: 'ollama_native' }).some(d => d.code === 'unsupported_adapter'));
+  });
+});

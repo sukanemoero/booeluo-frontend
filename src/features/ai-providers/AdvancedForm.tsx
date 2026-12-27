@@ -2,20 +2,90 @@ import { updateCanonicalField, type ConfigDraftState } from '../../shared/config
 import type { CoreResourceKind } from '../core-registry/index.ts';
 import { CAPABILITIES } from './types.ts';
 
+function recordOf(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
+
+function RoutingFields({ value, onChange, readOnly, model }: {
+  value: unknown;
+  onChange: (value: Record<string, unknown> | undefined) => void;
+  readOnly: boolean;
+  model: boolean;
+}) {
+  const routing = recordOf(value);
+  const only = Array.isArray(routing.only) ? routing.only.filter((x): x is string => typeof x === 'string') : [];
+  const patch = (key: string, next: unknown) => {
+    const updated = { ...routing };
+    if (next === undefined) delete updated[key]; else updated[key] = next;
+    onChange(Object.keys(updated).length ? updated : undefined);
+  };
+  return <section className="ai-section">
+    <div className="ai-section-title">
+      <h3>OpenRouter Provider Routing</h3>
+      <p>{model ? '省略欄位即繼承 Connection；只可縮小上游清單或加強隱私限制。' : '連線層的上游與隱私限制。Model 可指定更窄的路由。'} Fallback 一律停用。</p>
+    </div>
+    <div className="ai-field-grid">
+      {Array.from({ length: 4 }, (_, index) => (
+        <div className="ai-field" key={index}>
+          <label htmlFor={'ai-route-only-' + index}>Provider slug {index + 1}</label>
+          <input id={'ai-route-only-' + index} className="ai-input" value={only[index] ?? ''}
+            placeholder={index === 0 ? 'venice/fp8' : '（選填）'}
+            disabled={readOnly || index > only.length}
+            onChange={e => {
+              const list = [...only];
+              const text = e.target.value;
+              if (text === '') list.splice(index, 1); else list[index] = text;
+              patch('only', list.length ? list : undefined);
+            }} />
+        </div>
+      ))}
+      {(['require_parameters', 'zdr'] as const).map(key => (
+        <div className="ai-field" key={key}>
+          <label htmlFor={'ai-route-' + key}>{key === 'zdr' ? 'Zero Data Retention' : 'Require parameters'}</label>
+          <select id={'ai-route-' + key} className="ai-select" disabled={readOnly}
+            value={typeof routing[key] === 'boolean' ? String(routing[key]) : ''}
+            onChange={e => patch(key, e.target.value === '' ? undefined : e.target.value === 'true')}>
+            <option value="">{model ? '繼承' : '未指定'}</option>
+            <option value="true">要求</option><option value="false">不要求（不得放寬上層）</option>
+          </select>
+        </div>
+      ))}
+      <div className="ai-field">
+        <label htmlFor="ai-route-data">Data collection</label>
+        <select id="ai-route-data" className="ai-select" disabled={readOnly}
+          value={routing.data_collection === 'deny' ? 'deny' : ''}
+          onChange={e => patch('data_collection', e.target.value || undefined)}>
+          <option value="">{model ? '繼承' : '未指定'}</option><option value="deny">Deny</option>
+        </select>
+      </div>
+    </div>
+  </section>;
+}
+
 export function AdvancedForm({
   kind,
   draft,
   onDraftChange,
   readOnly = false,
+  connectionProvider = null,
 }: {
   kind: CoreResourceKind;
   draft: ConfigDraftState;
   onDraftChange: (next: ConfigDraftState) => void;
   readOnly?: boolean;
+  connectionProvider?: string | null;
 }) {
   const c = draft.canonical;
   const setField = (key: string, value: unknown) => onDraftChange(updateCanonicalField(draft, key, value));
   const selectedCapabilities = Array.isArray(c.capabilities) ? (c.capabilities as string[]) : [];
+  const patchNested = (section: string, key: string, value: unknown) => {
+    const next = { ...recordOf(c[section]) };
+    if (value === undefined) delete next[key]; else next[key] = value;
+    setField(section, Object.keys(next).length ? next : undefined);
+  };
+  const params = recordOf(c.default_params);
+  const pricing = recordOf(c.pricing);
+  const generative = selectedCapabilities.some(cap => ['chat', 'vision', 'content_rating', 'regions'].includes(cap));
 
   if (kind === 'connection') {
     return (
@@ -149,7 +219,7 @@ export function AdvancedForm({
                     const next = selectedCapabilities.includes(cap)
                       ? selectedCapabilities.filter(x => x !== cap)
                       : [...new Set([...selectedCapabilities, cap])];
-                    setField('capabilities', next.length > 0 ? next : undefined);
+                    setField('capabilities', next);
                   }}
                 />
                 {cap}
@@ -178,6 +248,7 @@ export function AdvancedForm({
           </div>
         </section>
 
+        {(c.provider === 'openrouter' || c.routing !== undefined) && <RoutingFields value={c.routing} model={false} readOnly={readOnly} onChange={value => setField('routing', value)} />}
         <section className="ai-section">
           <div className="ai-section-title">
             <h3>憑證診斷資訊（唯讀）</h3>
@@ -213,6 +284,33 @@ export function AdvancedForm({
   if (kind === 'model') {
     return (
       <div className="ai-panel-enter">
+        {(connectionProvider === 'openrouter' || c.routing !== undefined) && <RoutingFields value={c.routing} model readOnly={readOnly} onChange={value => setField('routing', value)} />}
+        {(generative || c.default_params !== undefined) && <section className="ai-section">
+          <div className="ai-section-title"><h3>Generation defaults</h3><p>依 Profile / Binding 覆寫；目前影像生成參數 Temperature 支援 0–1，Top P 支援大於 0 至 1。</p></div>
+          <div className="ai-field-grid">
+            {(['temperature', 'top_p'] as const).map(key => <div className="ai-field" key={key}>
+              <label htmlFor={'ai-model-param-' + key}>{key === 'temperature' ? 'Temperature' : 'Top P'}</label>
+              <input id={'ai-model-param-' + key} className="ai-input" type="number" step="any" min={0} max={1}
+                readOnly={readOnly} value={typeof params[key] === 'number' ? String(params[key]) : ''}
+                placeholder="（未指定）" onChange={e => patchNested('default_params', key, e.target.value === '' ? undefined : Number(e.target.value))}/>
+            </div>)}
+          </div>
+        </section>}
+        <section className="ai-section">
+          <div className="ai-section-title"><h3>Pricing snapshot</h3><p>USD / 1M units；這是人工確認的計價快照，不代表即時報價或免費保證。</p></div>
+          <div className="ai-field-grid">
+            {([['input_per_1m_usd', 'Input'], ['output_per_1m_usd', 'Output'], ['image_per_1m_usd', 'Image']] as const).map(([key, label]) => <div className="ai-field" key={key}>
+              <label htmlFor={'ai-model-price-' + key}>{label} (USD / 1M)</label>
+              <input id={'ai-model-price-' + key} className="ai-input" type="number" min={0} max={10000} step="any" readOnly={readOnly}
+                value={typeof pricing[key] === 'number' ? String(pricing[key]) : ''}
+                onChange={e => patchNested('pricing', key, e.target.value === '' ? undefined : Number(e.target.value))}/>
+            </div>)}
+            <div className="ai-field"><label htmlFor="ai-model-price-provenance">Provenance</label>
+              <input id="ai-model-price-provenance" className="ai-input" maxLength={120} readOnly={readOnly}
+                value={typeof pricing.provenance === 'string' ? pricing.provenance : ''}
+                onChange={e => patchNested('pricing', 'provenance', e.target.value || undefined)}/></div>
+          </div>
+        </section>
         <section className="ai-section">
           <div className="ai-section-title">
             <h3>模型進階中繼資料</h3>

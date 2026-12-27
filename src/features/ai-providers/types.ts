@@ -85,7 +85,7 @@ export const PROTOCOL_OPTIONS = [
   ['https-json', 'HTTPS / JSON'],
   ['http-json', 'HTTP / JSON（僅限政策允許本機）'],
 ] as const;
-export const BINDING_ROLES = ['vision', 'embedding', 'primary', 'fallback', 'content_rating', 'regions', 'comparison', 'rerank'] as const;
+export const BINDING_ROLES = ['vision', 'embedding', 'primary', 'fallback', 'content_rating', 'regions', 'compare', 'rerank'] as const;
 
 export function aiProvidersOverviewPath(): string {
   return '/ai-providers';

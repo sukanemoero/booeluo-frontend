@@ -82,6 +82,7 @@ export function ResourceDetailView({
   const [revokeBusy, setRevokeBusy] = useState(false);
 
   const [connectionOptions, setConnectionOptions] = useState<DependencyOption[]>([]);
+  const [selectedConnectionProvider, setSelectedConnectionProvider] = useState<{ revision: string; provider: string } | null>(null);
   const [modelOptions, setModelOptions] = useState<DependencyOption[]>([]);
   const [profileOptions, setProfileOptions] = useState<DependencyOption[]>([]);
 
@@ -291,6 +292,20 @@ export function ResourceDetailView({
     void loadOptions();
     return () => ac.abort();
   }, [api, kind]);
+
+  // Observe the exact selected dependency without mutating the editor draft.
+  useEffect(() => {
+    if (kind !== 'model' || !dependencyId) return;
+    const selected = connectionOptions.find(option => String(option.revisionId) === dependencyId);
+    if (!selected?.revisionId) return;
+    const ac = new AbortController();
+    void api.getRevision(selected.resource.id, selected.revisionId, undefined, { signal: ac.signal }).then(rev => {
+      if (!ac.signal.aborted && typeof rev.settings.provider === 'string') {
+        setSelectedConnectionProvider({ revision: dependencyId, provider: rev.settings.provider });
+      }
+    }).catch(() => { /* The code editor remains available for previously pinned/hidden connections. */ });
+    return () => ac.abort();
+  }, [api, kind, dependencyId, connectionOptions]);
 
   const dirtyName = nameDraft.trim() !== baseName;
   const dirtyConfig =
@@ -919,6 +934,7 @@ export function ResourceDetailView({
                 kind={kind}
                 draft={draft}
                 onDraftChange={setDraft}
+                connectionProvider={selectedConnectionProvider?.revision === dependencyId ? selectedConnectionProvider.provider : null}
                 readOnly={!canEdit || busy}
               />
             )}

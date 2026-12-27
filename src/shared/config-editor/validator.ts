@@ -18,7 +18,7 @@ const ALLOWED_KEYS: Record<ConfigResourceKind, ReadonlySet<string>> = {
     'schema_version', 'model_code', 'display_name', 'upstream_revision',
     'capabilities', 'modalities', 'embedding_dimensions', 'context_window',
     'max_output_tokens', 'default_params', 'pricing', 'vector_space_id',
-    'preprocessing_version', 'content_rating_contract',
+    'preprocessing_version', 'content_rating_contract', 'routing',
   ]),
   profile: new Set(['schema_version', 'workflow_contract', 'workflow_version', 'overrides']),
   strategy: new Set([
@@ -48,6 +48,30 @@ function isIntIn(v: unknown, min: number, max: number): boolean {
   return typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function validateRouting(value: unknown, diags: ConfigDiagnostic[]): void {
+  const error = (field: string, message: string) => diags.push({ severity: 'error', code: 'invalid_routing', path: '/routing' + field, message });
+  if (!isRecord(value)) {
+    error('', 'routing must be an object.');
+    return;
+  }
+  for (const key of Object.keys(value)) {
+    if (!['only', 'require_parameters', 'data_collection', 'zdr'].includes(key)) error('/' + key, 'Unsupported routing field.');
+  }
+  if ('only' in value && (!Array.isArray(value.only) || value.only.length < 1 || value.only.length > 4 ||
+    value.only.some(v => typeof v !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,63}(\/[a-z0-9][a-z0-9._-]{0,63}){0,3}$/.test(v)) ||
+    new Set(value.only).size !== value.only.length)) {
+    error('/only', 'Provide 1–4 unique approved upstream slugs.');
+  }
+  for (const key of ['require_parameters', 'zdr']) {
+    if (key in value && typeof value[key] !== 'boolean') error('/' + key, 'Expected boolean.');
+  }
+  if ('data_collection' in value && value.data_collection !== 'deny') error('/data_collection', 'Only deny is supported.');
+}
+
 export function validateConfig(kind: ConfigResourceKind, settings: Record<string, unknown>, options: ValidateConfigOptions = {}): readonly ConfigDiagnostic[] {
   const diags: ConfigDiagnostic[] = [];
   scanSecrets(settings, '/', diags);
@@ -64,7 +88,20 @@ export function validateConfig(kind: ConfigResourceKind, settings: Record<string
     }
   }
 
+  if ((kind === 'connection' || kind === 'model') && 'routing' in settings) {
+    validateRouting(settings.routing, diags);
+  }
+
   if (kind === 'connection') {
+    if (isRecord(settings.routing) && Object.keys(settings.routing).length > 0 && settings.provider !== 'openrouter') {
+      diags.push({ severity: 'error', code: 'unsupported_routing', path: '/routing', message: 'Provider routing requires OpenRouter.' });
+    }
+    if (settings.dialect !== undefined && settings.dialect !== 'openai_v1') {
+      diags.push({ severity: 'error', code: 'unsupported_adapter', path: '/dialect', message: 'This dialect has no integrated execution adapter yet; use the OpenAI-compatible endpoint.' });
+    }
+    if (settings.auth !== undefined && settings.auth !== 'bearer' && settings.protocol !== 'http-json') {
+      diags.push({ severity: 'error', code: 'unsupported_adapter', path: '/auth', message: 'Only bearer authentication is implemented by the integrated adapter.' });
+    }
     const proto = settings.protocol;
     if (proto !== 'https-json' && proto !== 'http-json') {
       diags.push({ severity: 'error', code: 'invalid_enum', message: 'protocol must be "https-json" (or policy-approved "http-json").', path: '/protocol' });
@@ -104,11 +141,36 @@ export function validateConfig(kind: ConfigResourceKind, settings: Record<string
       diags.push({ severity: 'error', code: 'insecure_http', message: 'http-json cannot carry credentials or TLS material.', path: '/protocol' });
     }
   } else if (kind === 'model') {
-    if (typeof settings.model_code !== 'string' || !/^[a-zA-Z0-9_./-]{1,120}$/.test(settings.model_code)) {
-      diags.push({ severity: 'error', code: 'required', message: 'model_code is required and must match [a-zA-Z0-9_./-]{1,120}.', path: '/model_code' });
+    if (typeof settings.model_code !== 'string' || !/^[a-zA-Z0-9_./:-]{1,120}$/.test(settings.model_code)) {
+      diags.push({ severity: 'error', code: 'required', message: 'model_code is required and must match [a-zA-Z0-9_./:-]{1,120}.', path: '/model_code' });
     }
     if ('context_window' in settings && !isIntIn(settings.context_window, 1, 1_048_576)) {
       diags.push({ severity: 'error', code: 'range', message: 'context_window must be an integer between 1 and 1048576.', path: '/context_window' });
+    }
+    if ('default_params' in settings) {
+      const params = settings.default_params;
+      if (!isRecord(params)) diags.push({ severity: 'error', code: 'invalid_type', path: '/default_params', message: 'Expected an object.' });
+      else {
+        for (const [key, value] of Object.entries(params)) {
+          const ok = key === 'temperature' ? typeof value === 'number' && value >= 0 && value <= 2
+            : key === 'top_p' ? typeof value === 'number' && value > 0 && value <= 1
+              : key === 'max_output_tokens' && isIntIn(value, 1, 1_048_576);
+          if (!ok) diags.push({ severity: 'error', code: 'invalid_parameter', path: '/default_params/' + key, message: 'Unsupported parameter or value outside its bounds.' });
+        }
+      }
+    }
+    if ('pricing' in settings) {
+      const pricing = settings.pricing;
+      if (!isRecord(pricing)) diags.push({ severity: 'error', code: 'invalid_type', path: '/pricing', message: 'Expected an object.' });
+      else {
+        for (const [key, value] of Object.entries(pricing)) {
+          const ok = ['input_per_1m_usd', 'output_per_1m_usd', 'image_per_1m_usd'].includes(key)
+            ? typeof value === 'number' && value >= 0 && value <= 10000
+            : key === 'currency' ? typeof value === 'string' && value.length >= 3 && value.length <= 8
+              : key === 'provenance' && typeof value === 'string' && value.length >= 1 && value.length <= 120;
+          if (!ok) diags.push({ severity: 'error', code: 'invalid_price', path: '/pricing/' + key, message: 'Unknown pricing field or invalid value.' });
+        }
+      }
     }
   } else if (kind === 'strategy') {
     if (settings.semantics_version !== 1) {
