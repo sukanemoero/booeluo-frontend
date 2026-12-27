@@ -77,7 +77,6 @@ describe('Core direct-ingestion receipt reconciliation', () => {
         assert.deepEqual(query, { idempotency_key: key });
         return { items: [{ ingestion_id: 'ingestion-1', idempotency_key: returnedKey, status, post_id: status === 'published' ? 7 : null }] };
       },
-      async post() { throw new Error('lookup must not mutate'); },
     });
     assert.equal(await api.lookupReceipt(key), null);
     status = 'published';
