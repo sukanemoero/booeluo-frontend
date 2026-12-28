@@ -8,7 +8,7 @@ const fixture={resource_id:7,revision_id:9,kind:'connection',checked_at:'2026-12
   registry:'valid',adapter:'compatible',destination:'allowed',credential:'metadata_available',budget:'configured',
   transport_probe:'not_probed',observation:{state:'not_observed'}};
 test('runtime diagnostics only allow exact bounded empty requests',()=>{
-  for(const [method,op] of [['GET','runtime-status'],['POST','runtime-probe']]){
+  for(const [method,op] of [['GET','runtime-status'],['POST','runtime-probe']] as const){
     const route=classifyGatewayRoute(method,root+op);
     assert.ok(route);assert.equal(route.body,'none');assert.equal(bodyPolicy(route,{},'').ok,true);
     assert.equal(bodyPolicy(route,{'content-length':'1'},'').ok,false);
