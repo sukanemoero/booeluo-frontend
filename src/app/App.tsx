@@ -48,7 +48,7 @@ export function App({ scope }: { scope: AppScope }) {
   const personalSession = authSession.authenticated?authSession.user?.sub??null:null;
   const deletionRecords=useSyncExternalStore(scope.deletion?.subscribe??noDeletionSubscribe,scope.deletion?.getSnapshot??noDeletionSnapshot);
   const [theme, setTheme] = useState<Theme>(() => readTheme(config.app.theme, browserStorage()));
-  // In-memory display preference; theme remains the only persisted preference.
+  // Display preferences are local to this document except theme. The separate Core analysis preference is account-scoped.
   const [ratingDisplay, setRatingDisplay] = useState<ContentRatingDisplay>('show');
   const ratingDisplayProps = { ratingDisplay, onRatingDisplayChange: setRatingDisplay };
   useEffect(() => {

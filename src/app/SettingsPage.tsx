@@ -17,7 +17,7 @@ export function SettingsPage({ config, theme, onTheme, onReset,ratingDisplay,onR
 } & ContentRatingDisplayProps) {
   const { density, setDensity } = useInformationDensity();
   return <>
-    <PageHeader eyebrow="SYSTEM / PREFERENCES" title={t.settings} description={t.preferencesOnly} />
+    <PageHeader eyebrow="SYSTEM / PREFERENCES" title={t.settings} description={coreRegistry?'管理介面偏好與 Core 個人分析設定；不修改全域 Provider 或權限。':t.preferencesOnly} />
     <section className="panel settings-panel">
       <h2>{t.theme}</h2>
       <div className="theme-options">{(['light', 'dark', 'system'] as const).map((value) => <label className={`theme-option ${theme === value ? 'selected' : ''}`} key={value}>
