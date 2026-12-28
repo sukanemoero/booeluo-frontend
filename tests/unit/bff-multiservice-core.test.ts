@@ -304,3 +304,49 @@ test('Native media link BFF uses only session tokens with library read and jobs 
     assert.equal(hits,2);
   }finally{await Promise.all([closeServer(server),closeServer(backend)]);}
 });
+
+
+test('Native similarity is a read-only scoped search, but still requires CSRF and both Core scopes',async()=>{
+  let hits=0;
+  const backend=http.createServer((req,res)=>{
+    hits++;
+    assert.equal(req.url,'/v1/core/posts/7/similar');
+    assert.equal(req.headers.authorization,'Bearer backend-fixture');
+    assert.equal(req.headers['x-core-delegation-token'],'core-fixture');
+    assert.equal(req.headers['idempotency-key'],undefined);
+    req.resume();res.writeHead(200,{'Content-Type':'application/json'});res.end('{}');
+  });
+  const backendPort=await listen(backend);
+  let bff!:ReturnType<typeof createMultiServiceBff>;
+  const server=http.createServer((req,res)=>{if(!bff.handle(req,res)){res.writeHead(404);res.end();}});
+  const port=await listen(server),origin='http://127.0.0.1:'+port;
+  bff=createMultiServiceBff({
+    publicOrigin:new URL(origin),trustedProxyMode:'loopback-proxy',
+    core:{url:new URL('http://127.0.0.1:'+backendPort),tls:{}},
+    backend:{url:new URL('http://127.0.0.1:'+backendPort),tls:{}},
+    oidc:{issuer:'https://auth.example.internal/realms/booeluo',clientId:'frontend-gateway',redirectUri:origin+'/auth/callback',scopes:['openid','core.library.read','core.registry.use'],coreAudience:'core-api',backendAudience:'backend-api'},
+    sessionIdleTimeoutMs:900000,sessionAbsoluteTimeoutMs:7200000,adminWritesEnabled:false,
+  });
+  try{
+    const user={sub:'u1',preferredUsername:'fixture',name:'Fixture',acr:'aal2',authTime:null};
+    const coreToken={token:'core-fixture',audience:'core-api',scopes:['core.library.read','core.registry.use'],expiresAtMs:Date.now()+60000,acr:'aal2'};
+    const backendToken={token:'backend-fixture',audience:'backend-api',scopes:['backend.jobs.read'],expiresAtMs:Date.now()+60000,acr:'aal2'};
+    const reader=bff.store!.createAuthenticatedSession({user,coreToken,backendToken}).session;
+    const noLibrary=bff.store!.createAuthenticatedSession({user,coreToken:{...coreToken,scopes:['core.registry.use']},backendToken}).session;
+    const noUse=bff.store!.createAuthenticatedSession({user,coreToken:{...coreToken,scopes:['core.library.read']},backendToken}).session;
+    const noBackend=bff.store!.createAuthenticatedSession({user,coreToken}).session;
+    const body=JSON.stringify({core_resource_id:12,core_revision_id:45,role:'semantic',top_k:20});
+    const request=(session:typeof reader,csrf=true)=>rawRequest(port,'/v1/core/posts/7/similar',{method:'POST',body,headers:{
+      Cookie:'booeluo_sid='+session.id,Origin:origin,...(csrf?{'X-CSRF-Token':session.csrfToken}:{}),
+      'Content-Type':'application/json','Content-Length':String(Buffer.byteLength(body)),
+      Authorization:'Bearer attacker','X-Core-Delegation-Token':'attacker',
+    }});
+    assert.equal((await request(reader,false)).status,403);
+    assert.equal((await request(noLibrary)).status,403);
+    assert.equal((await request(noUse)).status,403);
+    assert.equal((await request(noBackend)).status,401);
+    assert.equal(hits,0);
+    assert.equal((await request(reader)).status,200);
+    assert.equal(hits,1);
+  }finally{await Promise.all([closeServer(server),closeServer(backend)]);}
+});
