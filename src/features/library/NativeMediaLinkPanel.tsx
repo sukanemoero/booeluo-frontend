@@ -4,7 +4,7 @@ import { safeError } from '../../core/errors.ts';
 import { useRefreshingRequest } from '../../shared/use-request.ts';
 import type { LibraryAPI } from './contract.ts';
 import { StepRepairPanel } from '../image-recovery/ui.ts';
-import { SnapshotUnderstanding } from '../analysis/ui.ts';
+import { SnapshotUnderstanding } from '../analysis/snapshot/ui.ts';
 import { TagChips } from '../../shared/ui/TagChips.tsx';
 
 export function NativeMediaLinkPanel({api,refId}:{api:LibraryAPI;refId:PostRef}){
