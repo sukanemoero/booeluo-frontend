@@ -75,7 +75,7 @@ export type NativeMediaLink = Readonly<{
   transferApproved: boolean | null;
   snapshot: Snapshot | null;
 }>;
-export type NativeSimilarityRequest = Readonly<{resourceId:number;revisionId:number;role:'semantic'|'affective';topK:number}>;
+export type NativeSimilarityRequest = Readonly<{resourceId:number;revisionId:number;role:'semantic'|'affective'|'embedding';topK:number}>;
 export type NativeSimilarityResult = Readonly<{
   originPostId:string;resourceId:number;revisionId:number;role:NativeSimilarityRequest['role'];complete:boolean;
   hits:readonly Readonly<{postId:string;distance:number}>[];

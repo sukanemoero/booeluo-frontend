@@ -81,7 +81,7 @@ export function createCoreLibraryAPI(http: JsonClient & Partial<Pick<WritableJso
     async nativeSimilar(ref,req,context){
       const path=nativeLinkPath(ref).replace(/asset-link$/,'similar');
       if(!Number.isSafeInteger(req.resourceId)||req.resourceId<1||!Number.isSafeInteger(req.revisionId)||req.revisionId<1||
-        !['semantic','affective'].includes(req.role)||!Number.isSafeInteger(req.topK)||req.topK<1||req.topK>20)
+        !['semantic','affective','embedding'].includes(req.role)||!Number.isSafeInteger(req.topK)||req.topK<1||req.topK>20)
         throw new AppError('validation','無效的 Profile 或搜尋設定。');
       return mapNativeSimilar(await http.post(path,{core_resource_id:req.resourceId,core_revision_id:req.revisionId,role:req.role,top_k:req.topK},context),ref,req);
     },

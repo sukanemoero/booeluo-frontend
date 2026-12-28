@@ -156,3 +156,18 @@ describe('Native similarity uses only pinned stored vectors',()=>{
     }
   });
 });
+
+
+it('supports whole-image similarity without a semantic snapshot or new inference',async()=>{
+  const ref={instanceId:'core',postId:'7'};
+  const req={resourceId:12,revisionId:45,role:'embedding' as const,topK:20};
+  const api=createCoreLibraryAPI({
+    async get(){throw Error('unexpected get');},
+    async post(path,body){
+      assert.equal(path,'/v1/core/posts/7/similar');
+      assert.deepEqual(body,{core_resource_id:12,core_revision_id:45,role:'embedding',top_k:20});
+      return {origin_post_id:7,core_resource_id:12,core_revision_id:45,role:'embedding',complete:true,hits:[{post_id:8,distance:0.2}]};
+    },
+  });
+  assert.deepEqual((await api.nativeSimilar!(ref,req)).hits,[{postId:'8',distance:0.2}]);
+});

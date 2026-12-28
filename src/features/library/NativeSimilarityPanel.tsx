@@ -44,8 +44,8 @@ export function NativeSimilarityPanel({api,refId}:{api:LibraryAPI;refId:PostRef}
           <button type="button" className="button small-button" disabled={busy} onClick={()=>{setProfileId('');reset();pageRead.refresh();}}>重新讀取</button>
         </div>
       </>}
-      <label>向量表示<select value={role} disabled={busy} onChange={e=>{setRole(e.target.value==='affective'?'affective':'semantic');reset();}}>
-        <option value="semantic">Semantic</option><option value="affective">Affective</option>
+      <label>向量表示<select value={role} disabled={busy} onChange={e=>{setRole(e.target.value==='embedding'?'embedding':e.target.value==='affective'?'affective':'semantic');reset();}}>
+        <option value="semantic">Semantic</option><option value="affective">Affective</option><option value="embedding">Full-image Embedding</option>
       </select></label>
       <button type="button" className="button primary" disabled={busy||!profile} onClick={()=>void search()}>{busy?'查證並搜尋中…':'搜尋相似圖片'}</button>
       {error&&<p role="alert">{error}</p>}
