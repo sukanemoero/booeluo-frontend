@@ -59,6 +59,7 @@ const backendMessages: Readonly<Record<string, string>> = Object.freeze({
   insufficient_assurance: '此操作需要較高的身分驗證等級，請重新登入並完成驗證。',
   profile_incompatible: '選定 Profile 的能力、模型價格、憑證或部署政策不相容。',
   profile_admission_blocked: '圖片前置資料或管理員預算帳戶尚未備妥。',
+  native_vector_missing: '此圖片沒有選定 Profile 修訂與角色的最新向量，請先完成對應分析或向量工作。',
   execution_snapshot_conflict: 'Profile 修訂或使用授權已變更，請重新查證。',
   idempotency_conflict: '此識別碼已用於不同的請求；請先查閱原受理紀錄。',
   budget_exhausted: 'AI 預算或請求額度已達限制。',

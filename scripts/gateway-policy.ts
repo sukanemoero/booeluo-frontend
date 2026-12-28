@@ -7,7 +7,7 @@ export type GatewayRoute = Readonly<{
   access: 'public' | 'client' | 'admin';
   response: 'json' | 'media' | 'events';
   body: 'none' | 'json' | 'upload';
-  operation?: 'post-soft-delete' | 'deletion-intent' | 'metadata' | 'search' | 'refresh' | 'admin-write' | 'transfer' | 'provider-usage' | 'proposal-list' | 'incident-list' | 'ops-read' | 'reprocess' | 'profile-apply' | 'native-media-link' | 'core-runtime-status' | 'core-runtime-probe' | 'step-retry' | 'graph-read' | 'review-read' | 'writeback-export' | 'snapshot-rebuild';
+  operation?: 'post-soft-delete' | 'deletion-intent' | 'metadata' | 'search' | 'refresh' | 'admin-write' | 'transfer' | 'provider-usage' | 'proposal-list' | 'incident-list' | 'ops-read' | 'reprocess' | 'profile-apply' | 'native-media-link' | 'native-similar' | 'core-runtime-status' | 'core-runtime-probe' | 'step-retry' | 'graph-read' | 'review-read' | 'writeback-export' | 'snapshot-rebuild';
 }>;
 const post = '[1-9][0-9]{0,15}';
 const uuid = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
@@ -27,6 +27,7 @@ const stageRetry = new RegExp('^/v1/jobs/' + uuid + '/steps/' + uuid + '/retry$'
 const reprocess = new RegExp('^/v1/assets/' + uuid + '/reprocess$');
 const profileApply = new RegExp('^/v1/assets/' + uuid + '/profile-apply$');
 const nativeMediaLink = new RegExp('^/v1/core/posts/' + post + '/asset-link$');
+const nativeSimilar = new RegExp('^/v1/core/posts/' + post + '/similar$');
 const runtimeStatus = new RegExp('^/v1/core/resources/'+post+'/revisions/'+post+'/runtime-status$');
 const runtimeProbe = new RegExp('^/v1/core/resources/'+post+'/revisions/'+post+'/runtime-probe$');
 const graphRead = new RegExp('^/v1/graph/nodes/' + uuid + '/neighborhood$');
@@ -71,6 +72,7 @@ export function classifyGatewayRoute(method: string, pathname: string): GatewayR
   if (method === 'DELETE' && transfer.test(pathname)) return {access:'client',response:'json',body:'none',operation:'transfer'};
   if (method === 'PATCH' && metadata.test(pathname)) return {access:'client',response:'json',body:'json',operation:'metadata'};
   if (method === 'POST') {
+    if (nativeSimilar.test(pathname)) return {access:'client',response:'json',body:'json',operation:'native-similar'};
     if (runtimeProbe.test(pathname)) return {access:'client',response:'json',body:'none',operation:'core-runtime-probe'};
     if (nativeMediaLink.test(pathname)) return {access:'client',response:'json',body:'none',operation:'native-media-link'};
     if (credWrite.test(pathname)) return { access: 'client', response: 'json', body: 'json' };
@@ -185,6 +187,12 @@ export function bodyPolicy(route: GatewayRoute, headers: IncomingMessage['header
     if(typeof rawLength!=='string'||! /^[1-9][0-9]{0,3}$/.test(rawLength)||Number(rawLength)>2048)return reject(400,'invalid_reprocess_body');
     if(headers['content-type']!=='application/json')return reject(415,'unsupported_media_type');
     return {ok:true,headers:{'Idempotency-Key':key,'Content-Type':'application/json','Content-Length':rawLength}};
+  }
+  if(route.operation==='native-similar'){
+    if(query)return reject(400,'invalid_parameter');
+    if(typeof rawLength!=='string'||!/^[1-9][0-9]{0,3}$/.test(rawLength)||Number(rawLength)>1024)return reject(400,'invalid_search_body');
+    if(headers['content-type']!=='application/json')return reject(415,'unsupported_media_type');
+    return {ok:true,headers:{'Content-Type':'application/json','Content-Length':rawLength}};
   }
   if (route.body === 'none') {
     if (rawLength !== undefined && rawLength !== '0') return reject(400, 'unexpected_body');

@@ -129,3 +129,30 @@ describe('Native Core media identity-only links',()=>{
     await assert.rejects(api.getNativeMediaLink!({...ref,instanceId:'other'}),{code:'validation'});
   });
 });
+
+
+describe('Native similarity uses only pinned stored vectors',()=>{
+  it('allows bounded read-only POST and hides internal Core source checks',()=>{
+    const path='/v1/core/posts/7/similar',route=classifyGatewayRoute('POST',path);
+    assert.ok(route);assert.equal(route.operation,'native-similar');
+    const headers={'content-type':'application/json','content-length':'100'};
+    assert.equal(bodyPolicy(route,headers,'').ok,true);
+    assert.equal(bodyPolicy(route,headers,'asset_id=other').ok,false);
+    assert.equal(bodyPolicy(route,{...headers,'content-length':'1025'},'').ok,false);
+    assert.equal(classifyGatewayRoute('GET',path),null);
+    assert.equal(classifyCoreRoute('POST','/core/v1/analysis-sources').kind,'deny');
+  });
+  it('checks the returned origin, revision, role and unique ranked post IDs',async()=>{
+    const ref={instanceId:'core',postId:'7'},req={resourceId:12,revisionId:45,role:'semantic' as const,topK:20};
+    const fixture={origin_post_id:7,core_resource_id:12,core_revision_id:45,role:'semantic',complete:false,hits:[{post_id:8,distance:0.2}]};
+    let response:unknown=fixture;
+    const api=createCoreLibraryAPI({
+      async get(){throw Error('unexpected get');},
+      async post(path,body){assert.equal(path,'/v1/core/posts/7/similar');assert.deepEqual(body,{core_resource_id:12,core_revision_id:45,role:'semantic',top_k:20});return response;}
+    });
+    assert.deepEqual((await api.nativeSimilar!(ref,req)).hits,[{postId:'8',distance:0.2}]);
+    for(const bad of [{...fixture,core_revision_id:46},{...fixture,hits:[{post_id:7,distance:0}]},{...fixture,hits:[{post_id:8,distance:0.3},{post_id:8,distance:0.4}]},{...fixture,hits:[{post_id:8,distance:0.3},{post_id:9,distance:0.1}]}]){
+      response=bad;await assert.rejects(api.nativeSimilar!(ref,req));
+    }
+  });
+});

@@ -507,13 +507,13 @@ export function createMultiServiceBff(
         return;
       }
       const extraHeaders: Record<string, string> = { ...body.headers };
-      if (route.operation === 'profile-apply' || route.operation === 'native-media-link' || route.operation === 'core-runtime-status' || route.operation === 'core-runtime-probe') {
+      if (route.operation === 'profile-apply' || route.operation === 'native-media-link' || route.operation === 'core-runtime-status' || route.operation === 'core-runtime-probe' || route.operation === 'native-similar') {
         const coreTok = store.getServiceToken(activeSession, 'core');
         if (!coreTok) { fail(res, 401, 'core_token_unavailable'); return; }
         const coreScope = route.operation === 'native-media-link' ? 'core.library.read' : 'core.registry.use';
         const backendAllowed = token.scopes.includes('backend.jobs.write') ||
-          ((route.operation === 'native-media-link' || route.operation === 'core-runtime-status') && method === 'GET' && token.scopes.includes('backend.jobs.read'));
-        if (!coreTok.scopes.includes(coreScope) || !backendAllowed) {
+          (((route.operation === 'native-media-link' || route.operation === 'core-runtime-status') && method === 'GET' || route.operation === 'native-similar') && token.scopes.includes('backend.jobs.read'));
+        if (!coreTok.scopes.includes(coreScope) || (route.operation==='native-similar'&&!coreTok.scopes.includes('core.library.read')) || !backendAllowed) {
           fail(res, 403, 'insufficient_scope'); return;
         }
         // Both credentials are taken from this same verified server-side
@@ -545,7 +545,7 @@ export function createMultiServiceBff(
       });
     };
     const forwardWithCoreIfRequired = (activeSession: SessionRecord) => {
-      if ((route.operation !== 'profile-apply' && route.operation !== 'native-media-link' && route.operation !== 'core-runtime-status' && route.operation !== 'core-runtime-probe') || store.getServiceToken(activeSession, 'core')) {
+      if ((route.operation !== 'profile-apply' && route.operation !== 'native-media-link' && route.operation !== 'core-runtime-status' && route.operation !== 'core-runtime-probe' && route.operation !== 'native-similar') || store.getServiceToken(activeSession, 'core')) {
         forwardWithBackendToken(activeSession);
         return;
       }

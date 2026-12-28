@@ -4,6 +4,7 @@ import { safeError } from '../../core/errors.ts';
 import { useRefreshingRequest } from '../../shared/use-request.ts';
 import type { LibraryAPI } from './contract.ts';
 import { StepRepairPanel } from '../image-recovery/ui.ts';
+import { NativeSimilarityPanel } from './NativeSimilarityPanel.tsx';
 import { SnapshotUnderstanding } from '../analysis/snapshot/ui.ts';
 import { TagChips } from '../../shared/ui/TagChips.tsx';
 
@@ -62,6 +63,7 @@ export function NativeMediaLinkPanel({api,refId}:{api:LibraryAPI;refId:PostRef})
           {read.data.analysisReady&&read.data.assetId&&read.data.assetRevision!==null&&<StepRepairPanel key={read.data.assetId+':'+read.data.generation}
             assetId={read.data.assetId} revision={read.data.assetRevision} disabled={busy||read.data.transferApproved!==true}
             onBusyChange={setProcessing}/>}
+          {api.nativeSimilar&&read.data.snapshot&&<NativeSimilarityPanel key={read.data.assetId+':'+read.data.generation} api={api} refId={refId}/>}
           {read.data.snapshot?.content&&<section className="inspector-stack" aria-label="原生圖片分析結果">
             <h3>分析結果 · Snapshot {read.data.snapshot.version}</h3>
             <SnapshotUnderstanding content={read.data.snapshot.content} view="overview"/>

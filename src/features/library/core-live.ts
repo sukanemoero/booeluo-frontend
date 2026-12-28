@@ -3,7 +3,7 @@ import { AppError } from '../../core/errors.ts';
 import { apiPath, array, integer, invalidResponse, record, string, uuid } from '../../infrastructure/http/client.ts';
 import { mapSnapshot } from '../analysis/index.ts';
 import type { JsonClient, WritableJsonClient } from '../../infrastructure/http/client.ts';
-import type { LibraryAPI, NativeMediaLink, Post, Tag } from './contract.ts';
+import type { LibraryAPI, NativeMediaLink, NativeSimilarityRequest, NativeSimilarityResult, Post, Tag } from './contract.ts';
 
 function mapCorePost(value: unknown): Post {
   const p = record(value);
@@ -62,9 +62,29 @@ function mapNativeLink(raw: unknown, ref: PostRef): NativeMediaLink {
     analysisReady:r.analysis_ready,transferApproved:typeof r.transfer_approved==='boolean'?r.transfer_approved:null,snapshot};
 }
 
+function mapNativeSimilar(raw:unknown,ref:PostRef,req:NativeSimilarityRequest):NativeSimilarityResult {
+  const r=record(raw),seen=new Set<string>([ref.postId]);
+  if(String(integer(r.origin_post_id))!==ref.postId||integer(r.core_resource_id)!==req.resourceId||
+      integer(r.core_revision_id)!==req.revisionId||r.role!==req.role||typeof r.complete!=='boolean')return invalidResponse();
+  const hits=array(r.hits).map(value=>{
+    const h=record(value),postId=String(integer(h.post_id)),distance=h.distance;
+    if(!/^[1-9][0-9]*$/.test(postId)||seen.has(postId)||typeof distance!=='number'||!Number.isFinite(distance)||distance< -1e-6||distance>2+1e-6)return invalidResponse();
+    seen.add(postId);return {postId,distance};
+  });
+  if(hits.length>req.topK||hits.some((h,i)=>i>0&&h.distance<(hits[i-1]?.distance??h.distance)))return invalidResponse();
+  return {originPostId:ref.postId,resourceId:req.resourceId,revisionId:req.revisionId,role:req.role,complete:r.complete,hits};
+}
+
 /** Integrated Core Library adapter targeting /core/v1/{posts,tags,ingestions}. */
 export function createCoreLibraryAPI(http: JsonClient & Partial<Pick<WritableJsonClient,'delete'>>): LibraryAPI {
   return {
+    async nativeSimilar(ref,req,context){
+      const path=nativeLinkPath(ref).replace(/asset-link$/,'similar');
+      if(!Number.isSafeInteger(req.resourceId)||req.resourceId<1||!Number.isSafeInteger(req.revisionId)||req.revisionId<1||
+        !['semantic','affective'].includes(req.role)||!Number.isSafeInteger(req.topK)||req.topK<1||req.topK>20)
+        throw new AppError('validation','無效的 Profile 或搜尋設定。');
+      return mapNativeSimilar(await http.post(path,{core_resource_id:req.resourceId,core_revision_id:req.revisionId,role:req.role,top_k:req.topK},context),ref,req);
+    },
     async getNativeMediaLink(ref, context) {
       return mapNativeLink(await http.get(nativeLinkPath(ref), undefined, context), ref);
     },

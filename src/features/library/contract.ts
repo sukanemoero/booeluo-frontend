@@ -75,7 +75,13 @@ export type NativeMediaLink = Readonly<{
   transferApproved: boolean | null;
   snapshot: Snapshot | null;
 }>;
+export type NativeSimilarityRequest = Readonly<{resourceId:number;revisionId:number;role:'semantic'|'affective';topK:number}>;
+export type NativeSimilarityResult = Readonly<{
+  originPostId:string;resourceId:number;revisionId:number;role:NativeSimilarityRequest['role'];complete:boolean;
+  hits:readonly Readonly<{postId:string;distance:number}>[];
+}>;
 export interface LibraryAPI {
+  nativeSimilar?(ref:PostRef,request:NativeSimilarityRequest,context?:RequestContext):Promise<NativeSimilarityResult>;
   getNativeMediaLink?(ref: PostRef, context?: RequestContext): Promise<NativeMediaLink>;
   linkNativeMedia?(ref: PostRef, context?: RequestContext): Promise<NativeMediaLink>;
   setNativeTransferApproval?(ref: PostRef, expected: NativeMediaLink, active: boolean, context?: RequestContext): Promise<void>;
