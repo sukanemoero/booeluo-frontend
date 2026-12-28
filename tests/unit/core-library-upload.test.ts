@@ -119,6 +119,11 @@ describe('Native Core media identity-only links',()=>{
     assert.equal((await api.linkNativeMedia!(ref)).analysisReady,false);
     response={...raw,analysis_ready:true};
     await assert.rejects(api.getNativeMediaLink!(ref));
+    response={...raw,state:'linked',asset_id:'22222222-2222-4222-8222-222222222222',asset_revision:1,generation:1,
+      analysis_ready:true,transfer_approved:false};
+    const ready=await api.getNativeMediaLink!(ref);
+    assert.equal(ready.analysisReady,true);assert.equal(ready.transferApproved,false);
+    assert.equal(ready.snapshot,null);
     response={...raw,source:{...source,post_id:8}};
     await assert.rejects(api.getNativeMediaLink!(ref));
     await assert.rejects(api.getNativeMediaLink!({...ref,instanceId:'other'}),{code:'validation'});

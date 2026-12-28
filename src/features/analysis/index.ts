@@ -5,3 +5,5 @@ export * from './capabilities.ts';
 export * from './extensions.ts';
 export * from './live.ts';
 export * from './corrections.ts';
+
+export { mapSnapshot } from './snapshot-model.ts';

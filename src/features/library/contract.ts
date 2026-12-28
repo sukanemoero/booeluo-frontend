@@ -1,4 +1,5 @@
 import type { AssetRef, MediaRef, MutationOutcome, Page, PageRequest, PostRef, RequestContext } from '../../core/contracts.ts';
+import type { Snapshot } from '../analysis/index.ts';
 import type { ContentRatingSummary } from '../../core/content-rating.ts';
 export type { ContentRating, ContentRatingSummary } from '../../core/content-rating.ts';
 /** In-memory library preview preference, never an authorization decision. */
@@ -61,7 +62,7 @@ export type HistoryEntry = Readonly<{
   createdAt: string;
   post: PostRef | null;
 }>;
-/** Identity-only Core native source. Never used as an executable AssetRef. */
+/** Core-owned source, with explicit Backend execution readiness. */
 export type NativeMediaLink = Readonly<{
   state: 'linked' | 'unlinked';
   assetId: string | null;
@@ -70,11 +71,14 @@ export type NativeMediaLink = Readonly<{
   postId: string;
   ingestionId: string;
   sha256: string;
-  analysisReady: false;
+  analysisReady: boolean;
+  transferApproved: boolean | null;
+  snapshot: Snapshot | null;
 }>;
 export interface LibraryAPI {
   getNativeMediaLink?(ref: PostRef, context?: RequestContext): Promise<NativeMediaLink>;
   linkNativeMedia?(ref: PostRef, context?: RequestContext): Promise<NativeMediaLink>;
+  setNativeTransferApproval?(ref: PostRef, expected: NativeMediaLink, active: boolean, context?: RequestContext): Promise<void>;
   listPosts(query: PostQuery, context?: RequestContext): Promise<Page<Post>>;
   getPost(ref: PostRef, context?: RequestContext): Promise<Post>;
   listTags(query: PageRequest & {
