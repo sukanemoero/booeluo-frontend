@@ -15,6 +15,7 @@ export type CoreCapabilities = Readonly<{
   registryAclApi?: boolean;
   libraryApi?: boolean;
   executionAuthzCheck?: boolean;
+  personalAnalysisProfile?: boolean;
 }>;
 export type CoreResource = Readonly<{
   id: number;
@@ -92,7 +93,14 @@ export type CorePermissionOp = Readonly<{
   user_id?: number;
   group_id?: number;
 }>;
+export type PersonalProfileSelection = Readonly<{resourceId:number;revisionId:number;name:string}>;
+export type PersonalAnalysisProfile = Readonly<{generation:number}> &
+  (Readonly<{state:'ready';profile:PersonalProfileSelection}> |
+   Readonly<{state:'unset'|'stale'|'unavailable';profile:null}>);
+
 export interface CoreRegistryAPI {
+  getPersonalAnalysisProfile?(context?:RequestContext):Promise<PersonalAnalysisProfile>;
+  setPersonalAnalysisProfile?(generation:number,profile:PersonalProfileSelection|null,context?:RequestContext):Promise<PersonalAnalysisProfile>;
   getCapabilities(context?: RequestContext): Promise<CoreCapabilities>;
   getReadiness(context?: RequestContext): Promise<{ ready: boolean }>;
   listResources(query?: { kind?: CoreResourceKind; state?: CoreResourceState; q?: string; after?: string }, context?: RequestContext): Promise<{ items: readonly CoreResource[]; next: string | null }>;

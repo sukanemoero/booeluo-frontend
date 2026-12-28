@@ -50,3 +50,18 @@ describe('Core BFF policy (integrated application plane)', () => {
     if (admin.kind === 'allow') assert.equal(admin.route.requiredScope, 'core.accounts.admin');
   });
 });
+
+
+it('allows self-only personal profile read/write with use scope, without a registry edit grant',()=>{
+  for(const method of ['GET','POST']){
+    const d=classifyCoreRoute(method,'/core/v1/me/analysis-profile');
+    assert.equal(d.kind,'allow');
+    if(d.kind==='allow'){
+      assert.equal(d.route.requiredScope,'core.registry.use');
+      assert.equal(validateCoreQuery(d.route,''),true);
+      assert.equal(validateCoreQuery(d.route,'user_id=42'),false);
+    }
+  }
+  assert.equal(classifyCoreRoute('POST','/core/v1/users/42/analysis-profile').kind,'deny');
+  assert.equal(classifyCoreRoute('DELETE','/core/v1/me/analysis-profile').kind,'deny');
+});

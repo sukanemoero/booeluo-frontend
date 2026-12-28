@@ -2,6 +2,8 @@ import type { Query, WritableJsonClient } from '../../infrastructure/http/client
 import { array, bool, integer, invalidResponse, record, string } from '../../infrastructure/http/client.ts';
 import type {
   CoreCapabilities,
+  PersonalAnalysisProfile,
+  PersonalProfileSelection,
   CoreDependencyPermission,
   CoreEffectivePermissions,
   CoreGrantEntry,
@@ -95,12 +97,41 @@ export function mapCoreCapabilities(raw: unknown): CoreCapabilities {
     ...(typeof c.registry_acl_api === 'boolean' ? { registryAclApi: c.registry_acl_api } : {}),
     ...(typeof c.library_api === 'boolean' ? { libraryApi: c.library_api } : {}),
     ...(typeof c.execution_authz_check === 'boolean' ? { executionAuthzCheck: c.execution_authz_check } : {}),
+    ...(typeof c.personal_analysis_profile === 'boolean' ? { personalAnalysisProfile: c.personal_analysis_profile } : {}),
   });
+}
+
+export function mapPersonalAnalysisProfile(raw:unknown):PersonalAnalysisProfile {
+  const r=record(raw),generation=integer(r.generation);
+  if(generation<0)return invalidResponse();
+  if(r.state==='ready'){
+    const p=record(r.profile),resourceId=integer(p.resource_id),revisionId=integer(p.revision_id),name=string(p.name);
+    if(resourceId<1||revisionId<1||!name||name.length>120)return invalidResponse();
+    return Object.freeze({generation,state:'ready',profile:Object.freeze({resourceId,revisionId,name})});
+  }
+  if((r.state!=='unset'&&r.state!=='stale'&&r.state!=='unavailable')||r.profile!==null)return invalidResponse();
+  return Object.freeze({generation,state:r.state,profile:null});
+}
+function samePersonalProfile(a:PersonalProfileSelection,b:PersonalProfileSelection){
+  return a.resourceId===b.resourceId&&a.revisionId===b.revisionId;
 }
 
 /** Typed Core Registry client supporting reads, Bearer writes, ACL, and directory lookup. */
 export function createLiveCoreRegistryAPI(http: WritableJsonClient): CoreRegistryAPI {
   return {
+    async getPersonalAnalysisProfile(context) {
+      return mapPersonalAnalysisProfile(await http.get('/core/v1/me/analysis-profile',undefined,context));
+    },
+    async setPersonalAnalysisProfile(generation,profile,context) {
+      if(!Number.isSafeInteger(generation)||generation<0||
+        (profile&&(!Number.isSafeInteger(profile.resourceId)||profile.resourceId<1||!Number.isSafeInteger(profile.revisionId)||profile.revisionId<1)))return invalidResponse();
+      const saved=mapPersonalAnalysisProfile(await http.post('/core/v1/me/analysis-profile',{
+        generation,resource_id:profile?.resourceId??null,revision_id:profile?.revisionId??null
+      },context));
+      if(saved.generation<generation||saved.generation>generation+1||
+        (profile?(saved.state!=='ready'||!samePersonalProfile(saved.profile,profile)):saved.state!=='unset'))return invalidResponse();
+      return saved;
+    },
     async getCapabilities(context) {
       return mapCoreCapabilities(await http.get('/core/v1/capabilities', undefined, context));
     },

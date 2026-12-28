@@ -1,15 +1,19 @@
 import type { RuntimeConfig } from './config.ts';
+import type { CoreRegistryAPI } from '../features/core-registry/index.ts';
+import { PersonalAnalysisProfilePanel } from '../features/core-registry/ui.ts';
 import { contentRatingDisplayOptions,type ContentRatingDisplayProps } from '../features/library/index.ts';
 import type { Theme } from '../infrastructure/preferences/theme.ts';
 import { t } from '../shared/text.ts';
 import { Notice, PageHeader } from '../shared/ui/common.tsx';
 import { useInformationDensity } from '../shared/ui/Information.tsx';
 import { parseInformationDensity } from '../shared/ui/information-state.ts';
-export function SettingsPage({ config, theme, onTheme, onReset,ratingDisplay,onRatingDisplayChange }: {
+export function SettingsPage({ config, theme, onTheme, onReset,ratingDisplay,onRatingDisplayChange,coreRegistry,personalSession }: {
   config: RuntimeConfig;
   theme: Theme;
   onTheme: (theme: Theme) => void;
   onReset: () => void;
+  coreRegistry?:CoreRegistryAPI|null;
+  personalSession?:string|null;
 } & ContentRatingDisplayProps) {
   const { density, setDensity } = useInformationDensity();
   return <>
@@ -39,6 +43,9 @@ export function SettingsPage({ config, theme, onTheme, onReset,ratingDisplay,onR
       </fieldset>
       <button className="button" onClick={() => { setDensity('comfortable'); onRatingDisplayChange('show'); onReset(); }}>{t.resetPreferences}</button>
     </section>
+    {coreRegistry&&personalSession&&coreRegistry.getPersonalAnalysisProfile&&coreRegistry.setPersonalAnalysisProfile&&
+      <PersonalAnalysisProfilePanel key={personalSession} api={coreRegistry}/>}
+    {coreRegistry&&!personalSession&&<Notice>登入並取得 Core 授權後可設定個人預設 AI Profile。</Notice>}
     <Notice>{t.configRestart}</Notice>
     <details className="panel config-details">
       <summary>{t.configSnapshot}</summary>

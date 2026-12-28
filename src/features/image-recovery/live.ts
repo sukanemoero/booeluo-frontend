@@ -37,7 +37,7 @@ function sameIntent(a:RecoveryIntent,b:RecoveryIntent){
     a.mode===b.mode&&a.jobId===b.jobId&&a.stepId===b.stepId&&a.key===b.key&&
     a.coreProfile?.resourceId===b.coreProfile?.resourceId&&a.coreProfile?.revisionId===b.coreProfile?.revisionId;
 }
-export function createRecoveryAPI(http: JsonClient,registry:Pick<CoreRegistryAPI,'listResources'|'resolveActive'>|null=null) {
+export function createRecoveryAPI(http: JsonClient,registry:Pick<CoreRegistryAPI,'listResources'|'resolveActive'|'getPersonalAnalysisProfile'>|null=null) {
   // Retain uncertain requests across viewer mounts, in memory only.
   const uncertain=new Map<string,RecoveryIntent>();
   const active=new Set<string>();
@@ -63,6 +63,13 @@ export function createRecoveryAPI(http: JsonClient,registry:Pick<CoreRegistryAPI
       return {items,next:page.next};
     },
     verifyCoreProfile,
+    async personalAnalysisProfile(context?:RequestContext){
+      if(!registry?.getPersonalAnalysisProfile)return null;
+      const epoch=sessionEpoch;
+      const value=await registry.getPersonalAnalysisProfile(context);
+      if(epoch!==sessionEpoch)throw new AppError('canceled','工作階段已變更。');
+      return value;
+    },
     async processing(id:string,context?:RequestContext){const d=mapProcessing(await http.get('/v1/assets/'+uuid(id)+'/processing',undefined,context));if(d.assetId!==id)return invalidResponse();return d;},
     async relationships(id:string,after?:string,context?:RequestContext){
       const d=mapRelationships(await http.get('/v1/assets/'+uuid(id)+'/relationships',{limit:30,after},context));

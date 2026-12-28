@@ -7,6 +7,8 @@ export type CoreRoute = Readonly<{
     | 'capabilities'
     | 'readiness'
     | 'me'
+    | 'get-analysis-profile'
+    | 'set-analysis-profile'
     | 'list-principals'
     | 'list-resources'
     | 'get-resource'
@@ -73,6 +75,7 @@ const adminGroupMemberPath = new RegExp(`^/core/v1/admin/groups/${resourceId}/me
 
 export function classifyCoreRoute(method: string, pathname: string): CoreRouteDecision {
   if (method === 'GET' || method === 'HEAD') {
+    if (pathname === '/core/v1/me/analysis-profile') return {kind:'allow',route:{access:'core-use',operation:'get-analysis-profile',requiredScope:'core.registry.use'}};
     if (pathname === '/core/v1/capabilities') return { kind: 'allow', route: { access: 'public', operation: 'capabilities', requiredScope: null } };
     if (pathname === '/core/v1/readiness') return { kind: 'allow', route: { access: 'public', operation: 'readiness', requiredScope: null } };
     if (pathname === '/core/v1/me') return { kind: 'allow', route: { access: 'core-read', operation: 'me', requiredScope: 'core.library.read' } };
@@ -98,6 +101,7 @@ export function classifyCoreRoute(method: string, pathname: string): CoreRouteDe
     return { kind: 'deny' };
   }
   if (method === 'POST') {
+    if (pathname === '/core/v1/me/analysis-profile') return {kind:'allow',route:{access:'core-write',operation:'set-analysis-profile',requiredScope:'core.registry.use'}};
     if (pathname === '/core/v1/ingestions') return { kind: 'allow', route: { access: 'core-write', operation: 'create-ingestion', requiredScope: 'core.uploads.write' } };
     if (postAddTagsPath.test(pathname)) return { kind: 'allow', route: { access: 'core-write', operation: 'add-post-tags', requiredScope: 'core.library.write' } };
     if (pathname === '/core/v1/resources') return { kind: 'allow', route: { access: 'core-write', operation: 'create-resource', requiredScope: 'core.registry.write' } };
