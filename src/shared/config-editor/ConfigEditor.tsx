@@ -28,7 +28,7 @@ const SCHEMA_FIELDS: Record<ConfigResourceKind, readonly FieldDef[]> = {
     { key: 'provider', label: '供應商類型', type: 'enum', options: ['openai_compatible', 'openrouter', 'groq', 'litellm', 'ollama', 'vllm', 'custom'] },
     { key: 'dialect', label: 'API 方言', type: 'enum', options: ['openai_v1', 'ollama_native', 'custom_json'] },
     { key: 'auth', label: '認證方式', type: 'enum', options: ['bearer', 'api_key_header'] },
-    { key: 'endpoint', label: 'Endpoint URL', type: 'string', placeholder: 'https://api.example.com/v1' },
+    { key: 'endpoint', label: 'Endpoint URL', type: 'string', placeholder: 'https://api.example.com/v1（Ollama Native 不加 /api 或 /v1）' },
     { key: 'endpoint_policy', label: '端點政策', type: 'enum', options: ['public', 'private_approved'] },
     { key: 'credential_ref', label: '憑證參照（唯讀/自動綁定）', type: 'string', placeholder: 'security:conn-name' },
     { key: 'credential_version', label: '憑證版本', type: 'integer', min: 1, max: 1000000 },
@@ -115,6 +115,9 @@ export function ConfigEditor({
       </div>
 
       {notice && <p role="alert" className="small">{notice}</p>}
+      {state.kind === 'connection' && state.canonical.dialect === 'ollama_native' && (
+        <p className="small">Ollama Native 使用 /api/chat 與 /api/embed，Endpoint 請填寫伺服器基礎網址。支援結構化生成及文字 Embedding；不支援圖片 Embedding 或 Rerank。HTTP 僅允許部署政策核准的 loopback，且不得附帶憑證。</p>
+      )}
 
       {state.mode === 'normal' ? (
         <div className="form-grid">

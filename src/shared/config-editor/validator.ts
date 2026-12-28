@@ -96,10 +96,21 @@ export function validateConfig(kind: ConfigResourceKind, settings: Record<string
     if (isRecord(settings.routing) && Object.keys(settings.routing).length > 0 && settings.provider !== 'openrouter') {
       diags.push({ severity: 'error', code: 'unsupported_routing', path: '/routing', message: 'Provider routing requires OpenRouter.' });
     }
-    if (settings.dialect !== undefined && settings.dialect !== 'openai_v1') {
-      diags.push({ severity: 'error', code: 'unsupported_adapter', path: '/dialect', message: 'This dialect has no integrated execution adapter yet; use the OpenAI-compatible endpoint.' });
+    if (settings.dialect !== undefined && settings.dialect !== 'openai_v1' && settings.dialect !== 'ollama_native') {
+      diags.push({ severity: 'error', code: 'unsupported_adapter', path: '/dialect', message: 'Supported execution dialects are openai_v1 and ollama_native.' });
     }
-    if (settings.auth !== undefined && settings.auth !== 'bearer' && settings.protocol !== 'http-json') {
+    if (settings.dialect === 'ollama_native') {
+      if (settings.provider !== 'ollama') {
+        diags.push({ severity: 'error', code: 'unsupported_adapter', path: '/provider', message: 'ollama_native requires provider=ollama.' });
+      }
+      if (typeof settings.endpoint === 'string' && /\/(?:api|v[0-9]+)\/?$/.test(settings.endpoint)) {
+        diags.push({ severity: 'error', code: 'unsupported_adapter', path: '/endpoint', message: 'Ollama Native uses the base URL without /api or /v1; the adapter appends /api/chat or /api/embed.' });
+      }
+      if (Array.isArray(settings.capabilities) && settings.capabilities.some(c => !['chat', 'vision', 'embeddings', 'content_rating', 'regions'].includes(c))) {
+        diags.push({ severity: 'error', code: 'unsupported_adapter', path: '/capabilities', message: 'Ollama Native supports structured chat and text embeddings, not reranking, audio or image generation.' });
+      }
+    }
+    if (settings.auth !== undefined && settings.auth !== 'bearer') {
       diags.push({ severity: 'error', code: 'unsupported_adapter', path: '/auth', message: 'Only bearer authentication is implemented by the integrated adapter.' });
     }
     const proto = settings.protocol;
@@ -112,6 +123,19 @@ export function validateConfig(kind: ConfigResourceKind, settings: Record<string
       diags.push({ severity: 'error', code: 'protocol_mismatch', message: 'https-json requires an https:// endpoint URL.', path: '/endpoint' });
     } else if (proto === 'http-json' && !settings.endpoint.startsWith('http://')) {
       diags.push({ severity: 'error', code: 'protocol_mismatch', message: 'http-json requires an http:// endpoint URL.', path: '/endpoint' });
+    }
+    if (typeof settings.endpoint === 'string') {
+      try {
+        const url = new URL(settings.endpoint);
+        if (url.username || url.password || url.search || url.hash) {
+          diags.push({ severity: 'error', code: 'invalid_format', path: '/endpoint', message: 'Endpoint cannot contain credentials, a query or a fragment.' });
+        }
+        if (proto === 'http-json' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) {
+          diags.push({ severity: 'error', code: 'insecure_http', path: '/endpoint', message: 'Plain HTTP requires an explicitly policy-approved loopback endpoint.' });
+        }
+      } catch {
+        diags.push({ severity: 'error', code: 'invalid_format', path: '/endpoint', message: 'Endpoint must be a valid URL.' });
+      }
     }
     if (proto === 'https-json') {
       const hasRef = settings.credential_ref !== undefined && settings.credential_ref !== '';
@@ -137,7 +161,7 @@ export function validateConfig(kind: ConfigResourceKind, settings: Record<string
     if ('credential_version' in settings && !isIntIn(settings.credential_version, 1, 1_000_000)) {
       diags.push({ severity: 'error', code: 'range', message: 'credential_version must be an integer >= 1.', path: '/credential_version' });
     }
-    if (proto === 'http-json' && (settings.credential_ref || settings.tls_ca_ref || hasCert || hasKey)) {
+    if (proto === 'http-json' && ['credential_ref', 'credential_version', 'tls_policy_ref', 'tls_policy_version', 'tls_ca_ref', 'tls_client_cert_ref', 'tls_client_key_ref'].some(key => key in settings)) {
       diags.push({ severity: 'error', code: 'insecure_http', message: 'http-json cannot carry credentials or TLS material.', path: '/protocol' });
     }
   } else if (kind === 'model') {

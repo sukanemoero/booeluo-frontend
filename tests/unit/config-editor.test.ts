@@ -149,7 +149,14 @@ describe('Integrated provider settings', () => {
     assert.ok(validateConfig('model', { model_code: 'demo', default_params: { top_p: 0 } }).some(d => d.code === 'invalid_parameter'));
     assert.ok(validateConfig('model', { model_code: 'demo', pricing: { image_per_1m_usd: -1 } }).some(d => d.code === 'invalid_price'));
   });
-  it('does not advertise native dialects as working integrated adapters', () => {
-    assert.ok(validateConfig('connection', { protocol: 'https-json', endpoint: 'https://example.test/v1', credential_ref: 'security:demo', provider: 'ollama', dialect: 'ollama_native' }).some(d => d.code === 'unsupported_adapter'));
+  it('validates native Ollama and refuses unsupported dialects and capabilities', () => {
+    const native = { protocol: 'https-json', endpoint: 'https://example.test', credential_ref: 'security:demo', provider: 'ollama', dialect: 'ollama_native', capabilities: ['vision', 'embeddings'] };
+    assert.deepEqual(validateConfig('connection', native), []);
+    assert.deepEqual(validateConfig('connection', { protocol: 'http-json', endpoint: 'http://127.0.0.1:11434', provider: 'ollama', dialect: 'ollama_native' }), []);
+    for (const patch of [{ endpoint: 'https://example.test/v1' }, { endpoint: 'https://example.test/api/' }, { provider: 'openrouter' }, { dialect: 'custom_json' }, { capabilities: ['rerank'] }, { auth: 'api_key_header' }]) {
+      assert.ok(validateConfig('connection', { ...native, ...patch }).some(d => d.code === 'unsupported_adapter'));
+    }
+    assert.ok(validateConfig('connection', { protocol: 'http-json', endpoint: 'http://192.0.2.1:11434', provider: 'ollama', dialect: 'ollama_native' }).some(d => d.code === 'insecure_http'));
+    assert.ok(validateConfig('connection', { protocol: 'http-json', endpoint: 'http://127.0.0.1:11434', credential_version: 1 }).some(d => d.code === 'insecure_http'));
   });
 });
