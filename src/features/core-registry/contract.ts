@@ -98,7 +98,19 @@ export type PersonalAnalysisProfile = Readonly<{generation:number}> &
   (Readonly<{state:'ready';profile:PersonalProfileSelection}> |
    Readonly<{state:'unset'|'stale'|'unavailable';profile:null}>);
 
+export type CoreRuntimeStatus = Readonly<{
+  resourceId:number;revisionId:number;kind:CoreResourceKind;checkedAt:string;connectionCount:number;
+  registry:'valid';
+  adapter:'compatible'|'unsupported'|'role_not_selected';
+  destination:'allowed'|'blocked';
+  credential:'not_required'|'metadata_available'|'unavailable'|'unpinned'|'missing';
+  budget:'configured'|'no_paid_capacity'|'unavailable'|'attempts_exhausted'|'missing';
+  transportProbe:'not_probed'|'blocked'|'not_operator_approved'|'custom_tls_not_probed'|'rate_limited'|'unreachable'|'tcp_reachable'|'system_tls_failed'|'system_tls_reachable';
+  observation:Readonly<{state:'not_observed'|'unavailable'|'dispatched'|'succeeded'|'failed'|'unknown'|'not_sent';observedAt:string|null;httpStatus:number|null}>;
+}>;
 export interface CoreRegistryAPI {
+  getRuntimeStatus?(resourceId:number,revisionId:number,context?:RequestContext):Promise<CoreRuntimeStatus>;
+  probeRuntimeTransport?(resourceId:number,revisionId:number,context?:RequestContext):Promise<CoreRuntimeStatus>;
   getPersonalAnalysisProfile?(context?:RequestContext):Promise<PersonalAnalysisProfile>;
   setPersonalAnalysisProfile?(generation:number,profile:PersonalProfileSelection|null,context?:RequestContext):Promise<PersonalAnalysisProfile>;
   getCapabilities(context?: RequestContext): Promise<CoreCapabilities>;

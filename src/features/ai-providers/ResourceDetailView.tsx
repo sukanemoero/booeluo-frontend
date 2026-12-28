@@ -10,6 +10,7 @@ import { AdvancedForm } from './AdvancedForm.tsx';
 import { PermissionsTab } from './PermissionsTab.tsx';
 import { RevisionsTab } from './RevisionsTab.tsx';
 import { StateChip } from './ResourceListView.tsx';
+import { RuntimeStatusPanel } from './RuntimeStatusPanel.tsx';
 import {
   KIND_META,
   SECTION_TO_KIND,
@@ -748,16 +749,6 @@ export function ResourceDetailView({
             </button>
           ) : (
             <>
-              {kind === 'connection' && (
-                <button
-                  type="button"
-                  className="button"
-                  disabled
-                  title="目前後端未提供安全的 Core 連線即時測試 API，因此暫停提供以免顯示虛假成功。"
-                >
-                  測試連線（未提供 API）
-                </button>
-              )}
               {resource && resource.state !== 'archived' && targetRevForActivate !== null && (
                 <button
                   type="button"
@@ -774,6 +765,7 @@ export function ResourceDetailView({
         </div>
       </div>
 
+      {!isNew&&resource?.state==='active'&&<RuntimeStatusPanel key={resource.id+':'+resource.activeRevisionId} api={api} resource={resource}/>}
       <nav className="ai-tabs" role="tablist" aria-label="資源設定分頁">
         {tabs.filter(t => draft.mode === 'normal' || t.key !== 'advanced').map(t => (
           <button

@@ -4,6 +4,7 @@ import { Icon } from '../../shared/ui/Icon.tsx';
 import { EmptyState, Notice } from '../../shared/ui/common.tsx';
 import type { CoreRegistryAPI, CoreResource } from '../core-registry/index.ts';
 import { SectionTabs } from './OverviewView.tsx';
+import { RuntimeStatusPanel } from './RuntimeStatusPanel.tsx';
 import {
   KIND_META,
   SECTION_TO_KIND,
@@ -263,7 +264,8 @@ export function ResourceListView({
             <thead>
               <tr>
                 <th>名稱</th>
-                <th>狀態</th>
+                <th>Registry 狀態</th>
+                <th>執行狀態</th>
                 <th>啟用修訂</th>
                 <th>Generation</th>
                 {kind === 'connection' && <th>憑證狀態</th>}
@@ -295,6 +297,7 @@ export function ResourceListView({
                     </div>
                   </td>
                   <td><StateChip state={item.state} /></td>
+                  <td onClick={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()}><RuntimeStatusPanel key={item.id+':'+item.activeRevisionId+':'+item.state} api={api} resource={item} compact/></td>
                   <td className="muted">{item.activeRevisionId !== null ? `#${item.activeRevisionId}` : '—'}</td>
                   <td className="muted">g{item.generation}</td>
                   {kind === 'connection' && (

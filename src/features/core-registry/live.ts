@@ -2,6 +2,7 @@ import type { Query, WritableJsonClient } from '../../infrastructure/http/client
 import { array, bool, integer, invalidResponse, record, string } from '../../infrastructure/http/client.ts';
 import type {
   CoreCapabilities,
+  CoreRuntimeStatus,
   PersonalAnalysisProfile,
   PersonalProfileSelection,
   CoreDependencyPermission,
@@ -116,9 +117,52 @@ function samePersonalProfile(a:PersonalProfileSelection,b:PersonalProfileSelecti
   return a.resourceId===b.resourceId&&a.revisionId===b.revisionId;
 }
 
+function enumValue<const T extends string>(value:unknown,values:readonly T[]):T{
+  if(typeof value!=='string'||!values.includes(value as T))return invalidResponse();
+  return value as T;
+}
+function runtimeTime(value:unknown):string{
+  const v=string(value);
+  if(v.length>40||!/^\d{4}-\d{2}-\d{2}T/.test(v)||!Number.isFinite(Date.parse(v)))return invalidResponse();
+  return v;
+}
+function runtimePath(resourceId:number,revisionId:number,probe=false):string{
+  if(!Number.isSafeInteger(resourceId)||resourceId<1||!Number.isSafeInteger(revisionId)||revisionId<1)return invalidResponse();
+  return '/v1/core/resources/'+resourceId+'/revisions/'+revisionId+(probe?'/runtime-probe':'/runtime-status');
+}
+export function mapCoreRuntimeStatus(raw:unknown,resourceId:number,revisionId:number):CoreRuntimeStatus{
+  const r=record(raw),o=record(r.observation);
+  if(integer(r.resource_id)!==resourceId||integer(r.revision_id)!==revisionId)return invalidResponse();
+  const count=integer(r.connection_count);
+  if(count<1||count>16)return invalidResponse();
+  const state=enumValue(o.state,['not_observed','unavailable','dispatched','succeeded','failed','unknown','not_sent']);
+  const observedAt=o.observed_at===undefined?null:runtimeTime(o.observed_at);
+  const httpStatus=o.http_status===undefined?null:integer(o.http_status);
+  if((state==='not_observed'||state==='unavailable')?(observedAt!==null||httpStatus!==null):observedAt===null)return invalidResponse();
+  if(httpStatus!==null&&(httpStatus<100||httpStatus>599))return invalidResponse();
+  return Object.freeze({
+    resourceId,revisionId,kind:parseKind(r.kind),checkedAt:runtimeTime(r.checked_at),connectionCount:count,
+    registry:enumValue(r.registry,['valid']),
+    adapter:enumValue(r.adapter,['compatible','unsupported','role_not_selected']),
+    destination:enumValue(r.destination,['allowed','blocked']),
+    credential:enumValue(r.credential,['not_required','metadata_available','unavailable','unpinned','missing']),
+    budget:enumValue(r.budget,['configured','no_paid_capacity','unavailable','attempts_exhausted','missing']),
+    transportProbe:enumValue(r.transport_probe,['not_probed','blocked','not_operator_approved','custom_tls_not_probed','rate_limited','unreachable','tcp_reachable','system_tls_failed','system_tls_reachable']),
+    observation:Object.freeze({state,observedAt,httpStatus})
+  });
+}
+
 /** Typed Core Registry client supporting reads, Bearer writes, ACL, and directory lookup. */
 export function createLiveCoreRegistryAPI(http: WritableJsonClient): CoreRegistryAPI {
   return {
+    async getRuntimeStatus(resourceId,revisionId,context){
+      return mapCoreRuntimeStatus(await http.get(runtimePath(resourceId,revisionId),undefined,context),resourceId,revisionId);
+    },
+    async probeRuntimeTransport(resourceId,revisionId,context){
+      const result=mapCoreRuntimeStatus(await http.post(runtimePath(resourceId,revisionId,true),undefined,context),resourceId,revisionId);
+      if(result.kind!=='connection')return invalidResponse();
+      return result;
+    },
     async getPersonalAnalysisProfile(context) {
       return mapPersonalAnalysisProfile(await http.get('/core/v1/me/analysis-profile',undefined,context));
     },

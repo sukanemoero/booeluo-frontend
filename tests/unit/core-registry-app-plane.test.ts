@@ -65,3 +65,8 @@ it('allows self-only personal profile read/write with use scope, without a regis
   assert.equal(classifyCoreRoute('POST','/core/v1/users/42/analysis-profile').kind,'deny');
   assert.equal(classifyCoreRoute('DELETE','/core/v1/me/analysis-profile').kind,'deny');
 });
+
+
+it('never exposes the internal runtime context to the browser',()=>{
+  assert.equal(classifyCoreRoute('GET','/core/v1/runtime-context/1/2').kind,'deny');
+});
