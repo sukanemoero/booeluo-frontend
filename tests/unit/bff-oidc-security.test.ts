@@ -237,6 +237,18 @@ test('OIDC PKCE S256 login, anti-fixation, CSRF, audience isolation, refresh rot
     assert.equal(loginRes.status, 302);
     const authUrl = new URL(loginRes.headers.location!);
     assert.equal(authUrl.searchParams.get('code_challenge_method'), 'S256');
+    assert.equal(authUrl.searchParams.get('acr_values'), null);
+
+    // 1b. Explicit step-up / acr_values=aal2 support and fail-closed validation.
+    const stepUpRes = await rawRequest(bffPort, '/auth/login?step_up=1&return_to=/ai-providers');
+    assert.equal(stepUpRes.status, 302);
+    assert.equal(new URL(stepUpRes.headers.location!).searchParams.get('acr_values'), 'aal2');
+    const acrRes = await rawRequest(bffPort, '/auth/login?acr_values=aal2&return_to=/ai-providers');
+    assert.equal(acrRes.status, 302);
+    assert.equal(new URL(acrRes.headers.location!).searchParams.get('acr_values'), 'aal2');
+    const badAcrRes = await rawRequest(bffPort, '/auth/login?acr_values=aal99');
+    assert.equal(badAcrRes.status, 400);
+    assert.ok(badAcrRes.body.includes('invalid_acr_values'));
     const state = authUrl.searchParams.get('state')!;
     lastCodeChallenge = authUrl.searchParams.get('code_challenge')!;
     lastNonce = authUrl.searchParams.get('nonce')!;

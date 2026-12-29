@@ -269,7 +269,16 @@ export function createMultiServiceBff(
       if (!oidc || !store) { fail(res, 503, 'auth_not_configured'); return; }
       const params = new URLSearchParams(query);
       const returnTo = safeReturnTo(params.get('return_to'));
-      void oidc.beginLogin(returnTo).then(({ authorizationUrl, txCookieHeader }) => {
+      const rawAcr = params.get('acr_values');
+      const stepUp = params.get('step_up');
+      let acrValues: 'aal1' | 'aal2' | undefined;
+      if (rawAcr !== null && rawAcr !== '') {
+        if (rawAcr !== 'aal1' && rawAcr !== 'aal2') { fail(res, 400, 'invalid_acr_values'); return; }
+        acrValues = rawAcr;
+      } else if (stepUp === '1' || stepUp === 'true') {
+        acrValues = 'aal2';
+      }
+      void oidc.beginLogin(returnTo, acrValues ? { acrValues } : undefined).then(({ authorizationUrl, txCookieHeader }) => {
         if (res.headersSent || res.destroyed) return;
         res.writeHead(302, {
           Location: authorizationUrl,

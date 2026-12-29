@@ -145,7 +145,7 @@ export class OidcBffClient {
     }
   }
 
-  async beginLogin(returnTo: string): Promise<{ authorizationUrl: string; txCookieHeader: string }> {
+  async beginLogin(returnTo: string, options?: { acrValues?: 'aal1' | 'aal2' }): Promise<{ authorizationUrl: string; txCookieHeader: string }> {
     // Always verify live Security availability before starting a new login so
     // an outage fails closed with 503 instead of redirecting into a dead peer.
     const endpoints = await this.resolveEndpoints(true);
@@ -161,6 +161,7 @@ export class OidcBffClient {
     authorize.searchParams.set('nonce', tx.nonce);
     authorize.searchParams.set('code_challenge', codeChallengeS256(tx.codeVerifier));
     authorize.searchParams.set('code_challenge_method', 'S256');
+    if (options?.acrValues) authorize.searchParams.set('acr_values', options.acrValues);
     return { authorizationUrl: authorize.href, txCookieHeader };
   }
 
