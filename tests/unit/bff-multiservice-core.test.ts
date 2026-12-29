@@ -350,3 +350,59 @@ test('Native similarity is a read-only scoped search, but still requires CSRF an
     assert.equal(hits,1);
   }finally{await Promise.all([closeServer(server),closeServer(backend)]);}
 });
+
+
+test('Credential BFF refreshes missing Core audience before forwarding exactly once', async () => {
+  let hits = 0;
+  const backend = http.createServer((req, res) => {
+    hits++;
+    assert.equal(req.headers.authorization, 'Bearer backend-fixture');
+    assert.equal(req.headers['x-core-bearer-token'], 'core-refreshed');
+    assert.equal(req.headers['x-core-resource-id'], '7');
+    req.resume();
+    res.writeHead(201, {'Content-Type':'application/json'});
+    res.end('{}');
+  });
+  const backendPort = await listen(backend);
+  let bff!: ReturnType<typeof createMultiServiceBff>;
+  const server = http.createServer((req,res) => { if (!bff.handle(req,res)) { res.writeHead(404); res.end(); } });
+  const port = await listen(server), origin = 'http://127.0.0.1:'+port;
+  bff = createMultiServiceBff({
+    publicOrigin:new URL(origin), trustedProxyMode:'loopback-proxy',
+    core:{url:new URL('http://127.0.0.1:'+backendPort),tls:{}},
+    backend:{url:new URL('http://127.0.0.1:'+backendPort),tls:{}},
+    oidc:{issuer:'https://auth.example.internal/realms/booeluo',clientId:'frontend-gateway',redirectUri:origin+'/auth/callback',scopes:['openid','core.registry.edit'],coreAudience:'core-api',backendAudience:'backend-api'},
+    sessionIdleTimeoutMs:900000,sessionAbsoluteTimeoutMs:7200000,adminWritesEnabled:false,
+  });
+  try {
+    const user={sub:'u1',preferredUsername:'fixture',name:'Fixture',acr:'aal2',authTime:null};
+    const backendToken={token:'backend-fixture',audience:'backend-api',scopes:['backend.jobs.write'],expiresAtMs:Date.now()+60000,acr:'aal2'};
+    const coreToken={token:'core-refreshed',audience:'core-api',scopes:['core.registry.edit'],expiresAtMs:Date.now()+60000,acr:'aal2'};
+    const missing=bff.store!.createAuthenticatedSession({user,coreToken:null,backendToken}).session;
+    const refreshable=bff.store!.createAuthenticatedSession({user,coreToken:null,backendToken,coreRefreshToken:'fixture-refresh'}).session;
+    let refreshes=0;
+    bff.oidc!.refreshCoreToken=async session=>{refreshes++; return {...session,coreToken};};
+    const body=JSON.stringify({api_key:'synthetic'});
+    const post=(session:typeof missing,csrf=true,resourceId='7')=>rawRequest(port,'/v1/credentials/conn_fixture',{
+      method:'POST',body,headers:{Cookie:'booeluo_sid='+session.id,Origin:origin,...(csrf?{'X-CSRF-Token':session.csrfToken}:{}),
+        'Content-Type':'application/json','Content-Length':String(Buffer.byteLength(body)),
+        'X-Core-Resource-Id':resourceId,'X-Core-Bearer-Token':'attacker','Authorization':'Bearer attacker'},
+    });
+    assert.equal((await post(refreshable,false)).status,403);
+    assert.equal((await post(missing)).status,401);
+    assert.equal(hits,0);
+    assert.equal(refreshes,0);
+    assert.equal((await post(refreshable)).status,201);
+    assert.equal(hits,1);
+    assert.equal(refreshes,1);
+    assert.equal((await post(refreshable,true,'bad')).status,400);
+    assert.equal(hits,1);
+  } finally {await Promise.all([closeServer(server),closeServer(backend)]);}
+});
+
+test('Credential diagnostics keep only bounded machine codes', async () => {
+  const {responseError}=await import('../../src/infrastructure/http/client.ts');
+  assert.match(responseError(403,{error:{code:'credential_policy_denied'}}).message,/credential_policy_denied/);
+  assert.match(responseError(403,{error:'resource_permission_denied'}).message,/resource_permission_denied/);
+  assert.doesNotMatch(responseError(502,{error:{code:'credential_write_failed',message:'secret-fixture'}}).message,/secret-fixture/);
+});

@@ -73,6 +73,18 @@ const backendMessages: Readonly<Record<string, string>> = Object.freeze({
   connection_reconciliation_required: '存在結果未知的寫入，請先在原伺服器確認結果。',
   connection_revision_conflict: '連線設定已變更，請重新讀取。',
   reconcile_required: '請先確認外部儲存狀態，不要直接重送。',
+  credential_policy_denied: 'OpenBao 拒絕憑證操作。請管理員確認此 Connection 路徑的 workload 政策。',
+  credential_not_found: '此連線尚無可查詢的憑證版本。',
+  credential_metadata_unavailable: '目前無法確認憑證版本，請檢查 Security 服務。',
+  credential_broker_unavailable: '憑證寫入服務尚未就緒。',
+  credential_write_failed: '憑證寫入結果未確認，請先查詢版本再決定是否重送。',
+  credential_revoke_failed: '無法確認憑證撤銷結果，請先查詢版本。',
+  core_token_unavailable: 'Core 授權已過期或無法更新，請重新登入。',
+  core_token_invalid: 'Core 授權驗證失敗，請重新登入。',
+  resource_binding_required: '憑證請求缺少 Core 資源授權。',
+  resource_permission_denied: '目前帳號無權管理此 Connection 的憑證。',
+  invalid_core_resource_id: '憑證請求缺少有效的 Connection ID。',
+  core_authz_unavailable: 'Core 資源授權服務暫時無法確認權限。',
   admin_writes_disabled: '本機管理寫入未啟用。請檢查 Gateway 啟動設定。',
   gateway_credential_unavailable: '本機 Gateway 尚未配置此操作所需的憑證。',
   security_unavailable: '身分驗證服務（Security）目前無法連線，無法啟動新登入或更新工作階段。',
@@ -92,9 +104,15 @@ export function responseError(status: number, payload?: unknown, ambiguous = fal
   let backendCode: string | null = null;
   let requestId: string | null = null;
   try {
-    const e = record(record(payload).error);
-    if (typeof e.code === 'string' && /^[a-z][a-z0-9_]{0,79}$/.test(e.code)) backendCode = e.code;
-    if (typeof e.request_id === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(e.request_id)) requestId = e.request_id;
+    const raw = record(payload).error;
+    // Support the old credential API envelope during a rolling upgrade.
+    if (typeof raw === 'string') {
+      if (/^[a-z][a-z0-9_]{0,79}$/.test(raw) && Object.hasOwn(backendMessages, raw)) backendCode = raw;
+    } else {
+      const e = record(raw);
+      if (typeof e.code === 'string' && /^[a-z][a-z0-9_]{0,79}$/.test(e.code)) backendCode = e.code;
+      if (typeof e.request_id === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(e.request_id)) requestId = e.request_id;
+    }
   } catch { /* An absent/malformed error envelope must not mask HTTP status. */ }
   const code = ambiguous ? 'acceptance_unknown' : status === 401 ? 'unauthenticated' : status === 403 ? 'forbidden' : status === 404 ? 'not_found' : status === 409 ? 'conflict' : status === 429 ? 'rate_limited' : status === 504 ? 'timeout' : status >= 500 ? 'unavailable' : 'validation';
   const known = backendCode && Object.hasOwn(backendMessages, backendCode) ? backendMessages[backendCode] : undefined;

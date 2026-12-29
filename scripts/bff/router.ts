@@ -500,6 +500,12 @@ export function createMultiServiceBff(
       fail(res, 403, 'csrf_invalid');
       return;
     }
+    const credentialRoute = pathname.startsWith('/v1/credentials/');
+    const snapshotRoute = /^\/v1\/jobs\/[^/]+\/execution-snapshot$/.test(pathname);
+    const requiresCore = credentialRoute || snapshotRoute ||
+      route.operation === 'profile-apply' || route.operation === 'native-media-link' ||
+      route.operation === 'core-runtime-status' || route.operation === 'core-runtime-probe' ||
+      route.operation === 'native-similar';
     const forwardWithBackendToken = (activeSession: SessionRecord) => {
       const token = store.getServiceToken(activeSession, 'backend');
       if (!token) {
@@ -520,21 +526,20 @@ export function createMultiServiceBff(
         // session. Browser-supplied delegation/authorization headers are ignored.
         extraHeaders['X-Core-Delegation-Token'] = coreTok.token;
       }
-      if (pathname.startsWith('/v1/credentials/')) {
+      if (credentialRoute) {
         const resId = req.headers['x-core-resource-id'];
-        if (typeof resId === 'string' && /^[1-9][0-9]{0,18}$/.test(resId)) {
-          extraHeaders['X-Core-Resource-Id'] = resId;
+        if (typeof resId !== 'string' || !/^[1-9][0-9]{0,18}$/.test(resId)) {
+          fail(res, 400, 'invalid_core_resource_id'); return;
         }
         const coreTok = store.getServiceToken(activeSession, 'core');
-        if (coreTok) {
-          extraHeaders['X-Core-Bearer-Token'] = coreTok.token;
-        }
+        if (!coreTok) { fail(res, 401, 'core_token_unavailable'); return; }
+        extraHeaders['X-Core-Resource-Id'] = resId;
+        extraHeaders['X-Core-Bearer-Token'] = coreTok.token;
       }
-      if (/^\/v1\/jobs\/[^/]+\/execution-snapshot$/.test(pathname)) {
+      if (snapshotRoute) {
         const coreTok = store.getServiceToken(activeSession, 'core');
-        if (coreTok) {
-          extraHeaders['X-Core-Delegation-Token'] = coreTok.token;
-        }
+        if (!coreTok) { fail(res, 401, 'core_token_unavailable'); return; }
+        extraHeaders['X-Core-Delegation-Token'] = coreTok.token;
       }
       proxyToTarget(config.backend!, req, res, rawUrl, {
         bearerToken: token.token,
@@ -545,7 +550,7 @@ export function createMultiServiceBff(
       });
     };
     const forwardWithCoreIfRequired = (activeSession: SessionRecord) => {
-      if ((route.operation !== 'profile-apply' && route.operation !== 'native-media-link' && route.operation !== 'core-runtime-status' && route.operation !== 'core-runtime-probe' && route.operation !== 'native-similar') || store.getServiceToken(activeSession, 'core')) {
+      if (!requiresCore || store.getServiceToken(activeSession, 'core')) {
         forwardWithBackendToken(activeSession);
         return;
       }
