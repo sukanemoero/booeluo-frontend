@@ -1,8 +1,11 @@
-import type { Query, WritableJsonClient } from '../../infrastructure/http/client.ts';
+import type { ManagedJsonClient, Query, WritableJsonClient } from '../../infrastructure/http/client.ts';
 import { array, bool, integer, invalidResponse, record, string } from '../../infrastructure/http/client.ts';
 import type {
   CoreCapabilities,
+  CoreGraphResponse,
   CoreRuntimeStatus,
+  CoreSearchResponse,
+  OperatorBudgetAccount,
   PersonalAnalysisProfile,
   PersonalProfileSelection,
   CoreDependencyPermission,
@@ -58,6 +61,7 @@ function mapResource(raw: unknown): CoreResource {
     generation,
     activeRevisionId,
     ...(typeof r.credential_ref === 'string' && r.credential_ref.length > 0 ? { credentialRef: r.credential_ref } : r.credential_ref === null ? { credentialRef: null } : {}),
+    ...(typeof r.workflow_contract === 'string' && r.workflow_contract.length > 0 ? { workflowContract: r.workflow_contract } : {}),
     archivedAt: optionalString(r.archived_at),
     createdAt: optionalString(r.created_at),
     updatedAt: optionalString(r.updated_at),
@@ -69,6 +73,8 @@ function mapRevisionSummary(raw: unknown, resourceId: number): CoreRevisionSumma
     id: integer(r.id),
     resourceId: r.resource_id === undefined ? resourceId : integer(r.resource_id),
     state: optionalString(r.state) ?? 'recorded',
+    ...(typeof r.is_active === 'boolean' ? { isActive: r.is_active } : {}),
+    ...(typeof r.created_by === 'string' && r.created_by.length > 0 ? { createdBy: r.created_by } : {}),
     createdAt: optionalString(r.created_at),
   });
 }
@@ -99,6 +105,7 @@ export function mapCoreCapabilities(raw: unknown): CoreCapabilities {
     ...(typeof c.library_api === 'boolean' ? { libraryApi: c.library_api } : {}),
     ...(typeof c.execution_authz_check === 'boolean' ? { executionAuthzCheck: c.execution_authz_check } : {}),
     ...(typeof c.personal_analysis_profile === 'boolean' ? { personalAnalysisProfile: c.personal_analysis_profile } : {}),
+    ...(typeof c.personal_search_profile === 'boolean' ? { personalSearchProfile: c.personal_search_profile } : {}),
   });
 }
 
@@ -152,8 +159,25 @@ export function mapCoreRuntimeStatus(raw:unknown,resourceId:number,revisionId:nu
   });
 }
 
+function mapBudgetAccount(raw: unknown): OperatorBudgetAccount {
+  const r = record(raw);
+  const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v) ? v : 0;
+  return Object.freeze({
+    accountId: string(r.account_id),
+    monthlyCapUsd: num(r.monthly_cap_usd),
+    dailyCapUsd: typeof r.daily_cap_usd === 'number' && Number.isFinite(r.daily_cap_usd) ? r.daily_cap_usd : null,
+    maxAttemptsPerDay: typeof r.max_attempts_per_day === 'number' && Number.isInteger(r.max_attempts_per_day) ? r.max_attempts_per_day : 0,
+    spentMonthlyUsd: num(r.spent_monthly_usd),
+    spentDailyUsd: num(r.spent_daily_usd),
+    reservedUsd: num(r.reserved_usd),
+    attemptsToday: typeof r.attempts_today === 'number' && Number.isInteger(r.attempts_today) ? r.attempts_today : 0,
+    unresolvedCount: typeof r.unresolved_count === 'number' && Number.isInteger(r.unresolved_count) ? r.unresolved_count : 0,
+    updatedAt: optionalString(r.updated_at),
+  });
+}
+
 /** Typed Core Registry client supporting reads, Bearer writes, ACL, and directory lookup. */
-export function createLiveCoreRegistryAPI(http: WritableJsonClient): CoreRegistryAPI {
+export function createLiveCoreRegistryAPI(http: WritableJsonClient & Partial<Pick<ManagedJsonClient, 'put'>>): CoreRegistryAPI {
   return {
     async getRuntimeStatus(resourceId,revisionId,context){
       return mapCoreRuntimeStatus(await http.get(runtimePath(resourceId,revisionId),undefined,context),resourceId,revisionId);
@@ -176,6 +200,81 @@ export function createLiveCoreRegistryAPI(http: WritableJsonClient): CoreRegistr
         (profile?(saved.state!=='ready'||!samePersonalProfile(saved.profile,profile)):saved.state!=='unset'))return invalidResponse();
       return saved;
     },
+    async getPersonalSearchProfile(context) {
+      return mapPersonalAnalysisProfile(await http.get('/core/v1/me/search-profile',undefined,context));
+    },
+    async setPersonalSearchProfile(generation,profile,context) {
+      if(!Number.isSafeInteger(generation)||generation<0||
+        (profile&&(!Number.isSafeInteger(profile.resourceId)||profile.resourceId<1||!Number.isSafeInteger(profile.revisionId)||profile.revisionId<1)))return invalidResponse();
+      const saved=mapPersonalAnalysisProfile(await http.post('/core/v1/me/search-profile',{
+        generation,resource_id:profile?.resourceId??null,revision_id:profile?.revisionId??null
+      },context));
+      if(saved.generation<generation||saved.generation>generation+1||
+        (profile?(saved.state!=='ready'||!samePersonalProfile(saved.profile,profile)):saved.state!=='unset'))return invalidResponse();
+      return saved;
+    },
+    async runCoreSearch(input, context): Promise<CoreSearchResponse> {
+      const raw = record(await http.post('/v1/core/search', input, context));
+      const items = array(raw.items ?? []).map((entry, idx) => {
+        const it = record(entry);
+        return Object.freeze({
+          postId: integer(it.post_id),
+          assetId: string(it.asset_id),
+          distance: typeof it.distance === 'number' && Number.isFinite(it.distance) ? it.distance : null,
+          rerankScore: typeof it.rerank_score === 'number' && Number.isFinite(it.rerank_score) ? it.rerank_score : null,
+          rerankRank: typeof it.rerank_rank === 'number' && Number.isInteger(it.rerank_rank) ? it.rerank_rank : null,
+          rank: typeof it.rank === 'number' && Number.isInteger(it.rank) ? it.rank : idx + 1,
+        });
+      });
+      return Object.freeze({
+        profileId: integer(raw.profile_id),
+        profileRevisionId: integer(raw.profile_revision_id),
+        mode: string(raw.mode),
+        targetRepresentation: optionalString(raw.target_representation) ?? 'embedding',
+        vectorSpaceKey: optionalString(raw.vector_space_key) ?? '',
+        rerankApplied: raw.rerank_applied === true,
+        rerankFallback: raw.rerank_fallback === true,
+        rerankError: optionalString(raw.rerank_error),
+        items: Object.freeze(items),
+      });
+    },
+    async runCoreGraph(input, context): Promise<CoreGraphResponse> {
+      const raw = record(await http.post('/v1/core/graph', input, context));
+      const nodes = array(raw.nodes ?? []).map(entry => {
+        const n = record(entry);
+        return Object.freeze({
+          postId: integer(n.post_id),
+          assetId: string(n.asset_id),
+          x: typeof n.x === 'number' && Number.isFinite(n.x) ? n.x : 0,
+          y: typeof n.y === 'number' && Number.isFinite(n.y) ? n.y : 0,
+          isOrigin: n.is_origin === true,
+        });
+      });
+      const edges = array(raw.edges ?? []).map(entry => {
+        const e = record(entry);
+        return Object.freeze({
+          sourcePostId: integer(e.source_post_id),
+          targetPostId: integer(e.target_post_id),
+          distance: typeof e.distance === 'number' && Number.isFinite(e.distance) ? e.distance : 0,
+        });
+      });
+      return Object.freeze({
+        originPostId: integer(raw.origin_post_id),
+        vectorSpaceKey: optionalString(raw.vector_space_key) ?? '',
+        nodes: Object.freeze(nodes),
+        edges: Object.freeze(edges),
+      });
+    },
+    async listOperatorBudgets(context) {
+      const raw = record(await http.get('/v1/admin/budgets', undefined, context));
+      return Object.freeze(array(raw.items ?? []).map(mapBudgetAccount));
+    },
+    ...(http.put ? {
+      async putOperatorBudget(accountId: string, input: { monthly_cap_usd: number; daily_cap_usd?: number | null; max_attempts_per_day: number; note?: string }, context?: import('../../core/contracts.ts').RequestContext) {
+        const raw = await http.put!(`/v1/admin/budgets/${encodeURIComponent(accountId)}`, input, context);
+        return mapBudgetAccount(raw);
+      },
+    } : {}),
     async getCapabilities(context) {
       return mapCoreCapabilities(await http.get('/core/v1/capabilities', undefined, context));
     },
@@ -187,22 +286,29 @@ export function createLiveCoreRegistryAPI(http: WritableJsonClient): CoreRegistr
       const q: Query = {
         ...(query?.kind ? { kind: query.kind } : {}),
         ...(query?.state ? { state: query.state } : {}),
+        ...(query?.workflow_contract ? { workflow_contract: query.workflow_contract } : {}),
         ...(query?.q ? { q: query.q } : {}),
         ...(query?.after ? { after: query.after } : {}),
       };
       const raw = record(await http.get('/core/v1/resources', q, context));
       const items = array(raw.items).map(mapResource);
       const next = raw.next === null ? null : string(raw.next);
-      return { items, next };
+      const total = typeof raw.total === 'number' && Number.isSafeInteger(raw.total) ? raw.total : undefined;
+      return { items, next, ...(total !== undefined ? { total } : {}) };
     },
     async getResource(id, context) {
       return mapResource(await http.get(`/core/v1/resources/${id}`, undefined, context));
     },
     async listRevisions(id, query, context) {
-      const raw = record(await http.get(`/core/v1/resources/${id}/revisions`, query?.after ? { after: query.after } : undefined, context));
+      const q: Query = {
+        ...(query?.after ? { after: query.after } : {}),
+        ...(query?.order ? { order: query.order } : {}),
+      };
+      const raw = record(await http.get(`/core/v1/resources/${id}/revisions`, Object.keys(q).length ? q : undefined, context));
       const items = array(raw.items).map(entry => mapRevisionSummary(entry, id));
       const next = raw.next === null ? null : string(raw.next);
-      return { items, next };
+      const total = typeof raw.total === 'number' && Number.isSafeInteger(raw.total) ? raw.total : undefined;
+      return { items, next, ...(total !== undefined ? { total } : {}) };
     },
     async getRevision(id, revisionId, opts, context) {
       const raw = await http.get(`/core/v1/resources/${id}/revisions/${revisionId}`, opts?.view ? { view: opts.view } : undefined, context);

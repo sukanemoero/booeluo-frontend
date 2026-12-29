@@ -129,6 +129,16 @@ export function redoDraft(state: ConfigDraftState): ConfigDraftState {
   };
 }
 
+export function discardInvalidRawChanges(state: ConfigDraftState): ConfigDraftState {
+  if (state.parseValid) return state;
+  return {
+    ...state,
+    rawText: state.mode === 'yaml' ? formatYaml(state.canonical) : formatJson(state.canonical),
+    parseValid: true,
+    diagnostics: validateConfig(state.kind, state.canonical, state.validationOptions),
+  };
+}
+
 export function exportDraft(state: ConfigDraftState, format: 'json' | 'yaml'): string {
   const safe = redactForExport(state.canonical);
   return format === 'yaml' ? formatYaml(safe) : formatJson(safe);

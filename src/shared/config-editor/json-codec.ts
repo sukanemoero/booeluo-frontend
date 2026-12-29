@@ -91,6 +91,10 @@ export function parseStrictJson(text: string): ParseResult {
         const key = parseString(path);
         if (key === null) return undefined;
         const childPath = path === '/' ? `/${escapePointer(key)}` : `${path}/${escapePointer(key)}`;
+        if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+          diags.push(errAt('forbidden_key', `Forbidden key "${key}".`, childPath, keyStart));
+          return undefined;
+        }
         if (seen.has(key)) {
           diags.push(errAt('duplicate_key', `Duplicate key "${key}".`, childPath, keyStart));
         }

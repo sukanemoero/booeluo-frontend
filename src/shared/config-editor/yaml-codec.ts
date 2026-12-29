@@ -72,6 +72,21 @@ function stripComment(line: string): string {
   return line;
 }
 
+function splitYamlKeyValue(text: string): { rawKey: string; rest: string } | null {
+  let inSingle = false;
+  let inDouble = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '\\' && inDouble) { i++; continue; }
+    if (ch === "'" && !inDouble) inSingle = !inSingle;
+    else if (ch === '"' && !inSingle) inDouble = !inDouble;
+    else if (ch === ':' && !inSingle && !inDouble && (i + 1 === text.length || text[i + 1] === ' ' || text[i + 1] === '\t')) {
+      return { rawKey: text.slice(0, i).trim(), rest: text.slice(i + 1).trim() };
+    }
+  }
+  return null;
+}
+
 type Line = { num: number; indent: number; text: string };
 
 /** Strict single-document YAML 1.2 safe JSON-compatible subset parser.
@@ -146,29 +161,40 @@ export function parseStrictYaml(input: string): ParseResult {
     const seen = new Set<string>();
     while (idx < lines.length && lines[idx]!.indent === expectedIndent) {
       const cur = lines[idx]!;
-      const colonIdx = cur.text.indexOf(':');
-      if (colonIdx <= 0) {
+      const kv = splitYamlKeyValue(cur.text);
+      if (!kv || !kv.rawKey) {
         return { ok: false, diagnostics: [{ severity: 'error', code: 'yaml_syntax', message: `Expected "key: value" mapping entry.`, path, line: cur.num, column: cur.indent + 1 }] };
       }
-      const rawKey = cur.text.slice(0, colonIdx).trim();
-      const rest = cur.text.slice(colonIdx + 1).trim();
+      const { rawKey, rest } = kv;
       if (rawKey === '<<') {
         return { ok: false, diagnostics: [{ severity: 'error', code: 'yaml_merge_key', message: 'YAML merge keys (<<) are not allowed.', path, line: cur.num, column: cur.indent + 1 }] };
       }
       if (/^[!&*]/.test(rawKey)) {
         return { ok: false, diagnostics: [{ severity: 'error', code: 'yaml_unsafe_syntax', message: 'YAML tags, anchors, and aliases are not allowed.', path, line: cur.num, column: cur.indent + 1 }] };
       }
-      const key = (rawKey.startsWith('"') && rawKey.endsWith('"')) || (rawKey.startsWith("'") && rawKey.endsWith("'"))
-        ? rawKey.slice(1, -1)
-        : rawKey;
+      let key = rawKey;
+      if (rawKey.startsWith('"') && rawKey.endsWith('"')) {
+        try {
+          const parsedKey = JSON.parse(rawKey);
+          if (typeof parsedKey !== 'string') throw new Error('not string');
+          key = parsedKey;
+        } catch {
+          return { ok: false, diagnostics: [{ severity: 'error', code: 'yaml_string', message: 'Invalid double-quoted YAML key.', path, line: cur.num, column: cur.indent + 1 }] };
+        }
+      } else if (rawKey.startsWith("'") && rawKey.endsWith("'")) {
+        key = rawKey.slice(1, -1).replace(/''/g, "'");
+      }
       const childPath = path === '/' ? `/${escapePointer(key)}` : `${path}/${escapePointer(key)}`;
+      if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+        return { ok: false, diagnostics: [{ severity: 'error', code: 'forbidden_key', message: `Forbidden key "${key}".`, path: childPath, line: cur.num, column: cur.indent + 1 }] };
+      }
       if (seen.has(key)) {
         return { ok: false, diagnostics: [{ severity: 'error', code: 'duplicate_key', message: `Duplicate key "${key}".`, path: childPath, line: cur.num, column: cur.indent + 1 }] };
       }
       seen.add(key);
       idx++;
       if (rest === '') {
-        if (idx < lines.length && lines[idx]!.indent > expectedIndent) {
+        if (idx < lines.length && (lines[idx]!.indent > expectedIndent || (lines[idx]!.indent === expectedIndent && (lines[idx]!.text.startsWith('- ') || lines[idx]!.text === '-')))) {
           const nested = parseBlock(lines[idx]!.indent, childPath, depth + 1);
           if (!nested.ok) return nested;
           obj[key] = nested.value;
@@ -199,7 +225,13 @@ function formatYamlScalar(value: unknown): string {
   if (value === null || value === undefined) return 'null';
   if (typeof value === 'boolean' || typeof value === 'number') return String(value);
   if (typeof value === 'string') {
-    if (/^[A-Za-z0-9._/:@+-]+$/.test(value) && !['true', 'false', 'null', '~'].includes(value.toLowerCase()) && !/^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(value)) {
+    if (
+      /^[A-Za-z0-9._/:+-]+$/.test(value)
+      && !/^[+-]/.test(value)
+      && !value.startsWith('.')
+      && !['true', 'false', 'null', '~', 'yes', 'no', 'on', 'off'].includes(value.toLowerCase())
+      && !/^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$/.test(value)
+    ) {
       return value;
     }
     return JSON.stringify(value);

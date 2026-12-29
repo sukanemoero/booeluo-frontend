@@ -1,29 +1,82 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { FormEvent, ReactNode } from 'react';
+import type { FormEvent, KeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import type { RuntimeConfig } from './config.ts';
 import type { StatusController } from '../features/system/index.ts';
+import type { CoreRegistryAPI } from '../features/core-registry/index.ts';
 import { ServerStatus } from '../features/system/ui.ts';
+import {
+  browserStorage,
+  clampSidebarWidth,
+  DEFAULT_SIDEBAR_WIDTH,
+  MAX_SIDEBAR_WIDTH,
+  MIN_SIDEBAR_WIDTH,
+  readSidebarPrefs,
+  writeSidebarPrefs,
+} from '../infrastructure/preferences/theme.ts';
 import { t } from '../shared/text.ts';
 import { Link, useNavigate } from '../shared/navigation.tsx';
 import { Icon, type IconName } from '../shared/ui/Icon.tsx';
 import { useInformationDensity } from '../shared/ui/Information.tsx';
 import { parseRoute } from './route.ts';
+
 type NavItem = { path: string; label: string; icon: IconName };
-export function Shell({ config, status, location, children, uploadPanel, authSlot = null }: { config: RuntimeConfig; status: StatusController; location: string; children: ReactNode; uploadPanel: ReactNode; authSlot?: ReactNode }) {
+type AICounts = Readonly<Record<'connections' | 'models' | 'profiles' | 'strategies', number | null>>;
+const EMPTY_COUNTS: AICounts = Object.freeze({ connections: null, models: null, profiles: null, strategies: null });
+const AI_SUBNAV: readonly { path: string; key: keyof AICounts; label: string }[] = [
+  { path: '/ai-providers/connections', key: 'connections', label: 'Connections' },
+  { path: '/ai-providers/models', key: 'models', label: 'Models' },
+  { path: '/ai-providers/profiles', key: 'profiles', label: 'Profiles' },
+  { path: '/ai-providers/strategies', key: 'strategies', label: 'Strategies' },
+];
+
+export function Shell({
+  config,
+  status,
+  location,
+  children,
+  uploadPanel,
+  authSlot = null,
+  coreRegistry = null,
+  personalSession = null,
+  aiCountsVersion = 0,
+}: {
+  config: RuntimeConfig;
+  status: StatusController;
+  location: string;
+  children: ReactNode;
+  uploadPanel: ReactNode;
+  authSlot?: ReactNode;
+  coreRegistry?: CoreRegistryAPI | null;
+  personalSession?: string | null;
+  aiCountsVersion?: number;
+}) {
   const navigate = useNavigate();
   const { density } = useInformationDensity();
   const snapshot = useSyncExternalStore(status.subscribe, status.getSnapshot);
   const offlineMode = config.dataSource.mode === 'offline';
   const [mobile, setMobile] = useState(false);
   const [query, setQuery] = useState('');
+  const [sidebarPrefs, setSidebarPrefs] = useState(() => readSidebarPrefs(browserStorage()));
+  const [resizing, setResizing] = useState(false);
+  const [aiCounts, setAiCounts] = useState<AICounts>(EMPTY_COUNTS);
   const dialog = useRef<HTMLDialogElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
+  const prevPathnameRef = useRef<string>(location.split(/[?#]/, 1)[0] ?? location);
+  const dragStartRef = useRef<{ x: number; width: number } | null>(null);
+
   const groups: { label: string; items: NavItem[] }[] = [
     { label: 'LIBRARY', items: [{ path: '/posts', label: t.posts, icon: 'grid' }, { path: '/favorites', label: '收藏', icon: 'heart' }, { path: '/tags', label: t.tags, icon: 'tag' }, { path: '/pools', label: t.pools, icon: 'folder' }] },
-    { label: 'DISCOVER', items: [...(config.modules.search.enabled ? [{ path: '/search', label: t.search, icon: 'search' as const }] : []), {path:'/graph',label:'知識圖譜',icon:'search'}, {path:'/atlas',label:'向量地圖',icon:'grid'}] },
-    { label: 'WORKSPACE', items: [...(config.modules.upload.enabled ? [{ path: '/upload', label: t.upload, icon: 'upload' as const }] : []), ...(config.modules.jobs.enabled ? [{ path: '/jobs', label: 'Processing', icon: 'jobs' as const }] : []), {path:'/review',label:'審核中心',icon:'jobs'}, { path: '/history', label: '上傳歷史', icon: 'clock' }] },
+    { label: 'DISCOVER', items: [...(config.modules.search.enabled ? [{ path: '/search', label: t.search, icon: 'search' as const }] : []), { path: '/graph', label: '知識圖譜', icon: 'search' }, { path: '/atlas', label: '向量地圖', icon: 'grid' }] },
+    { label: 'WORKSPACE', items: [...(config.modules.upload.enabled ? [{ path: '/upload', label: t.upload, icon: 'upload' as const }] : []), ...(config.modules.jobs.enabled ? [{ path: '/jobs', label: 'Processing', icon: 'jobs' as const }] : []), { path: '/review', label: '審核中心', icon: 'jobs' }, { path: '/history', label: '上傳歷史', icon: 'clock' }] },
     { label: 'SYSTEM', items: [{ path: '/ai-providers', label: 'AI Providers', icon: 'server' }, { path: '/system', label: t.system, icon: 'server' }, { path: '/settings', label: t.settings, icon: 'settings' }] },
   ];
+
+  function updateSidebar(next: { width: number; collapsed: boolean }) {
+    const clamped = { width: clampSidebarWidth(next.width), collapsed: next.collapsed };
+    setSidebarPrefs(clamped);
+    writeSidebarPrefs(clamped, browserStorage());
+  }
+
   function close() { setMobile(false); }
   useEffect(() => {
     const element = dialog.current; if (!element) return;
@@ -31,21 +84,143 @@ export function Shell({ config, status, location, children, uploadPanel, authSlo
     if (!mobile && element.open) element.close();
   }, [mobile]);
   useEffect(() => { setMobile(false); }, [location]);
-  useEffect(() => { const main = document.getElementById('main-content'); main?.focus({ preventScroll: true }); window.scrollTo({ top: 0 }); }, [location]);
+
+  // Only reset scroll position when the route pathname changes, not on tab/query changes.
+  useEffect(() => {
+    const nextPathname = location.split(/[?#]/, 1)[0] ?? location;
+    if (nextPathname !== prevPathnameRef.current) {
+      prevPathnameRef.current = nextPathname;
+      const main = document.getElementById('main-content');
+      main?.focus({ preventScroll: true });
+      window.scrollTo({ top: 0 });
+    }
+  }, [location]);
+
+  // Per-identity stable AI Providers counts: never reset to 0 while loading or navigating.
+  useEffect(() => {
+    if (!coreRegistry || (config.dataSource.bffAuth === true && !personalSession)) {
+      setAiCounts(EMPTY_COUNTS);
+      return;
+    }
+    const ac = new AbortController();
+    void Promise.all([
+      coreRegistry.listResources({ kind: 'connection' }, { signal: ac.signal }),
+      coreRegistry.listResources({ kind: 'model' }, { signal: ac.signal }),
+      coreRegistry.listResources({ kind: 'profile' }, { signal: ac.signal }),
+      coreRegistry.listResources({ kind: 'strategy' }, { signal: ac.signal }),
+    ]).then(([c, m, p, s]) => {
+      if (ac.signal.aborted) return;
+      setAiCounts({
+        connections: c.total ?? c.items.length,
+        models: m.total ?? m.items.length,
+        profiles: p.total ?? p.items.length,
+        strategies: s.total ?? s.items.length,
+      });
+    }).catch(() => { /* Keep last confirmed counts; never flash 0 on transient error. */ });
+    return () => ac.abort();
+  }, [coreRegistry, config.dataSource.bffAuth, personalSession, aiCountsVersion]);
+
+  function onResizePointerDown(e: ReactPointerEvent<HTMLDivElement>) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragStartRef.current = { x: e.clientX, width: sidebarPrefs.collapsed ? MIN_SIDEBAR_WIDTH : sidebarPrefs.width };
+    setResizing(true);
+  }
+  function onResizePointerMove(e: ReactPointerEvent<HTMLDivElement>) {
+    if (!dragStartRef.current) return;
+    const nextWidth = clampSidebarWidth(dragStartRef.current.width + (e.clientX - dragStartRef.current.x));
+    updateSidebar({ width: nextWidth, collapsed: false });
+  }
+  function onResizePointerUp(e: ReactPointerEvent<HTMLDivElement>) {
+    if (!dragStartRef.current) return;
+    dragStartRef.current = null;
+    setResizing(false);
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+  }
+  function onResizeKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    const step = e.shiftKey ? 32 : 16;
+    if (e.key === 'ArrowRight') { e.preventDefault(); updateSidebar({ width: sidebarPrefs.width + step, collapsed: false }); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); updateSidebar({ width: sidebarPrefs.width - step, collapsed: false }); }
+    else if (e.key === 'Home') { e.preventDefault(); updateSidebar({ width: MIN_SIDEBAR_WIDTH, collapsed: false }); }
+    else if (e.key === 'End') { e.preventDefault(); updateSidebar({ width: MAX_SIDEBAR_WIDTH, collapsed: false }); }
+  }
+
   function search(event: FormEvent) { event.preventDefault(); navigate(`/posts${query ? `?tags=${encodeURIComponent(query.slice(0, 1024))}` : ''}`); }
-  function nav() {
+
+  const pathname = location.split('?')[0] ?? location;
+  const inAIProviders = pathname === '/ai-providers' || pathname.startsWith('/ai-providers/');
+
+  function nav(isMobile = false) {
+    const collapsed = !isMobile && sidebarPrefs.collapsed;
     return <>
-      <Link className="brand" href="/posts" onClick={close}><span className="brand-mark">b</span><span>{config.app.name}<small>PRIVATE COLLECTION</small></span></Link>
+      <div className="sidebar-brand-row">
+        <Link className="brand" href="/posts" onClick={close}>
+          <span className="brand-mark">b</span>
+          {!collapsed && <span>{config.app.name}<small>PRIVATE COLLECTION</small></span>}
+        </Link>
+        {!isMobile && (
+          <button
+            type="button"
+            className="icon-button sidebar-collapse-btn"
+            aria-label={collapsed ? '展開側邊欄' : '收合側邊欄'}
+            aria-expanded={!collapsed}
+            title={collapsed ? '展開側邊欄' : '收合側邊欄'}
+            onClick={() => updateSidebar({ width: sidebarPrefs.width, collapsed: !sidebarPrefs.collapsed })}
+          >
+            <Icon name="chevron" />
+          </button>
+        )}
+      </div>
       <nav aria-label="Main navigation">{groups.map((group) => <section className="nav-group" key={group.label}>
-        <h2>{group.label}</h2>
-        {group.items.map((item) => <Link key={item.path} href={item.path} onClick={close} className={`nav-item ${location.split('?')[0] === item.path || (item.path === '/ai-providers' && location.startsWith('/ai-providers/')) || (item.path === '/system' && location.split('?')[0] === '/system/connection') || (item.path === '/posts' && (location.startsWith('/posts/') || location.startsWith('/asset/'))) || (item.path === '/jobs' && location.startsWith('/jobs/')) || (item.path === '/pools' && location.startsWith('/pools/')) ? 'active' : ''}`} aria-current={location.split('?')[0] === item.path ? 'page' : undefined}>
-          <Icon name={item.icon} /><span>{item.label}</span>{item.path === '/upload' && <span className="nav-plus">+</span>}
-        </Link>)}
+        {!collapsed && <h2>{group.label}</h2>}
+        {group.items.map((item) => {
+          const isActive = pathname === item.path
+            || (item.path === '/ai-providers' && inAIProviders)
+            || (item.path === '/system' && pathname === '/system/connection')
+            || (item.path === '/posts' && (location.startsWith('/posts/') || location.startsWith('/asset/')))
+            || (item.path === '/jobs' && location.startsWith('/jobs/'))
+            || (item.path === '/pools' && location.startsWith('/pools/'));
+          return <div key={item.path}>
+            <Link
+              href={item.path}
+              onClick={close}
+              title={collapsed ? item.label : undefined}
+              className={`nav-item ${isActive ? 'active' : ''}`}
+              aria-current={pathname === item.path ? 'page' : undefined}
+            >
+              <Icon name={item.icon} />
+              {!collapsed && <span>{item.label}</span>}
+              {!collapsed && item.path === '/upload' && <span className="nav-plus">+</span>}
+            </Link>
+            {!collapsed && item.path === '/ai-providers' && coreRegistry && (
+              <div className="nav-sublist" aria-label="AI Providers 類型">
+                {AI_SUBNAV.map(sub => {
+                  const subActive = pathname === sub.path || pathname.startsWith(sub.path + '/');
+                  const count = aiCounts[sub.key];
+                  return (
+                    <Link
+                      key={sub.path}
+                      href={sub.path}
+                      onClick={close}
+                      className={`nav-subitem ${subActive ? 'active' : ''}`}
+                      aria-current={pathname === sub.path ? 'page' : undefined}
+                    >
+                      <span>{sub.label}</span>
+                      {count !== null && <span className="nav-count" data-testid={`nav-count-${sub.key}`}>{count}</span>}
+                    </Link>
+                  );
+                })}
+              </div>
+            )}
+          </div>;
+        })}
       </section>)}</nav>
-      {authSlot ?? <div className="sidebar-bottom"><span className="workspace-avatar">L</span><span>Local workspace<small>{offlineMode ? 'Offline / no account' : 'Live / local gateway'}</small></span><span className="subtle-dot" /></div>}
+      {!collapsed && (authSlot ?? <div className="sidebar-bottom"><span className="workspace-avatar">L</span><span>Local workspace<small>{offlineMode ? 'Offline / no account' : 'Live / local gateway'}</small></span><span className="subtle-dot" /></div>)}
     </>;
   }
-  const routePage=parseRoute(location).page;
+
+  const routePage = parseRoute(location).page;
   const serviceState = (id: 'security' | 'core' | 'backend') => snapshot.services.find(s => s.id === id)?.state;
   const coreOnline = serviceState('core') === 'online';
   const backendDown = serviceState('backend') === 'offline';
@@ -57,10 +232,36 @@ export function Shell({ config, status, location, children, uploadPanel, authSlo
     : snapshot.state === 'degraded' ? '後端部分功能受限'
     : snapshot.state === 'unknown' ? (snapshot.checking ? '正在檢查後端' : '尚未確認後端狀態')
     : null;
-  return <div className="app-shell" data-information-density={density} data-image-workspace={routePage==='post'||routePage==='asset'}>
+  const effectiveWidth = sidebarPrefs.collapsed ? 64 : sidebarPrefs.width;
+
+  return <div
+    className={`app-shell${sidebarPrefs.collapsed ? ' sidebar-collapsed' : ''}${resizing ? ' sidebar-resizing' : ''}`}
+    style={{ ['--sidebar-width' as string]: `${effectiveWidth}px` }}
+    data-information-density={density}
+    data-image-workspace={routePage === 'post' || routePage === 'asset'}
+  >
     <a className="skip-link" href="#main-content">{t.skip}</a>
-    <aside className="sidebar">{nav()}</aside>
-    <dialog ref={dialog} className="mobile-dialog" aria-label={t.menu} onClose={() => { setMobile(false); menuButton.current?.focus(); }} onClick={(event) => { if (event.target === event.currentTarget) close(); }}><div className="mobile-sidebar"><button className="icon-button mobile-close" aria-label={t.close} onClick={close}><Icon name="close" /></button>{nav()}</div></dialog>
+    <aside className="sidebar" data-collapsed={sidebarPrefs.collapsed ? 'true' : 'false'}>
+      {nav(false)}
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="調整側邊欄寬度"
+        aria-valuemin={MIN_SIDEBAR_WIDTH}
+        aria-valuemax={MAX_SIDEBAR_WIDTH}
+        aria-valuenow={sidebarPrefs.collapsed ? MIN_SIDEBAR_WIDTH : sidebarPrefs.width}
+        tabIndex={0}
+        className="sidebar-resizer"
+        title="拖曳調整側邊欄寬度（雙擊重設）"
+        onPointerDown={onResizePointerDown}
+        onPointerMove={onResizePointerMove}
+        onPointerUp={onResizePointerUp}
+        onPointerCancel={onResizePointerUp}
+        onKeyDown={onResizeKeyDown}
+        onDoubleClick={() => updateSidebar({ width: DEFAULT_SIDEBAR_WIDTH, collapsed: false })}
+      />
+    </aside>
+    <dialog ref={dialog} className="mobile-dialog" aria-label={t.menu} onClose={() => { setMobile(false); menuButton.current?.focus(); }} onClick={(event) => { if (event.target === event.currentTarget) close(); }}><div className="mobile-sidebar"><button className="icon-button mobile-close" aria-label={t.close} onClick={close}><Icon name="close" /></button>{nav(true)}</div></dialog>
     <div className="main-shell">
       <header className="topbar">
         <button ref={menuButton} className="icon-button menu-button" aria-label={t.menu} aria-expanded={mobile} onClick={() => setMobile(true)}><Icon name="menu" /></button>

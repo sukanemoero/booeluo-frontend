@@ -16,6 +16,7 @@ export type AIProvidersWorkspaceProps = {
   initialTab?: AIProvidersDetailTab | undefined;
   initialQuery?: string | undefined;
   initialState?: AIProvidersFilterState | undefined;
+  onCountsChanged?: (() => void) | undefined;
 };
 
 export function AIProvidersWorkspace({
@@ -27,6 +28,7 @@ export function AIProvidersWorkspace({
   initialTab = 'general',
   initialQuery = '',
   initialState = '',
+  onCountsChanged,
 }: AIProvidersWorkspaceProps) {
   if (!api) {
     return (
@@ -61,6 +63,7 @@ export function AIProvidersWorkspace({
           section={section}
           resourceId={null}
           initialTab={initialTab === 'advanced' ? 'advanced' : 'general'}
+          onCountsChanged={onCountsChanged}
         />
       )}
       {routeView === 'detail' && resourceId !== undefined && (
@@ -71,6 +74,7 @@ export function AIProvidersWorkspace({
           section={section}
           resourceId={resourceId}
           initialTab={initialTab}
+          onCountsChanged={onCountsChanged}
         />
       )}
     </div>

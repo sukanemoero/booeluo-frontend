@@ -123,11 +123,12 @@ describe('Resource editor draft invariants', () => {
     assert.equal(configFingerprint(a), configFingerprint(b));
     assert.notEqual(configFingerprint(a), configFingerprint({ ...a, default_params: { ...a.default_params, temperature: 0.1 } }));
   });
-  it('blocks a YAML conversion if the generated representation would change a value', () => {
+  it('preserves numeric-looking strings like 1e3 losslessly when converting to YAML', () => {
     const state = createDraftState('model', { model_code: '1e3' });
     const result = switchEditorMode(state, 'yaml');
-    assert.strictEqual(result.state, state);
-    assert.ok(result.blockedReason);
+    assert.equal(result.blockedReason, null);
+    assert.equal(result.state.mode, 'yaml');
+    assert.equal(result.state.canonical.model_code, '1e3');
   });
 });
 
@@ -153,9 +154,11 @@ describe('Integrated provider settings', () => {
     const native = { protocol: 'https-json', endpoint: 'https://example.test', credential_ref: 'security:demo', provider: 'ollama', dialect: 'ollama_native', capabilities: ['vision', 'embeddings'] };
     assert.deepEqual(validateConfig('connection', native), []);
     assert.deepEqual(validateConfig('connection', { protocol: 'http-json', endpoint: 'http://127.0.0.1:11434', provider: 'ollama', dialect: 'ollama_native' }), []);
-    for (const patch of [{ endpoint: 'https://example.test/v1' }, { endpoint: 'https://example.test/api/' }, { provider: 'openrouter' }, { dialect: 'custom_json' }, { capabilities: ['rerank'] }, { auth: 'api_key_header' }]) {
+    for (const patch of [{ endpoint: 'https://example.test/v1' }, { endpoint: 'https://example.test/api/' }, { provider: 'openrouter' }, { dialect: 'custom_json' }, { capabilities: ['rerank'] }, { auth: 'basic' }]) {
       assert.ok(validateConfig('connection', { ...native, ...patch }).some(d => d.code === 'unsupported_adapter'));
     }
+    assert.ok(validateConfig('connection', { ...native, auth: 'api_key_header' }).some(d => d.code === 'invalid_auth_header'));
+    assert.deepEqual(validateConfig('connection', { ...native, auth: 'api_key_header', auth_header_name: 'x-api-key' }), []);
     assert.ok(validateConfig('connection', { protocol: 'http-json', endpoint: 'http://192.0.2.1:11434', provider: 'ollama', dialect: 'ollama_native' }).some(d => d.code === 'insecure_http'));
     assert.ok(validateConfig('connection', { protocol: 'http-json', endpoint: 'http://127.0.0.1:11434', credential_version: 1 }).some(d => d.code === 'insecure_http'));
   });

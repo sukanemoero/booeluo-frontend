@@ -48,6 +48,7 @@ export function App({ scope }: { scope: AppScope }) {
   const personalSession = authSession.authenticated?authSession.user?.sub??null:null;
   const deletionRecords=useSyncExternalStore(scope.deletion?.subscribe??noDeletionSubscribe,scope.deletion?.getSnapshot??noDeletionSnapshot);
   const [theme, setTheme] = useState<Theme>(() => readTheme(config.app.theme, browserStorage()));
+  const [aiCountsVersion, setAiCountsVersion] = useState(0);
   // Display preferences are local to this document except theme. The separate Core analysis preference is account-scoped.
   const [ratingDisplay, setRatingDisplay] = useState<ContentRatingDisplay>('show');
   const ratingDisplayProps = { ratingDisplay, onRatingDisplayChange: setRatingDisplay };
@@ -110,7 +111,7 @@ export function App({ scope }: { scope: AppScope }) {
       case 'asset': return scope.liveAnalysis ? <AssetDetailPage key={location} library={scope.library} readImage={scope.assetViewer} api={scope.liveAnalysis} id={route.id} revision={route.revision} deletion={scope.deletion} ratingDisplay={ratingDisplay} corrections={scope.corrections}/> : <DisabledPage/>;
       case 'history': return <HistoryPage api={scope.library} limit={config.modules.library.pageSize} />;
       case 'upload': return config.modules.upload.enabled ? <UploadPage queue={scope.queue} api={scope.upload} config={config.modules.upload} analysisEnabled={config.modules.analysis.enabled} planCatalog={health.uploadPlans ?? null} readReceiptJob={scope.jobs.getJob} readImage={scope.assetViewer} ratingDisplay={ratingDisplay} deletion={scope.deletion} /> : <DisabledPage />;
-      case 'search': return scope.liveSearch ? <LiveSearchPage key={location} api={scope.liveSearch} library={scope.library} limit={config.modules.search.pageSize} location={location} assetViewer={scope.assetViewer} ratingDisplay={ratingDisplay} deletion={scope.deletion} /> : scope.search ? <SearchPage api={scope.search} /> : <DisabledPage />;
+      case 'search': return scope.liveSearch ? <LiveSearchPage key={`${personalSession ?? 'anon'}:${location}`} api={scope.liveSearch} coreRegistry={scope.coreRegistry} personalSession={personalSession} library={scope.library} limit={config.modules.search.pageSize} location={location} assetViewer={scope.assetViewer} ratingDisplay={ratingDisplay} deletion={scope.deletion} /> : scope.search ? <SearchPage api={scope.search} /> : <DisabledPage />;
       case 'jobs': return config.modules.jobs.enabled ? <JobsPage renderJob={renderJob} api={scope.jobs} limit={config.modules.jobs.pageSize} assetViewer={scope.assetViewer} ratingDisplay={ratingDisplay} deletion={scope.deletion} /> : <DisabledPage />;
       case 'processing': return config.modules.jobs.enabled?<ProcessingWorkspace key={location} assetId={route.assetId} revision={route.revision} back={<ViewerBackLink fallbackHref='/jobs' returnLabel='返回圖片檢視'>返回 Processing</ViewerBackLink>} renderJob={renderJob} readImage={scope.assetViewer} ratingDisplay={ratingDisplay} locallyBlocked={deletionVisibility(deletionRecords,null,route.assetId)!=='visible'} {...(scope.liveAnalysis?{renderAdvanced:(onBusyChange:(busy:boolean)=>void,onChanged:()=>void)=><Suspense fallback={<Loading/>}><ProcessingAdvancedControls api={scope.liveAnalysis!} id={route.assetId} revision={route.revision} onBusyChange={onBusyChange} onChanged={onChanged}/></Suspense>}: {})}/>:<DisabledPage/>;
       case 'job': return config.modules.jobs.enabled ? <JobDetailPage key={location} initialTab={route.tab} api={scope.jobs} events={scope.events} id={route.jobId} maintenance={scope.jobMaintenance} adminWrites={scope.adminWrites} assetViewer={scope.assetViewer} ratingDisplay={ratingDisplay} deletion={scope.deletion} /> : <DisabledPage />;
@@ -118,6 +119,7 @@ export function App({ scope }: { scope: AppScope }) {
       case 'atlas': return <AtlasPage adminWrites={scope.adminWrites} api={scope.deferred.atlas.kind==='implemented'?scope.deferred.atlas.port:null}/>;
       case 'review': return <ReviewPage api={scope.deferred.review.kind==='implemented'?scope.deferred.review.port:null} adminWrites={scope.adminWrites} graph={scope.deferred.graph.kind==='implemented'?scope.deferred.graph.port:null} assetViewer={scope.assetViewer} ratingDisplay={ratingDisplay} deletion={scope.deletion}/>;
       case 'ai-providers': return <AIProvidersWorkspace
+        key={personalSession ?? 'anonymous'}
         api={scope.coreRegistry}
         credentials={scope.credentials}
         routeView={route.view}
@@ -126,6 +128,7 @@ export function App({ scope }: { scope: AppScope }) {
         initialTab={route.view === 'detail' || route.view === 'new' ? route.tab : undefined}
         initialQuery={route.view === 'list' ? route.q : undefined}
         initialState={route.view === 'list' ? route.state : undefined}
+        onCountsChanged={() => setAiCountsVersion(v => v + 1)}
       />;
       case 'system': return <SystemPage status={scope.status} operations={scope.operations} maintenance={scope.operationsMaintenance} managedAI={scope.managedAI} capabilityCatalog={scope.capabilities} coreRegistryPanel={scope.coreRegistry ? <Suspense fallback={<Loading />}><CoreRegistryPanel api={scope.coreRegistry} /></Suspense> : null} />;
       case 'connection': return <ConnectionPage api={scope.connection} getApplyBlock={scope.connectionApplyBlock} health={health.state} checking={health.checking} checkedAt={health.checkedAt} />;
@@ -133,5 +136,5 @@ export function App({ scope }: { scope: AppScope }) {
       case 'not-found': return <NotFound />;
     }
   }
-  return <RecoveryProvider key={personalSession??'anonymous'} api={scope.recovery} enabled={config.modules.jobs.enabled}><InformationDensityProvider><Shell config={config} status={scope.status} location={location} authSlot={config.dataSource.mode === 'live' && config.dataSource.bffAuth === true ? <AuthStatusBar auth={scope.auth} returnTo={location} /> : null} uploadPanel={config.modules.upload.enabled && route.page !== 'upload' ? <UploadPanel queue={scope.queue} /> : null}><ViewerRouteFrame presentation={routePresentation} renderPage={path=><ErrorBoundary key={parseRoute(path).page}><Suspense fallback={<Loading primary />}>{page(path)}</Suspense></ErrorBoundary>}/></Shell></InformationDensityProvider></RecoveryProvider>;
+  return <RecoveryProvider key={personalSession??'anonymous'} api={scope.recovery} enabled={config.modules.jobs.enabled}><InformationDensityProvider><Shell config={config} status={scope.status} location={location} coreRegistry={scope.coreRegistry} personalSession={personalSession} aiCountsVersion={aiCountsVersion} authSlot={config.dataSource.mode === 'live' && config.dataSource.bffAuth === true ? <AuthStatusBar auth={scope.auth} returnTo={location} /> : null} uploadPanel={config.modules.upload.enabled && route.page !== 'upload' ? <UploadPanel queue={scope.queue} /> : null}><ViewerRouteFrame presentation={routePresentation} renderPage={path=><ErrorBoundary key={`${personalSession ?? 'anon'}:${parseRoute(path).page}`}><Suspense fallback={<Loading primary />}>{page(path)}</Suspense></ErrorBoundary>}/></Shell></InformationDensityProvider></RecoveryProvider>;
 }

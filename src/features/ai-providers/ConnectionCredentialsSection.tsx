@@ -22,7 +22,7 @@ export function ConnectionCredentialsSection({
   secretIntent: SecretIntent;
   onSecretIntentChange: (next: SecretIntent) => void;
   metadata: CredentialMetadata | null;
-  metadataState: 'idle' | 'loading' | 'loaded' | 'unknown' | 'unavailable';
+  metadataState: 'idle' | 'loading' | 'loaded' | 'missing' | 'denied' | 'unknown' | 'unavailable';
   onRevokeVersion?: ((version: number) => void) | undefined;
   revokeBusy?: boolean;
   canEdit?: boolean;
@@ -64,8 +64,10 @@ export function ConnectionCredentialsSection({
   const statusText = (() => {
     if (isHttp) return 'HTTP 模式不使用憑證或 TLS。';
     if (metadataState === 'loading') return '正在查詢憑證版本資訊…';
+    if (metadataState === 'denied') return '目前帳號無權查詢此連線的憑證版本中繼資料（403）。';
     if (metadataState === 'unavailable') return '憑證服務目前無法連線（無法確認現有版本）。';
     if (metadataState === 'unknown') return '尚未能確認現有憑證狀態。';
+    if (metadataState === 'missing') return '尚未上傳任何憑證版本。儲存時會透過寫入專用通道送至 OpenBao。';
     if (currentVersion !== null) {
       return `目前已設定 · 最新版本 v${currentVersion}${pinnedVersion !== null ? `（目前設定釘選 v${pinnedVersion}）` : ''}。系統不會回傳既有明文。`;
     }

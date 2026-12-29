@@ -2,7 +2,7 @@ import type { CoreResource, CoreResourceKind, CoreResourceState } from '../core-
 import type { CredentialUploadResult } from '../../infrastructure/http/credentials.ts';
 
 export type AIProvidersSection = 'connections' | 'models' | 'profiles' | 'strategies';
-export type AIProvidersDetailTab = 'general' | 'advanced' | 'permissions' | 'revisions';
+export type AIProvidersDetailTab = 'general' | 'advanced' | 'status' | 'credentials' | 'permissions' | 'revisions';
 export type AIProvidersFilterState = '' | CoreResourceState;
 
 export type KindMeta = Readonly<{
@@ -75,7 +75,6 @@ export const PROVIDER_OPTIONS = [
 export const DIALECT_OPTIONS = [
   ['openai_v1', 'OpenAI v1'],
   ['ollama_native', 'Ollama native'],
-  ['custom_json', 'Custom JSON'],
 ] as const;
 export const AUTH_OPTIONS = [
   ['bearer', 'Bearer token'],
@@ -212,7 +211,7 @@ export type StagedSaveState =
 export function extractCredentialName(ref: string | null | undefined): string | null {
   if (!ref || !ref.startsWith('security:')) return null;
   const name = ref.slice('security:'.length);
-  return /^[a-zA-Z0-9_-]{1,64}$/.test(name) ? name : null;
+  return /^[a-zA-Z0-9_-]{1,96}$/.test(name) ? name : null;
 }
 
 export function normalizeBindings(raw: readonly Readonly<Record<string, unknown>>[]): BindingDraft[] {

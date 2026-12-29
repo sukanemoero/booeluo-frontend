@@ -40,21 +40,28 @@ export function ResourceDetailView({
   section,
   resourceId,
   initialTab = 'general',
+  onCountsChanged,
 }: {
   api: CoreRegistryAPI;
   credentials: CredentialsAPI | null;
   section: AIProvidersSection;
   resourceId: number | null;
   initialTab?: AIProvidersDetailTab;
+  onCountsChanged?: (() => void) | undefined;
 }) {
   const navigate = useNavigate();
   const isNew = resourceId === null;
   const kind = SECTION_TO_KIND[section];
   const meta = KIND_META[kind];
 
-  const [tab, setTab] = useState<AIProvidersDetailTab>(
-    isNew && (initialTab === 'permissions' || initialTab === 'revisions') ? 'general' : initialTab,
-  );
+  const sanitizeTab = useCallback((t: AIProvidersDetailTab): AIProvidersDetailTab => {
+    if (isNew && t !== 'general' && t !== 'advanced') return 'general';
+    if (t === 'credentials' && kind !== 'connection') return 'general';
+    if (t === 'status' && kind === 'strategy') return 'general';
+    return t;
+  }, [isNew, kind]);
+
+  const [tab, setTab] = useState<AIProvidersDetailTab>(() => sanitizeTab(initialTab));
   const normalTabRef = useRef<'general' | 'advanced'>(initialTab === 'advanced' ? 'advanced' : 'general');
   const [resource, setResource] = useState<CoreResource | null>(null);
   const [loading, setLoading] = useState(!isNew);
@@ -79,7 +86,7 @@ export function ResourceDetailView({
 
   const [secretIntent, setSecretIntent] = useState<SecretIntent>(() => emptySecretIntent());
   const [credMeta, setCredMeta] = useState<CredentialMetadata | null>(null);
-  const [credMetaState, setCredMetaState] = useState<'idle' | 'loading' | 'loaded' | 'unknown' | 'unavailable'>('idle');
+  const [credMetaState, setCredMetaState] = useState<'idle' | 'loading' | 'loaded' | 'missing' | 'denied' | 'unknown' | 'unavailable'>('idle');
   const [revokeBusy, setRevokeBusy] = useState(false);
 
   const [connectionOptions, setConnectionOptions] = useState<DependencyOption[]>([]);
@@ -120,12 +127,8 @@ export function ResourceDetailView({
 
   // Sync tab with URL query prop when navigating.
   useEffect(() => {
-    if (isNew && (initialTab === 'permissions' || initialTab === 'revisions')) {
-      setTab('general');
-    } else {
-      setTab(initialTab);
-    }
-  }, [initialTab, isNew]);
+    setTab(sanitizeTab(initialTab));
+  }, [initialTab, sanitizeTab]);
 
   const loadCredentialMetadata = useCallback(async (res: CoreResource, signal?: AbortSignal) => {
     if (res.kind !== 'connection' || !credentials) {
@@ -135,19 +138,19 @@ export function ResourceDetailView({
     const credName = extractCredentialName(res.credentialRef);
     if (!credName) {
       setCredMeta(null);
-      setCredMetaState('loaded');
+      setCredMetaState('missing');
       return;
     }
     setCredMetaState('loading');
     try {
       const metaRes = await credentials.getMetadata(credName, res.id, signal ? { signal } : undefined);
       setCredMeta(metaRes);
-      setCredMetaState('loaded');
+      setCredMetaState(metaRes ? 'loaded' : 'missing');
     } catch (err) {
       if (err && typeof err === 'object' && 'name' in err && (err as { name: unknown }).name === 'AbortError') return;
       const st = errorStatus(err);
       setCredMeta(null);
-      setCredMetaState(st === 503 || st === 502 ? 'unavailable' : 'unknown');
+      setCredMetaState(st === 403 ? 'denied' : st === 503 || st === 502 || st === null ? 'unavailable' : 'unknown');
     }
   }, [credentials]);
 
@@ -463,6 +466,7 @@ export function ResourceDetailView({
           return;
         }
         showToast(`已建立 ${meta.label}「${result.resource.name}」草稿（尚未啟用）。`);
+        onCountsChanged?.();
         clearSecrets();
         navigate(aiProvidersDetailPath(section, result.resource.id), true);
         return;
@@ -495,6 +499,7 @@ export function ResourceDetailView({
 
       // Step B2: Upload credential bundle if secret intent present.
       let nextSettings: Record<string, unknown> = { ...draft.canonical };
+      let uploadedReceipt: import('../../infrastructure/http/credentials.ts').CredentialUploadResult | null = null;
       if (kind === 'connection' && nextSettings.protocol !== 'http-json' && dirtySecret) {
         if (!credentials) {
           setSaveError('憑證服務未設定，無法上傳憑證。');
@@ -514,7 +519,10 @@ export function ResourceDetailView({
             customCaPem: secretIntent.caPem,
             clientCertPem: secretIntent.clientCertPem,
             clientKeyPem: secretIntent.clientKeyPem,
+            ...(hasExistingCred ? { replaceBundle: true } : {}),
+            ...(credMeta?.currentVersion !== undefined ? { expectedVersion: credMeta.currentVersion } : {}),
           });
+          uploadedReceipt = receipt;
           clearSecrets();
           nextSettings = {
             ...nextSettings,
@@ -543,6 +551,7 @@ export function ResourceDetailView({
           return;
         }
       } else if (staged.stage === 'upload-confirmed-pending-finalize') {
+        uploadedReceipt = staged.receipt;
         nextSettings = {
           ...nextSettings,
           credential_ref: staged.receipt.credentialRef,
@@ -575,8 +584,19 @@ export function ResourceDetailView({
         const st = errorStatus(err);
         const msg = errorMessage(err, '儲存新修訂失敗。');
         setSaveError(msg);
-        if (st === 409) setStaged({ stage: 'conflict', resource: current, error: msg });
-        else setStaged({ stage: 'idle' });
+        if (uploadedReceipt) {
+          setStaged({
+            stage: 'upload-confirmed-pending-finalize',
+            resource: current,
+            draftRevisionId,
+            receipt: uploadedReceipt,
+            error: `憑證已儲存為 v${uploadedReceipt.credentialVersion}，但新修訂寫入失敗（${msg}）。可重試最終化，或銷毀此未套用的孤兒憑證版本。`,
+          });
+        } else if (st === 409) {
+          setStaged({ stage: 'conflict', resource: current, error: msg });
+        } else {
+          setStaged({ stage: 'idle' });
+        }
       }
     } finally {
       savingRef.current = false;
@@ -584,8 +604,8 @@ export function ResourceDetailView({
   };
 
   const handleActivateTarget = async () => {
-    const targetRev = draftRevisionId ?? loadedRevisionId;
-    if (!resource || targetRev === null || dirty) return;
+    const targetRev = targetRevForActivate;
+    if (!resource || targetRev === null || targetRev === resource.activeRevisionId || dirty || !canEdit) return;
     setActivateBusy(true);
     setSaveError(null);
     try {
@@ -594,6 +614,7 @@ export function ResourceDetailView({
         revision_id: targetRev,
       });
       setResource(updated);
+      if (draftRevisionId === targetRev) setDraftRevisionId(null);
       setActiveSettings({ ...draft.canonical });
       showToast(`已啟用修訂 #${targetRev}。`);
     } catch (err) {
@@ -628,7 +649,8 @@ export function ResourceDetailView({
           : null;
 
   const displayName = nameDraft.trim() || (isNew ? `新增 ${meta.label}` : (resource?.name ?? meta.label));
-  const targetRevForActivate = draftRevisionId ?? (loadedRevisionId !== resource?.activeRevisionId ? loadedRevisionId : null);
+  const candidateTargetRev = draftRevisionId ?? loadedRevisionId;
+  const targetRevForActivate = candidateTargetRev !== null && candidateTargetRev !== resource?.activeRevisionId ? candidateTargetRev : null;
 
   if (loading) {
     return (
@@ -680,6 +702,8 @@ export function ResourceDetailView({
     : [
       { key: 'general', label: 'General' },
       { key: 'advanced', label: 'Advanced' },
+      ...(kind !== 'strategy' ? [{ key: 'status' as const, label: 'Status' }] : []),
+      ...(kind === 'connection' ? [{ key: 'credentials' as const, label: 'Credentials' }] : []),
       { key: 'permissions', label: 'Permissions' },
       { key: 'revisions', label: 'Revisions' },
     ];
@@ -687,8 +711,10 @@ export function ResourceDetailView({
   const sectionHeading =
     tab === 'general' ? (draft.mode === 'normal' ? { title: 'General settings', desc: '編輯資源的主要設定。' } : { title: 'Complete configuration', desc: '完整設定（包含 General 與 Advanced）；相依修訂及憑證獨立管理。' })
       : tab === 'advanced' ? { title: 'Advanced settings', desc: '不常使用的進階參數與唯讀診斷資訊。' }
-        : tab === 'permissions' ? { title: 'Access management', desc: '管理共享對象、有效權限與相依檢查。' }
-          : { title: 'Revision history', desc: '檢視歷史修訂、執行啟用或回滾。' };
+        : tab === 'status' ? { title: 'Runtime status & budget', desc: '主動查詢目前啟用修訂的相依圖、憑證版本、預算帳戶與傳輸探測。' }
+          : tab === 'credentials' ? { title: 'Credentials & TLS', desc: 'Write-only 上傳 API Key、自訂 CA 與 mTLS 金鑰，或管理歷史憑證版本。' }
+            : tab === 'permissions' ? { title: 'Access management', desc: '管理共享對象、有效權限與相依檢查。' }
+              : { title: 'Revision history', desc: '檢視歷史修訂、執行啟用或回滾。' };
 
   return (
     <div>
@@ -749,7 +775,7 @@ export function ResourceDetailView({
             </button>
           ) : (
             <>
-              {resource && resource.state !== 'archived' && targetRevForActivate !== null && (
+              {resource && resource.state !== 'archived' && canEdit && targetRevForActivate !== null && (
                 <button
                   type="button"
                   className="button"
@@ -765,7 +791,6 @@ export function ResourceDetailView({
         </div>
       </div>
 
-      {!isNew&&resource?.state==='active'&&<RuntimeStatusPanel key={resource.id+':'+resource.activeRevisionId} api={api} resource={resource}/>}
       <nav className="ai-tabs" role="tablist" aria-label="資源設定分頁">
         {tabs.filter(t => draft.mode === 'normal' || t.key !== 'advanced').map(t => (
           <button
@@ -841,6 +866,19 @@ export function ResourceDetailView({
               <button type="button" className="button small-button primary" onClick={() => void handleSave()}>
                 重試最終化修訂
               </button>
+              {canRevokeCred && (
+                <button
+                  type="button"
+                  className="button small-button ai-btn-danger"
+                  disabled={revokeBusy}
+                  onClick={() => {
+                    const v = staged.receipt.credentialVersion;
+                    void handleRevokeCredentialVersion(v).then(() => setStaged({ stage: 'idle' }));
+                  }}
+                >
+                  銷毀孤兒憑證 v{staged.receipt.credentialVersion}
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -904,7 +942,7 @@ export function ResourceDetailView({
                 onModeNotice={setModeNotice}
                 readOnly={!canEdit || busy}
               >
-                {kind === 'connection' && (
+                {isNew && kind === 'connection' && (
                   <ConnectionCredentialsSection
                     isNew={isNew}
                     settings={draft.canonical}
@@ -928,6 +966,25 @@ export function ResourceDetailView({
                 onDraftChange={setDraft}
                 connectionProvider={selectedConnectionProvider?.revision === dependencyId ? selectedConnectionProvider.provider : null}
                 readOnly={!canEdit || busy}
+              />
+            )}
+
+            {tab === 'status' && resource && (
+              <RuntimeStatusPanel key={resource.id + ':' + resource.activeRevisionId} api={api} resource={resource} />
+            )}
+
+            {tab === 'credentials' && !isNew && kind === 'connection' && (
+              <ConnectionCredentialsSection
+                isNew={false}
+                settings={draft.canonical}
+                secretIntent={secretIntent}
+                onSecretIntentChange={setSecretIntent}
+                metadata={credMeta}
+                metadataState={credMetaState}
+                canEdit={canEdit && !busy}
+                canRevoke={canRevokeCred}
+                revokeBusy={revokeBusy}
+                onRevokeVersion={v => void handleRevokeCredentialVersion(v)}
               />
             )}
 
@@ -958,6 +1015,7 @@ export function ResourceDetailView({
                 onArchived={archived => {
                   setResource(archived);
                   setCanEdit(false);
+                  onCountsChanged?.();
                   showToast(`已封存「${archived.name}」。`);
                 }}
                 onToast={showToast}
@@ -965,7 +1023,7 @@ export function ResourceDetailView({
             )}
           </div>
 
-          {(tab === 'general' || tab === 'advanced') && (
+          {(tab === 'general' || tab === 'advanced' || tab === 'credentials') && (
             <div className="ai-savebar">
               <span className="ai-savebar-status" role="status" aria-live="polite">
                 {busyLabel

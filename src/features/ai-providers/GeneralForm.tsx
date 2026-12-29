@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Icon } from '../../shared/ui/Icon.tsx';
 import {
+  discardInvalidRawChanges,
   exportDraft,
   redoDraft,
   switchEditorMode,
@@ -208,6 +209,16 @@ export function GeneralForm({
             >
               重做
             </button>
+            {!draft.parseValid && (
+              <button
+                type="button"
+                className="button small-button"
+                disabled={readOnly}
+                onClick={() => { onModeNotice(null); onDraftChange(discardInvalidRawChanges(draft)); }}
+              >
+                捨棄無效的原始碼變更
+              </button>
+            )}
             <div className="ai-grow" />
             <button type="button" className="button small-button" onClick={() => setExported(exportDraft(draft, 'json'))}>
               匯出 JSON（已去敏）
@@ -241,6 +252,24 @@ export function GeneralForm({
         </section>
       ) : (
         <div className="ai-panel-enter" key="mode-normal">
+          <div className="ai-toolbar" style={{ marginBottom: 14 }}>
+            <button
+              type="button"
+              className="button small-button"
+              disabled={readOnly || draft.historyIndex <= 0}
+              onClick={() => onDraftChange(undoDraft(draft))}
+            >
+              復原
+            </button>
+            <button
+              type="button"
+              className="button small-button"
+              disabled={readOnly || draft.historyIndex >= draft.history.length - 1}
+              onClick={() => onDraftChange(redoDraft(draft))}
+            >
+              重做
+            </button>
+          </div>
           {kind === 'connection' && (
             <section className="ai-section" aria-labelledby="ai-conn-basic-heading">
               <div className="ai-section-title">
@@ -271,7 +300,7 @@ export function GeneralForm({
                     onChange={e => setField('dialect', e.target.value || undefined)}
                   >
                     <option value="">（未設定）</option>
-                    {DIALECT_OPTIONS.map(([val, lbl]) => <option key={val} value={val} disabled={val !== 'openai_v1'}>{lbl}{val !== 'openai_v1' ? '（執行器未支援）' : ''}</option>)}
+                    {DIALECT_OPTIONS.map(([val, lbl]) => <option key={val} value={val}>{lbl}</option>)}
                   </select>
                 </div>
                 <div className="ai-field full">
@@ -282,11 +311,11 @@ export function GeneralForm({
                     type="url"
                     spellCheck={false}
                     readOnly={readOnly}
-                    placeholder="https://api.openai.com/v1"
+                    placeholder={canonical.dialect === 'ollama_native' ? 'http://127.0.0.1:11434（不加 /api 或 /v1）' : 'https://api.openai.com/v1'}
                     value={typeof canonical.endpoint === 'string' ? canonical.endpoint : ''}
                     onChange={e => setField('endpoint', e.target.value || undefined)}
                   />
-                  <div className="ai-hint">請填寫完整 HTTP(S) 基礎網址，例如 https://api.openai.com/v1。</div>
+                  <div className="ai-hint">{canonical.dialect === 'ollama_native' ? 'Ollama Native 請填寫伺服器基礎網址，系統自動呼叫 /api/chat 或 /api/embed。' : '請填寫完整 HTTP(S) 基礎網址，例如 https://api.openai.com/v1。'}</div>
                 </div>
                 <div className="ai-field">
                   <label htmlFor="ai-conn-auth">驗證方式</label>
@@ -294,13 +323,37 @@ export function GeneralForm({
                     id="ai-conn-auth"
                     className="ai-select"
                     disabled={readOnly || isHttp}
-                    value={isHttp ? '' : (typeof canonical.auth === 'string' ? canonical.auth : '')}
-                    onChange={e => setField('auth', e.target.value || undefined)}
+                    value={isHttp ? 'none' : (typeof canonical.auth === 'string' ? canonical.auth : '')}
+                    onChange={e => {
+                      const nextAuth = e.target.value || undefined;
+                      let next = updateCanonicalField(draft, 'auth', nextAuth);
+                      if (nextAuth !== 'api_key_header' && 'auth_header_name' in next.canonical) {
+                        next = updateCanonicalField(next, 'auth_header_name', undefined);
+                      }
+                      onDraftChange(next);
+                    }}
                   >
-                    <option value="">{isHttp ? '無驗證（HTTP）' : '（未設定）'}</option>
-                    {!isHttp && AUTH_OPTIONS.map(([val, lbl]) => <option key={val} value={val} disabled={val !== 'bearer'}>{lbl}{val !== 'bearer' ? '（執行器未支援）' : ''}</option>)}
+                    <option value={isHttp ? 'none' : ''}>{isHttp ? '無驗證（HTTP）' : '（未設定）'}</option>
+                    {!isHttp && AUTH_OPTIONS.map(([val, lbl]) => <option key={val} value={val}>{lbl}</option>)}
                   </select>
                 </div>
+                {!isHttp && canonical.auth === 'api_key_header' && (
+                  <div className="ai-field">
+                    <label htmlFor="ai-conn-auth-header">API Key Header 名稱</label>
+                    <input
+                      id="ai-conn-auth-header"
+                      className="ai-input"
+                      type="text"
+                      maxLength={64}
+                      spellCheck={false}
+                      readOnly={readOnly}
+                      placeholder="例如 x-api-key"
+                      value={typeof canonical.auth_header_name === 'string' ? canonical.auth_header_name : ''}
+                      onChange={e => setField('auth_header_name', e.target.value || undefined)}
+                    />
+                    <div className="ai-hint">不可使用 Authorization、Host、Cookie、X-Forwarded-* 或 Sec-* 等受保留標頭。</div>
+                  </div>
+                )}
                 <div className="ai-field">
                   <label htmlFor="ai-conn-protocol">傳輸協定</label>
                   <select
@@ -308,7 +361,17 @@ export function GeneralForm({
                     className="ai-select"
                     disabled={readOnly}
                     value={typeof canonical.protocol === 'string' ? canonical.protocol : 'https-json'}
-                    onChange={e => setField('protocol', e.target.value)}
+                    onChange={e => {
+                      const nextProto = e.target.value;
+                      let next = updateCanonicalField(draft, 'protocol', nextProto);
+                      if (nextProto === 'http-json') {
+                        next = updateCanonicalField(next, 'auth', 'none');
+                        next = updateCanonicalField(next, 'auth_header_name', undefined);
+                      } else if (next.canonical.auth === 'none') {
+                        next = updateCanonicalField(next, 'auth', 'bearer');
+                      }
+                      onDraftChange(next);
+                    }}
                   >
                     {PROTOCOL_OPTIONS.map(([val, lbl]) => <option key={val} value={val}>{lbl}</option>)}
                   </select>
@@ -462,15 +525,23 @@ export function GeneralForm({
                 <div className="ai-field-grid">
                   <div className="ai-field">
                     <label htmlFor="ai-profile-contract">Workflow contract</label>
-                    <input
+                    <select
                       id="ai-profile-contract"
-                      className="ai-input"
-                      type="text"
-                      readOnly={readOnly}
-                      placeholder="vision_analysis"
-                      value={typeof canonical.workflow_contract === 'string' ? canonical.workflow_contract : ''}
-                      onChange={e => setField('workflow_contract', e.target.value || undefined)}
-                    />
+                      className="ai-select"
+                      disabled={readOnly}
+                      value={typeof canonical.workflow_contract === 'string' ? canonical.workflow_contract : 'analysis'}
+                      onChange={e => {
+                        const nextContract = e.target.value;
+                        let next = updateCanonicalField(draft, 'workflow_contract', nextContract);
+                        if (nextContract !== 'search' && 'search_config' in next.canonical) {
+                          next = updateCanonicalField(next, 'search_config', undefined);
+                        }
+                        onDraftChange(next);
+                      }}
+                    >
+                      <option value="analysis">analysis（圖片分析）</option>
+                      <option value="search">search（搜尋與 Rerank）</option>
+                    </select>
                   </div>
                   <div className="ai-field">
                     <label htmlFor="ai-profile-version">Workflow version</label>

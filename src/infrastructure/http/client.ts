@@ -43,6 +43,7 @@ export function bindRuntimeNamespace(id: string | undefined): void {
 export type AuthTransportOptions = Readonly<{
   credentials?: 'omit' | 'same-origin';
   getCsrfToken?: () => string | null;
+  onUnauthorized?: () => void;
 }>;
 export function apiPath(path: string, query?: Query): string {
   if (!/^(?:\/v1\/[A-Za-z0-9/._-]+|\/core\/v1\/[A-Za-z0-9/._-]+|\/auth\/(?:session|logout|refresh)|\/health\/(?:live|ready))$/.test(path) || path.includes('//') || path.split('/').some(s=>s==='.'||s==='..'))
@@ -76,6 +77,8 @@ const backendMessages: Readonly<Record<string, string>> = Object.freeze({
   credential_policy_denied: 'OpenBao 拒絕憑證操作。請管理員確認此 Connection 路徑的 workload 政策。',
   credential_not_found: '此連線尚無可查詢的憑證版本。',
   credential_metadata_unavailable: '目前無法確認憑證版本，請檢查 Security 服務。',
+  credential_version_conflict: '憑證版本已更新（CAS 衝突），請先重新整理版本再重試。',
+  core_token_expired: 'Core 授權已過期，請重新登入或更新工作階段。',
   credential_broker_unavailable: '憑證寫入服務尚未就緒。',
   credential_write_failed: '憑證寫入結果未確認，請先查詢版本再決定是否重送。',
   credential_revoke_failed: '無法確認憑證撤銷結果，請先查詢版本。',
@@ -160,6 +163,9 @@ export function createHttpClient(request: typeof fetch = fetch, auth: AuthTransp
       throw new AppError('offline', '無法連線至本機 API。', true);
     }
     if (!response.ok) {
+      if (response.status === 401 && !path.startsWith('/auth/')) {
+        auth.onUnauthorized?.();
+      }
       throw responseError(response.status, await errorPayload(response), method !== 'GET' && response.status >= 500);
     }
     if(response.status===204&&method==='DELETE'&&/^\/v1\/ai\/(connections|models|profiles|strategies)\/[a-z0-9._-]+$/.test(path))return null;

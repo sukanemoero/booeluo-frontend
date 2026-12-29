@@ -38,6 +38,13 @@ export type VerifiedAccessToken = Readonly<{
   exp: number;
   iat: number | null;
 }>;
+export type VerifiedLogoutToken = Readonly<{
+  sub: string | null;
+  sid: string | null;
+  jti: string;
+  iss: string;
+  iat: number;
+}>;
 export interface JwksResolver {
   getKey(kid: string): Promise<KeyObject>;
 }
@@ -252,4 +259,43 @@ export async function verifyAccessToken(
     exp,
     iat,
   };
+}
+
+/** Verify an OIDC Back-Channel Logout 1.0 RS256 logout_token.
+ * Rejects ID/access tokens (forbids nonce), requires backchannel-logout event,
+ * jti, and at least one of sid or sub. */
+export async function verifyLogoutToken(
+  token: string,
+  jwks: JwksResolver,
+  expected: { issuer: string; clientId: string; nowSec?: number; clockSkewSec?: number },
+): Promise<VerifiedLogoutToken> {
+  const { header, payload } = await verifyRs256Signature(token, jwks);
+  const typ = typeof header.typ === 'string' ? header.typ.toLowerCase() : null;
+  if (typ !== null && typ !== 'jwt' && typ !== 'logout+jwt' && typ !== 'application/logout+jwt') {
+    throw new JwtVerificationError('logout_token_type_invalid');
+  }
+  if (payload.nonce !== undefined) throw new JwtVerificationError('logout_token_nonce_forbidden');
+  const nowSec = expected.nowSec ?? Math.floor(Date.now() / 1000);
+  const skew = expected.clockSkewSec ?? defaultClockSkewSec;
+  if (payload.iss !== expected.issuer) throw new JwtVerificationError('jwt_issuer_mismatch');
+  const aud = typeof payload.aud === 'string' ? [payload.aud]
+    : Array.isArray(payload.aud) && payload.aud.every((v): v is string => typeof v === 'string' && v.length > 0) ? payload.aud
+    : null;
+  if (!aud || !aud.includes(expected.clientId)) throw new JwtVerificationError('jwt_audience_mismatch');
+  const events = payload.events;
+  if (!events || typeof events !== 'object' || Array.isArray(events) || !Object.hasOwn(events, 'http://schemas.openid.net/event/backchannel-logout')) {
+    throw new JwtVerificationError('logout_token_events_invalid');
+  }
+  if (typeof payload.iat !== 'number' || !Number.isFinite(payload.iat) || payload.iat > nowSec + skew || nowSec - payload.iat > 300 + skew) {
+    throw new JwtVerificationError('jwt_iat_invalid');
+  }
+  if (payload.exp !== undefined && (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp) || payload.exp <= nowSec - skew)) {
+    throw new JwtVerificationError('jwt_expired');
+  }
+  const jti = optionalText(payload.jti, 128);
+  if (!jti) throw new JwtVerificationError('logout_token_jti_missing');
+  const sub = optionalText(payload.sub, 255);
+  const sid = optionalText(payload.sid, 128);
+  if (!sub && !sid) throw new JwtVerificationError('logout_token_target_missing');
+  return { sub, sid, jti, iss: expected.issuer, iat: Math.floor(payload.iat) };
 }

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { normalizeBrowserUrl, normalizeServiceUrl, type TlsMaterial } from '../transport/endpoint.ts';
 import { requestUpstreamJson } from '../transport/http.ts';
-import { RemoteJwksCache, verifyAccessToken, verifyIdToken, type JwksResolver } from './jwt.ts';
+import { RemoteJwksCache, verifyAccessToken, verifyIdToken, verifyLogoutToken, type JwksResolver } from './jwt.ts';
 import { BffSessionStore, type AudienceToken, type SessionRecord } from './session.ts';
 
 export class OidcError extends Error {
@@ -62,6 +62,7 @@ export class OidcBffClient {
   private cachedEndpoints: { endpoints: OidcEndpoints; expiresAtMs: number } | null = null;
   private jwksCache: JwksResolver | null = null;
   private readonly refreshInflight = new Map<string, Promise<SessionRecord | null>>();
+  private readonly seenLogoutJtis = new Map<string, number>();
 
   constructor(config: OidcClientConfig, store: BffSessionStore, now: () => number = () => Date.now()) {
     this.config = config;
@@ -290,7 +291,7 @@ export class OidcBffClient {
       }).catch((err: unknown) => {
         throw new OidcError(err instanceof Error && 'code' in err ? String((err as { code: unknown }).code) : 'access_token_invalid', 401);
       });
-      if (verifiedId.sub !== session.user.sub || (verifiedBackend.sub !== null && verifiedBackend.sub !== session.user.sub)) {
+      if (verifiedId.sub !== session.user.sub || verifiedBackend.sub !== session.user.sub) {
         throw new OidcError('token_subject_mismatch', 401);
       }
       if ((session.user.sid ?? null) !== (verifiedId.sid ?? null)) {
@@ -321,7 +322,7 @@ export class OidcBffClient {
     }).catch((err: unknown) => {
       throw new OidcError(err instanceof Error && 'code' in err ? String((err as { code: unknown }).code) : 'access_token_invalid', 401);
     });
-    if (verifiedAccess.sub !== null && verifiedAccess.sub !== verifiedId.sub) {
+    if (verifiedAccess.sub !== verifiedId.sub) {
       throw new OidcError('token_subject_mismatch', 401);
     }
     const coreToken: AudienceToken = {
@@ -378,7 +379,7 @@ export class OidcBffClient {
           nowSec: Math.floor(this.now() / 1000),
           maxLifetimeSec: 300,
         });
-        if (verifiedBackend.sub !== null && verifiedBackend.sub !== session.user.sub) {
+        if (verifiedBackend.sub !== session.user.sub || (verifiedBackend.sid !== null && session.user.sid && verifiedBackend.sid !== session.user.sid)) {
           session.backendToken = null;
           session.backendRefreshToken = null;
           return null;
@@ -435,7 +436,7 @@ export class OidcBffClient {
           nowSec: Math.floor(this.now() / 1000),
           maxLifetimeSec: 300,
         });
-        if (verifiedAccess.sub !== null && verifiedAccess.sub !== session.user.sub) {
+        if (verifiedAccess.sub !== session.user.sub || (verifiedAccess.sid !== null && session.user.sid && verifiedAccess.sid !== session.user.sid)) {
           this.store.deleteSession(session.id);
           return null;
         }
@@ -493,10 +494,40 @@ export class OidcBffClient {
       if (endpoints.endSessionEndpoint) {
         const end = new URL(endpoints.endSessionEndpoint.href);
         end.searchParams.set('client_id', this.config.clientId);
+        if (session?.idTokenHint) end.searchParams.set('id_token_hint', session.idTokenHint);
         if (this.config.postLogoutRedirectUri) end.searchParams.set('post_logout_redirect_uri', this.config.postLogoutRedirectUri);
         endSessionUrl = end.href;
       }
     } catch { /* Security outage must never block local logout. */ }
     return { clearCookieHeader, endSessionUrl };
+  }
+
+  /** OIDC Back-Channel Logout 1.0 receiver: verifies signed logout_token and
+   * revokes matching BFF sessions by sid/sub. */
+  async handleBackchannelLogout(logoutToken: string): Promise<number> {
+    const endpoints = await this.resolveEndpoints();
+    const jwks = this.jwksCache ?? new RemoteJwksCache(endpoints.jwksUri, this.tls, { now: this.now });
+    const nowMs = this.now();
+    const nowSec = Math.floor(nowMs / 1000);
+    const verified = await verifyLogoutToken(logoutToken, jwks, {
+      issuer: this.config.issuer,
+      clientId: this.config.clientId,
+      nowSec,
+    }).catch((err: unknown) => {
+      throw new OidcError(err instanceof Error && 'code' in err ? String((err as { code: unknown }).code) : 'logout_token_invalid', 400);
+    });
+    // Prune expired JTIs (keep 10 min window).
+    for (const [k, exp] of this.seenLogoutJtis) {
+      if (exp <= nowMs) this.seenLogoutJtis.delete(k);
+    }
+    if (this.seenLogoutJtis.has(verified.jti)) {
+      throw new OidcError('logout_token_replayed', 400);
+    }
+    if (this.seenLogoutJtis.size >= 4096) {
+      const oldest = this.seenLogoutJtis.keys().next().value;
+      if (oldest) this.seenLogoutJtis.delete(oldest);
+    }
+    this.seenLogoutJtis.set(verified.jti, nowMs + 600_000);
+    return this.store.deleteSessionsBySidOrSub(verified.sid, verified.sub);
   }
 }

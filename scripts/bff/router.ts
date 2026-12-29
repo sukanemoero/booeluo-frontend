@@ -191,7 +191,7 @@ export function createMultiServiceBff(
     const timeout = options.responseKind === 'events' ? 90_000 : options.bodyKind === 'upload' ? 180_000 : 30_000;
     const upstream = requestBackend(target.url, target.tls, { method: req.method, path: rawUrl, headers, timeout }, (reply) => {
       const status = reply.statusCode ?? 502;
-      if (options.managedAIResponseKind === 'empty' && status === 204) {
+      if (status === 204) {
         reply.resume();
         res.writeHead(204, { 'Cache-Control': 'no-store' });
         res.end();
@@ -350,16 +350,52 @@ export function createMultiServiceBff(
       return;
     }
 
+    if (pathname === '/auth/backchannel-logout' && method === 'POST') {
+      if (!oidc || !store) { fail(res, 503, 'auth_not_configured'); return; }
+      const ctype = (req.headers['content-type'] ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
+      if (ctype !== 'application/x-www-form-urlencoded') { fail(res, 415, 'unsupported_media_type'); return; }
+      const chunks: Buffer[] = [];
+      let total = 0;
+      let aborted = false;
+      req.on('data', (chunk: Buffer) => {
+        total += chunk.byteLength;
+        if (total > 16384) {
+          aborted = true;
+          fail(res, 413, 'body_too_large');
+          req.destroy();
+          return;
+        }
+        chunks.push(chunk);
+      });
+      req.on('end', () => {
+        if (aborted) return;
+        const form = new URLSearchParams(Buffer.concat(chunks).toString('utf8'));
+        const logoutToken = form.get('logout_token');
+        if (!logoutToken) { fail(res, 400, 'logout_token_missing'); return; }
+        void oidc.handleBackchannelLogout(logoutToken).then(() => {
+          sendJson(res, 200, { ok: true });
+        }).catch((error: unknown) => {
+          const code = error instanceof OidcError ? error.code : 'logout_token_invalid';
+          const status = error instanceof OidcError ? error.status : 400;
+          fail(res, status, code);
+        });
+      });
+      return;
+    }
+
     if (pathname === '/auth/refresh' && method === 'POST') {
       if (!isAllowedBffOrigin(req, config.publicOrigin)) { fail(res, 403, 'origin_not_allowed'); return; }
       if (!oidc || !store) { fail(res, 503, 'auth_not_configured'); return; }
       const session = store.getSession(req.headers.cookie, false);
       if (!session) { fail(res, 401, 'unauthenticated', { 'Set-Cookie': store.clearSessionCookieHeader() }); return; }
       if (!requireCsrf(req, session)) { fail(res, 403, 'csrf_invalid'); return; }
-      void oidc.refreshCoreToken(session).then(updated => {
+      void oidc.refreshCoreToken(session).then(async updated => {
         if (!updated) {
           fail(res, 401, 'session_expired', { 'Set-Cookie': store.clearSessionCookieHeader() });
           return;
+        }
+        if (config.oidc?.backendAudience && updated.backendRefreshToken) {
+          await oidc.refreshBackendToken(updated).catch(() => { /* Keep valid Core session intact on transient Backend refresh failure. */ });
         }
         sendJson(res, 200, store.summarize(updated, 'ready', true));
       }).catch((error: unknown) => {
@@ -505,21 +541,26 @@ export function createMultiServiceBff(
     const requiresCore = credentialRoute || snapshotRoute ||
       route.operation === 'profile-apply' || route.operation === 'native-media-link' ||
       route.operation === 'core-runtime-status' || route.operation === 'core-runtime-probe' ||
-      route.operation === 'native-similar';
+      route.operation === 'native-similar' || route.operation === 'core-search' || route.operation === 'core-graph';
     const forwardWithBackendToken = (activeSession: SessionRecord) => {
       const token = store.getServiceToken(activeSession, 'backend');
       if (!token) {
         fail(res, config.oidc?.backendAudience ? 401 : 503, config.oidc?.backendAudience ? 'backend_token_unavailable' : 'backend_audience_unavailable');
         return;
       }
+      if ((route.operation === 'budget-admin-read' || route.operation === 'budget-admin-write') && !token.scopes.includes('backend.jobs.admin')) {
+        fail(res, 403, 'insufficient_scope');
+        return;
+      }
       const extraHeaders: Record<string, string> = { ...body.headers };
-      if (route.operation === 'profile-apply' || route.operation === 'native-media-link' || route.operation === 'core-runtime-status' || route.operation === 'core-runtime-probe' || route.operation === 'native-similar') {
+      if (route.operation === 'profile-apply' || route.operation === 'native-media-link' || route.operation === 'core-runtime-status' || route.operation === 'core-runtime-probe' || route.operation === 'native-similar' || route.operation === 'core-search' || route.operation === 'core-graph') {
         const coreTok = store.getServiceToken(activeSession, 'core');
         if (!coreTok) { fail(res, 401, 'core_token_unavailable'); return; }
-        const coreScope = route.operation === 'native-media-link' ? 'core.library.read' : 'core.registry.use';
-        const backendAllowed = token.scopes.includes('backend.jobs.write') ||
-          (((route.operation === 'native-media-link' || route.operation === 'core-runtime-status') && method === 'GET' || route.operation === 'native-similar') && token.scopes.includes('backend.jobs.read'));
-        if (!coreTok.scopes.includes(coreScope) || (route.operation==='native-similar'&&!coreTok.scopes.includes('core.library.read')) || !backendAllowed) {
+        const coreScope = route.operation === 'native-media-link' || route.operation === 'core-graph' ? 'core.library.read' : 'core.registry.use';
+        const readRoute = ((route.operation === 'native-media-link' || route.operation === 'core-runtime-status') && method === 'GET') || route.operation === 'native-similar' || route.operation === 'core-search' || route.operation === 'core-graph';
+        const backendAllowed = token.scopes.includes('backend.jobs.write') || (readRoute && token.scopes.includes('backend.jobs.read'));
+        const needsLibraryRead = route.operation === 'native-similar' || route.operation === 'core-search';
+        if (!coreTok.scopes.includes(coreScope) || (needsLibraryRead && !coreTok.scopes.includes('core.library.read')) || !backendAllowed) {
           fail(res, 403, 'insufficient_scope'); return;
         }
         // Both credentials are taken from this same verified server-side
@@ -556,7 +597,7 @@ export function createMultiServiceBff(
       }
       if (!activeSession.coreRefreshToken) { fail(res, 401, 'core_token_unavailable'); return; }
       void oidc.refreshCoreToken(activeSession).then(refreshed => {
-        if (!refreshed) { fail(res, 401, 'core_token_unavailable'); return; }
+        if (!refreshed) { fail(res, 401, 'session_expired', { 'Set-Cookie': store.clearSessionCookieHeader() }); return; }
         forwardWithBackendToken(refreshed);
       }).catch(() => fail(res, 503, 'security_unavailable'));
     };

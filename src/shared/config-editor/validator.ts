@@ -5,11 +5,31 @@ export type ValidateConfigOptions = Readonly<{ allowPendingCredentialRef?: boole
 
 const SECRET_KEYS = new Set(['api_key', 'secret', 'password', 'private_key', 'client_key', 'token', 'pem', 'authorization']);
 
+const FORBIDDEN_AUTH_HEADERS = new Set([
+  'authorization', 'proxy-authorization', 'host', 'cookie', 'set-cookie',
+  'content-length', 'transfer-encoding', 'connection', 'upgrade', 'te', 'trailer',
+  'keep-alive', 'proxy-connection', 'forwarded', 'x-forwarded-for', 'x-forwarded-host',
+  'x-forwarded-proto', 'x-real-ip', 'x-csrf-token', 'x-core-delegation-token',
+  'x-core-bearer-token', 'x-core-resource-id', 'origin', 'referer', 'content-type',
+  'accept', 'accept-encoding', 'user-agent',
+]);
+
+export function validateAuthHeaderName(raw: unknown): string | null {
+  if (typeof raw !== 'string') return 'auth_header_name must be a non-empty ASCII HTTP header name.';
+  if (raw.length < 1 || raw.length > 64) return 'auth_header_name must be between 1 and 64 characters.';
+  if (!/^[A-Za-z0-9-]+$/.test(raw)) return 'auth_header_name may only contain ASCII letters, digits, and hyphens.';
+  const lower = raw.toLowerCase();
+  if (FORBIDDEN_AUTH_HEADERS.has(lower) || lower.startsWith('sec-') || lower.startsWith('proxy-') || lower.startsWith('x-forwarded-') || lower.startsWith('x-core-')) {
+    return `auth_header_name "${raw}" is forbidden.`;
+  }
+  return null;
+}
+
 const ALLOWED_KEYS: Record<ConfigResourceKind, ReadonlySet<string>> = {
   connection: new Set([
     'schema_version', 'protocol', 'endpoint', 'credential_ref', 'credential_version',
-    'provider', 'dialect', 'auth', 'tls_policy_ref', 'tls_ca_ref', 'tls_client_cert_ref',
-    'tls_client_key_ref', 'tls_policy_version', 'endpoint_policy',
+    'provider', 'dialect', 'auth', 'auth_header_name', 'tls_policy_ref', 'tls_ca_ref',
+    'tls_client_cert_ref', 'tls_client_key_ref', 'tls_policy_version', 'endpoint_policy',
     'connect_timeout_seconds', 'read_timeout_seconds', 'max_request_bytes',
     'rate_limit_rpm', 'max_concurrency', 'budget_usd_daily', 'zero_data_retention',
     'routing', 'capabilities', 'enabled',
@@ -18,17 +38,22 @@ const ALLOWED_KEYS: Record<ConfigResourceKind, ReadonlySet<string>> = {
     'schema_version', 'model_code', 'display_name', 'upstream_revision',
     'capabilities', 'modalities', 'embedding_dimensions', 'context_window',
     'max_output_tokens', 'default_params', 'pricing', 'vector_space_id',
-    'preprocessing_version', 'content_rating_contract', 'routing',
+    'preprocessing_version', 'content_rating_contract', 'routing', 'truncate',
   ]),
-  profile: new Set(['schema_version', 'workflow_contract', 'workflow_version', 'overrides']),
+  profile: new Set(['schema_version', 'workflow_contract', 'workflow_version', 'overrides', 'search_config']),
   strategy: new Set([
     'semantics_version', 'timeout_seconds', 'max_attempts', 'selection',
     'retry_backoff_ms', 'max_concurrency', 'budget_tokens',
   ]),
 };
 
-function scanSecrets(obj: Record<string, unknown>, basePath: string, diags: ConfigDiagnostic[]): void {
-  for (const [k, v] of Object.entries(obj)) {
+function scanSecrets(val: unknown, basePath: string, diags: ConfigDiagnostic[]): void {
+  if (Array.isArray(val)) {
+    val.forEach((item, idx) => scanSecrets(item, `${basePath === '/' ? '' : basePath}/${idx}`, diags));
+    return;
+  }
+  if (!val || typeof val !== 'object') return;
+  for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
     const p = `${basePath === '/' ? '' : basePath}/${k}`;
     if (SECRET_KEYS.has(k.toLowerCase())) {
       diags.push({
@@ -38,9 +63,7 @@ function scanSecrets(obj: Record<string, unknown>, basePath: string, diags: Conf
         path: p,
       });
     }
-    if (v && typeof v === 'object' && !Array.isArray(v)) {
-      scanSecrets(v as Record<string, unknown>, p, diags);
-    }
+    scanSecrets(v, p, diags);
   }
 }
 
@@ -72,6 +95,53 @@ function validateRouting(value: unknown, diags: ConfigDiagnostic[]): void {
   if ('data_collection' in value && value.data_collection !== 'deny') error('/data_collection', 'Only deny is supported.');
 }
 
+function validateSearchConfig(value: unknown, diags: ConfigDiagnostic[]): void {
+  const err = (field: string, message: string) => diags.push({ severity: 'error', code: 'invalid_search_config', path: '/search_config' + field, message });
+  if (!isRecord(value)) {
+    err('', 'search_config must be an object.');
+    return;
+  }
+  for (const key of Object.keys(value)) {
+    if (!['target_representation', 'query_modalities', 'default_top_k', 'rerank'].includes(key)) {
+      err('/' + key, `Unknown search_config field "${key}".`);
+    }
+  }
+  if ('target_representation' in value && !['embedding', 'enriched_embedding', 'text_embedding'].includes(String(value.target_representation))) {
+    err('/target_representation', 'target_representation must be embedding, enriched_embedding, or text_embedding.');
+  }
+  if ('query_modalities' in value) {
+    if (!Array.isArray(value.query_modalities) || value.query_modalities.length < 1 ||
+      value.query_modalities.some(m => !['text', 'image', 'stored_vector'].includes(String(m))) ||
+      new Set(value.query_modalities).size !== value.query_modalities.length) {
+      err('/query_modalities', 'query_modalities must be a non-empty unique list of text, image, or stored_vector.');
+    }
+  }
+  if ('default_top_k' in value && !isIntIn(value.default_top_k, 1, 100)) {
+    err('/default_top_k', 'default_top_k must be an integer between 1 and 100.');
+  }
+  if ('rerank' in value) {
+    const r = value.rerank;
+    if (!isRecord(r)) {
+      err('/rerank', 'rerank must be an object.');
+    } else {
+      for (const k of Object.keys(r)) {
+        if (!['enabled', 'candidate_limit', 'return_limit', 'failure_policy'].includes(k)) {
+          err('/rerank/' + k, `Unknown rerank field "${k}".`);
+        }
+      }
+      if ('enabled' in r && typeof r.enabled !== 'boolean') err('/rerank/enabled', 'enabled must be boolean.');
+      if ('candidate_limit' in r && !isIntIn(r.candidate_limit, 1, 100)) err('/rerank/candidate_limit', 'candidate_limit must be 1..100.');
+      if ('return_limit' in r && !isIntIn(r.return_limit, 1, 100)) err('/rerank/return_limit', 'return_limit must be 1..100.');
+      if (typeof r.candidate_limit === 'number' && typeof r.return_limit === 'number' && r.return_limit > r.candidate_limit) {
+        err('/rerank/return_limit', 'return_limit cannot exceed candidate_limit.');
+      }
+      if ('failure_policy' in r && !['required', 'optional'].includes(String(r.failure_policy))) {
+        err('/rerank/failure_policy', 'failure_policy must be required or optional.');
+      }
+    }
+  }
+}
+
 export function validateConfig(kind: ConfigResourceKind, settings: Record<string, unknown>, options: ValidateConfigOptions = {}): readonly ConfigDiagnostic[] {
   const diags: ConfigDiagnostic[] = [];
   scanSecrets(settings, '/', diags);
@@ -93,8 +163,11 @@ export function validateConfig(kind: ConfigResourceKind, settings: Record<string
   }
 
   if (kind === 'connection') {
-    if (isRecord(settings.routing) && Object.keys(settings.routing).length > 0 && settings.provider !== 'openrouter') {
+    if ('routing' in settings && settings.provider !== 'openrouter') {
       diags.push({ severity: 'error', code: 'unsupported_routing', path: '/routing', message: 'Provider routing requires OpenRouter.' });
+    }
+    if (settings.provider === 'openrouter' && settings.zero_data_retention === true && isRecord(settings.routing) && settings.routing.zdr === false) {
+      diags.push({ severity: 'error', code: 'invalid_routing', path: '/routing/zdr', message: 'routing.zdr=false contradicts zero_data_retention=true.' });
     }
     if (settings.dialect !== undefined && settings.dialect !== 'openai_v1' && settings.dialect !== 'ollama_native') {
       diags.push({ severity: 'error', code: 'unsupported_adapter', path: '/dialect', message: 'Supported execution dialects are openai_v1 and ollama_native.' });
@@ -103,19 +176,37 @@ export function validateConfig(kind: ConfigResourceKind, settings: Record<string
       if (settings.provider !== 'ollama') {
         diags.push({ severity: 'error', code: 'unsupported_adapter', path: '/provider', message: 'ollama_native requires provider=ollama.' });
       }
-      if (typeof settings.endpoint === 'string' && /\/(?:api|v[0-9]+)\/?$/.test(settings.endpoint)) {
+      if (typeof settings.endpoint === 'string' && /\/(?:api(?:\/.*)?|v[0-9]+(?:\/.*)?)$/i.test(settings.endpoint.replace(/\/+$/, ''))) {
         diags.push({ severity: 'error', code: 'unsupported_adapter', path: '/endpoint', message: 'Ollama Native uses the base URL without /api or /v1; the adapter appends /api/chat or /api/embed.' });
       }
-      if (Array.isArray(settings.capabilities) && settings.capabilities.some(c => !['chat', 'vision', 'embeddings', 'content_rating', 'regions'].includes(c))) {
+      if (Array.isArray(settings.capabilities) && settings.capabilities.some(c => !['chat', 'vision', 'embeddings', 'content_rating', 'regions'].includes(String(c)))) {
         diags.push({ severity: 'error', code: 'unsupported_adapter', path: '/capabilities', message: 'Ollama Native supports structured chat and text embeddings, not reranking, audio or image generation.' });
       }
-    }
-    if (settings.auth !== undefined && settings.auth !== 'bearer') {
-      diags.push({ severity: 'error', code: 'unsupported_adapter', path: '/auth', message: 'Only bearer authentication is implemented by the integrated adapter.' });
     }
     const proto = settings.protocol;
     if (proto !== 'https-json' && proto !== 'http-json') {
       diags.push({ severity: 'error', code: 'invalid_enum', message: 'protocol must be "https-json" (or policy-approved "http-json").', path: '/protocol' });
+    }
+    if (proto === 'http-json') {
+      if (settings.auth !== undefined && settings.auth !== 'none') {
+        diags.push({ severity: 'error', code: 'insecure_http', path: '/auth', message: 'http-json cannot carry bearer or API key authentication.' });
+      }
+      if ('auth_header_name' in settings) {
+        diags.push({ severity: 'error', code: 'insecure_http', path: '/auth_header_name', message: 'http-json cannot specify auth_header_name.' });
+      }
+      if (settings.endpoint_policy === 'public') {
+        diags.push({ severity: 'error', code: 'insecure_http', path: '/endpoint_policy', message: 'http-json cannot use public endpoint_policy.' });
+      }
+    } else {
+      if (settings.auth !== undefined && settings.auth !== 'bearer' && settings.auth !== 'api_key_header') {
+        diags.push({ severity: 'error', code: 'unsupported_adapter', path: '/auth', message: 'Supported authentication modes for HTTPS are bearer and api_key_header.' });
+      }
+      if (settings.auth === 'api_key_header') {
+        const hdrErr = validateAuthHeaderName(settings.auth_header_name);
+        if (hdrErr) diags.push({ severity: 'error', code: 'invalid_auth_header', path: '/auth_header_name', message: hdrErr });
+      } else if ('auth_header_name' in settings && settings.auth_header_name !== undefined && settings.auth_header_name !== '') {
+        diags.push({ severity: 'error', code: 'unexpected_auth_header', path: '/auth_header_name', message: 'auth_header_name is only allowed when auth is api_key_header.' });
+      }
     }
     if (typeof settings.endpoint !== 'string' || !/^https?:\/\/.+/.test(settings.endpoint)) {
       diags.push({ severity: 'error', code: 'invalid_type', message: 'endpoint must be an absolute http(s) URL.', path: '/endpoint' });
@@ -158,6 +249,15 @@ export function validateConfig(kind: ConfigResourceKind, settings: Record<string
     if ('connect_timeout_seconds' in settings && !isIntIn(settings.connect_timeout_seconds, 1, 30)) {
       diags.push({ severity: 'error', code: 'range', message: 'connect_timeout_seconds must be an integer between 1 and 30.', path: '/connect_timeout_seconds' });
     }
+    if ('max_request_bytes' in settings && !isIntIn(settings.max_request_bytes, 1024, 16_777_216)) {
+      diags.push({ severity: 'error', code: 'range', message: 'max_request_bytes must be between 1024 and 16777216.', path: '/max_request_bytes' });
+    }
+    if ('rate_limit_rpm' in settings && !isIntIn(settings.rate_limit_rpm, 1, 100_000)) {
+      diags.push({ severity: 'error', code: 'range', message: 'rate_limit_rpm must be between 1 and 100000.', path: '/rate_limit_rpm' });
+    }
+    if ('max_concurrency' in settings && !isIntIn(settings.max_concurrency, 1, 256)) {
+      diags.push({ severity: 'error', code: 'range', message: 'max_concurrency must be between 1 and 256.', path: '/max_concurrency' });
+    }
     if ('credential_version' in settings && !isIntIn(settings.credential_version, 1, 1_000_000)) {
       diags.push({ severity: 'error', code: 'range', message: 'credential_version must be an integer >= 1.', path: '/credential_version' });
     }
@@ -171,29 +271,79 @@ export function validateConfig(kind: ConfigResourceKind, settings: Record<string
     if ('context_window' in settings && !isIntIn(settings.context_window, 1, 1_048_576)) {
       diags.push({ severity: 'error', code: 'range', message: 'context_window must be an integer between 1 and 1048576.', path: '/context_window' });
     }
+    if ('max_output_tokens' in settings && !isIntIn(settings.max_output_tokens, 1, 1_048_576)) {
+      diags.push({ severity: 'error', code: 'range', message: 'max_output_tokens must be an integer between 1 and 1048576.', path: '/max_output_tokens' });
+    }
+    if ('embedding_dimensions' in settings && !isIntIn(settings.embedding_dimensions, 1, 65536)) {
+      diags.push({ severity: 'error', code: 'range', message: 'embedding_dimensions must be an integer between 1 and 65536.', path: '/embedding_dimensions' });
+    }
+    if ('truncate' in settings && typeof settings.truncate !== 'boolean') {
+      diags.push({ severity: 'error', code: 'invalid_type', message: 'truncate must be boolean.', path: '/truncate' });
+    }
+    for (const strKey of ['vector_space_id', 'preprocessing_version', 'content_rating_contract'] as const) {
+      if (strKey in settings) {
+        const sv = settings[strKey];
+        if (typeof sv !== 'string' || sv.trim().length === 0 || sv.length > 120) {
+          diags.push({ severity: 'error', code: 'invalid_format', path: '/' + strKey, message: `${strKey} must be a non-empty string (<= 120 chars).` });
+        }
+      }
+    }
     if ('default_params' in settings) {
       const params = settings.default_params;
       if (!isRecord(params)) diags.push({ severity: 'error', code: 'invalid_type', path: '/default_params', message: 'Expected an object.' });
       else {
         for (const [key, value] of Object.entries(params)) {
-          const ok = key === 'temperature' ? typeof value === 'number' && value >= 0 && value <= 2
-            : key === 'top_p' ? typeof value === 'number' && value > 0 && value <= 1
+          const ok = key === 'temperature' ? typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 2
+            : key === 'top_p' ? typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= 1
               : key === 'max_output_tokens' && isIntIn(value, 1, 1_048_576);
           if (!ok) diags.push({ severity: 'error', code: 'invalid_parameter', path: '/default_params/' + key, message: 'Unsupported parameter or value outside its bounds.' });
+        }
+        if (typeof params.max_output_tokens === 'number' && typeof settings.max_output_tokens === 'number' && params.max_output_tokens > settings.max_output_tokens) {
+          diags.push({ severity: 'error', code: 'range', path: '/default_params/max_output_tokens', message: 'default_params.max_output_tokens cannot exceed model max_output_tokens.' });
         }
       }
     }
     if ('pricing' in settings) {
       const pricing = settings.pricing;
-      if (!isRecord(pricing)) diags.push({ severity: 'error', code: 'invalid_type', path: '/pricing', message: 'Expected an object.' });
-      else {
+      if (!isRecord(pricing) || Object.keys(pricing).length === 0) {
+        diags.push({ severity: 'error', code: 'invalid_price', path: '/pricing', message: 'pricing must be a non-empty object.' });
+      } else {
+        let hasNumericRate = false;
         for (const [key, value] of Object.entries(pricing)) {
-          const ok = ['input_per_1m_usd', 'output_per_1m_usd', 'image_per_1m_usd'].includes(key)
-            ? typeof value === 'number' && value >= 0 && value <= 10000
-            : key === 'currency' ? typeof value === 'string' && value.length >= 3 && value.length <= 8
-              : key === 'provenance' && typeof value === 'string' && value.length >= 1 && value.length <= 120;
-          if (!ok) diags.push({ severity: 'error', code: 'invalid_price', path: '/pricing/' + key, message: 'Unknown pricing field or invalid value.' });
+          if (['input_per_1m_usd', 'output_per_1m_usd', 'image_per_1m_usd', 'request_usd'].includes(key)) {
+            if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 10000) {
+              diags.push({ severity: 'error', code: 'invalid_price', path: '/pricing/' + key, message: 'Invalid USD rate.' });
+            } else {
+              hasNumericRate = true;
+            }
+          } else if (key === 'currency') {
+            if (value !== 'USD') diags.push({ severity: 'error', code: 'invalid_price', path: '/pricing/currency', message: 'Only USD currency is supported.' });
+          } else if (key === 'provenance') {
+            if (typeof value !== 'string' || value.trim().length === 0 || value.length > 120) {
+              diags.push({ severity: 'error', code: 'invalid_price', path: '/pricing/provenance', message: 'Invalid provenance.' });
+            }
+          } else {
+            diags.push({ severity: 'error', code: 'invalid_price', path: '/pricing/' + key, message: 'Unknown pricing field.' });
+          }
         }
+        if (!hasNumericRate) {
+          diags.push({ severity: 'error', code: 'invalid_price', path: '/pricing', message: 'pricing must include at least one numeric USD rate.' });
+        }
+      }
+    }
+  } else if (kind === 'profile') {
+    const wc = settings.workflow_contract;
+    if (wc !== undefined && wc !== 'analysis' && wc !== 'search' && wc !== 'vision_analysis') {
+      diags.push({ severity: 'error', code: 'invalid_enum', path: '/workflow_contract', message: 'workflow_contract must be analysis or search.' });
+    }
+    if ('workflow_version' in settings && !isIntIn(settings.workflow_version, 1, 100)) {
+      diags.push({ severity: 'error', code: 'range', path: '/workflow_version', message: 'workflow_version must be between 1 and 100.' });
+    }
+    if ('search_config' in settings) {
+      if (wc !== 'search') {
+        diags.push({ severity: 'error', code: 'invalid_search_config', path: '/search_config', message: 'search_config is only allowed when workflow_contract is search.' });
+      } else {
+        validateSearchConfig(settings.search_config, diags);
       }
     }
   } else if (kind === 'strategy') {

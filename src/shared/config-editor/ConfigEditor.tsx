@@ -26,8 +26,9 @@ const SCHEMA_FIELDS: Record<ConfigResourceKind, readonly FieldDef[]> = {
   connection: [
     { key: 'protocol', label: '協定', type: 'enum', options: ['https-json', 'http-json'] },
     { key: 'provider', label: '供應商類型', type: 'enum', options: ['openai_compatible', 'openrouter', 'groq', 'litellm', 'ollama', 'vllm', 'custom'] },
-    { key: 'dialect', label: 'API 方言', type: 'enum', options: ['openai_v1', 'ollama_native', 'custom_json'] },
+    { key: 'dialect', label: 'API 方言', type: 'enum', options: ['openai_v1', 'ollama_native'] },
     { key: 'auth', label: '認證方式', type: 'enum', options: ['bearer', 'api_key_header'] },
+    { key: 'auth_header_name', label: 'API Key Header 名稱', type: 'string', placeholder: 'x-api-key' },
     { key: 'endpoint', label: 'Endpoint URL', type: 'string', placeholder: 'https://api.example.com/v1（Ollama Native 不加 /api 或 /v1）' },
     { key: 'endpoint_policy', label: '端點政策', type: 'enum', options: ['public', 'private_approved'] },
     { key: 'credential_ref', label: '憑證參照（唯讀/自動綁定）', type: 'string', placeholder: 'security:conn-name' },
@@ -38,7 +39,6 @@ const SCHEMA_FIELDS: Record<ConfigResourceKind, readonly FieldDef[]> = {
     { key: 'max_request_bytes', label: '最大請求大小（bytes）', type: 'integer', min: 1024, max: 16777216 },
     { key: 'rate_limit_rpm', label: '速率上限（RPM）', type: 'integer', min: 1, max: 100000 },
     { key: 'max_concurrency', label: '最大併發', type: 'integer', min: 1, max: 256 },
-    { key: 'budget_usd_daily', label: '每日預算上限（USD）', type: 'number', min: 0, max: 1000000 },
     { key: 'zero_data_retention', label: 'Zero Data Retention', type: 'boolean' },
     { key: 'enabled', label: '啟用連線', type: 'boolean' },
   ],

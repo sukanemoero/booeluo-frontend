@@ -5,17 +5,19 @@ import type { AuthController } from './contract.ts';
 /** Sidebar account / session control rendered when OIDC BFF authentication is enabled. */
 export function AuthStatusBar({ auth, returnTo }: { auth: AuthController; returnTo: string }) {
   const snap = useSyncExternalStore(auth.subscribe, auth.getSnapshot);
-  const securityBlocked = snap.securityState === 'unavailable';
-  const displayName = snap.user?.name ?? snap.user?.preferredUsername ?? snap.user?.sub ?? '未登入';
+  const securityBlocked = !snap.checking && snap.securityState === 'unavailable';
+  const displayName = snap.user?.name ?? snap.user?.preferredUsername ?? snap.user?.sub ?? (snap.checking ? '確認工作階段…' : '未登入');
   const initial = displayName.slice(0, 1).toUpperCase();
   return <div className="sidebar-bottom auth-sidebar-panel" data-testid="auth-status-bar">
     <span className="workspace-avatar" aria-hidden="true">{snap.authenticated ? initial : '?'}</span>
     <div className="auth-sidebar-body">
-      <strong>{snap.authenticated ? displayName : '尚未登入'}</strong>
+      <strong>{snap.authenticated ? displayName : snap.checking ? '確認工作階段中…' : '尚未登入'}</strong>
       <small>
-        {securityBlocked ? 'Security 無法連線（封鎖新登入）' : snap.authenticated
-          ? `Core ${snap.audiences.core.available ? '已授權' : '未就緒'} · Backend ${snap.audiences.backend.available ? '已授權' : '待契約'}`
-          : 'OIDC BFF 工作階段'}
+        {snap.checking && !snap.authenticated ? '正在檢查 OIDC 工作階段…'
+          : securityBlocked ? 'Security 無法連線（封鎖新登入）'
+          : snap.authenticated
+            ? `Core ${snap.audiences.core.available ? '已授權' : '未就緒'} · Backend ${snap.audiences.backend.available ? '已授權' : '待契約'}`
+            : 'OIDC BFF 工作階段'}
       </small>
       {snap.user?.acr && <Badge tone="neutral">{snap.user.acr}</Badge>}
       {snap.error && <small className="muted" role="status">{snap.error}</small>}
@@ -23,7 +25,9 @@ export function AuthStatusBar({ auth, returnTo }: { auth: AuthController; return
         {snap.authenticated ? <>
           <button type="button" className="button small-button" disabled={snap.checking || securityBlocked} onClick={() => { void auth.refresh(); }}>更新工作階段</button>
           <button type="button" className="button small-button" disabled={snap.checking} onClick={() => { void auth.logout(); }}>登出</button>
-        </> : securityBlocked ? (
+        </> : snap.checking ? (
+          <button type="button" className="button small-button" disabled aria-disabled="true">確認中…</button>
+        ) : securityBlocked ? (
           <button type="button" className="button small-button" disabled aria-disabled="true">登入暫不可用</button>
         ) : (
           <a className="button primary small-button" href={auth.loginHref(returnTo)}>登入</a>

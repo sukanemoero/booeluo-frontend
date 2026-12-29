@@ -19,11 +19,17 @@ import { createOfflineSystemAPI, createLiveSystemAPI, StatusController } from '.
 export function createScope(config: RuntimeConfig) {
   const bffAuth = config.dataSource.mode === 'live' && config.dataSource.bffAuth === true;
   let csrfReader: () => string | null = () => null;
+  let onUnauthorized: () => void = () => {};
   let clearSessionScopedState: () => void = () => {};
-  const authOptions: AuthTransportOptions = bffAuth ? { credentials: 'same-origin', getCsrfToken: () => csrfReader() } : { credentials: 'omit' };
+  const authOptions: AuthTransportOptions = bffAuth
+    ? { credentials: 'same-origin', getCsrfToken: () => csrfReader(), onUnauthorized: () => onUnauthorized() }
+    : { credentials: 'omit' };
   const http = config.dataSource.mode === 'live' ? createHttpClient(fetch, authOptions) : null;
   const auth = new AuthController(http && bffAuth ? createLiveAuthSessionAPI(http) : null, bffAuth, () => clearSessionScopedState());
   csrfReader = () => auth.getCsrfToken();
+  onUnauthorized = () => {
+    if (!auth.getSnapshot().checking) void auth.check();
+  };
   const coreRegistry = http && config.dataSource.coreConfigured === true ? createLiveCoreRegistryAPI(http) : null;
   const credentials = http && config.dataSource.coreConfigured === true ? createCredentialsAPI(authOptions) : null;
   const status = new StatusController(http ? createLiveSystemAPI(http, config.modules.system.checkTimeoutMs) : createOfflineSystemAPI(), config.modules.system.checkTimeoutMs, config.dataSource.mode);

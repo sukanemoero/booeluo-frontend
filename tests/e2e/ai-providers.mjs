@@ -341,10 +341,23 @@ try {
   await page.waitForURL(/\/ai-providers\/connections\/\d+$/);
   const createPosts = requestLog.filter(r => r.method === 'POST' && r.path === '/core/v1/resources');
   assert.equal(createPosts.length, 1, 'Must never duplicate createResource on retry');
-  // Ensure secret bytes are NOT in DOM or localStorage/sessionStorage
+  // Ensure secret bytes are NOT in DOM or localStorage/sessionStorage (check Credentials tab for existing connections)
+  await page.getByRole('tab', { name: 'Credentials', exact: true }).click();
   assert.equal(await page.locator('#ai-cred-api-key').inputValue(), '');
+  await page.getByRole('tab', { name: 'General', exact: true }).click();
   const storageDump = await page.evaluate(() => JSON.stringify({ l: localStorage, s: sessionStorage }));
   assert.ok(!storageDump.includes('sk-synthetic-demo-only'));
+
+  // Verify Status tab is present on existing Connection and sidebar resizer/collapse works
+  assert.equal(await page.getByRole('tab', { name: 'Status', exact: true }).count(), 1);
+  const resizer = page.getByRole('separator', { name: '調整側邊欄寬度' });
+  await resizer.focus();
+  await page.keyboard.press('ArrowRight');
+  const collapseBtn = page.getByRole('button', { name: '收合側邊欄' });
+  await collapseBtn.click();
+  assert.equal(await page.locator('aside.sidebar').getAttribute('data-collapsed'), 'true');
+  await page.getByRole('button', { name: '展開側邊欄' }).click();
+  assert.equal(await page.locator('aside.sidebar').getAttribute('data-collapsed'), 'false');
 
   // 6. Rename existing resource -> PATCH only, zero POST /revisions
   requestLog.length = 0;

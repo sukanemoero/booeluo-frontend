@@ -73,7 +73,7 @@ export class AuthController {
       ...unconfiguredAuthSession(),
       authConfigured: configured,
       securityState: configured ? 'unavailable' : 'unconfigured',
-      checking: false,
+      checking: configured,
       error: null,
     });
   }
@@ -92,9 +92,10 @@ export class AuthController {
 
   private publish(next: AuthSnapshot): void {
     const previousSub = this.value.user?.sub ?? null;
+    const wasAuthenticated = this.value.authenticated;
     const nextSub = next.user?.sub ?? null;
     this.value = Object.freeze(next);
-    if ((previousSub !== null && nextSub !== previousSub) || (this.value.authenticated && !next.authenticated)) {
+    if ((previousSub !== null && nextSub !== previousSub) || (wasAuthenticated && !next.authenticated)) {
       this.onSessionCleared?.();
     }
     for (const listener of this.listeners) listener();
@@ -127,6 +128,8 @@ export class AuthController {
 
   async refresh(): Promise<boolean> {
     if (this.disposed || !this.api || !this.value.authenticated) return false;
+    this.inflight?.abort();
+    this.inflight = null;
     const gen = ++this.generation;
     this.publish({ ...this.value, checking: true, error: null });
     try {
@@ -149,6 +152,8 @@ export class AuthController {
 
   async logout(): Promise<LogoutResult> {
     if (this.disposed || !this.api) return { loggedOut: true, endSessionUrl: null };
+    this.inflight?.abort();
+    this.inflight = null;
     const gen = ++this.generation;
     this.publish({ ...this.value, checking: true, error: null });
     try {

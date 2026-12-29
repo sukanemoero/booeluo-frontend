@@ -1,9 +1,9 @@
 export type AIProvidersSection = 'connections' | 'models' | 'profiles' | 'strategies';
-export type AIProvidersDetailTab = 'general' | 'advanced' | 'permissions' | 'revisions';
+export type AIProvidersDetailTab = 'general' | 'advanced' | 'status' | 'credentials' | 'permissions' | 'revisions';
 export type AIProvidersFilterState = '' | 'draft' | 'active' | 'archived';
 
 const AI_SECTIONS: readonly AIProvidersSection[] = ['connections', 'models', 'profiles', 'strategies'];
-const AI_DETAIL_TABS: readonly AIProvidersDetailTab[] = ['general', 'advanced', 'permissions', 'revisions'];
+const AI_DETAIL_TABS: readonly AIProvidersDetailTab[] = ['general', 'advanced', 'status', 'credentials', 'permissions', 'revisions'];
 const AI_STATES: readonly AIProvidersFilterState[] = ['', 'draft', 'active', 'archived'];
 
 export type Route = {
@@ -91,9 +91,11 @@ export function parseRoute(location: string): Route {
         }
         if (/^[1-9][0-9]{0,15}$/.test(parts[2] ?? '') && Number.isSafeInteger(Number(parts[2]))) {
           const rawTab = url.searchParams.get('tab') ?? 'general';
-          const tab: AIProvidersDetailTab = AI_DETAIL_TABS.includes(rawTab as AIProvidersDetailTab)
+          let tab: AIProvidersDetailTab = AI_DETAIL_TABS.includes(rawTab as AIProvidersDetailTab)
             ? (rawTab as AIProvidersDetailTab)
             : 'general';
+          if (tab === 'credentials' && section !== 'connections') tab = 'general';
+          if (tab === 'status' && section === 'strategies') tab = 'general';
           return { page: 'ai-providers', view: 'detail', section, id: Number(parts[2]), tab };
         }
       }

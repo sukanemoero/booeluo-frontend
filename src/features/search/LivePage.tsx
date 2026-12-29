@@ -6,7 +6,9 @@ import { CollapsibleSection, TechnicalDetails } from '../../shared/ui/Informatio
 import { Icon } from '../../shared/ui/Icon.tsx';
 import { Link } from '../../shared/navigation.tsx';
 import type { LibraryAPI, DeletionController } from '../library/index.ts';
+import type { CoreRegistryAPI } from '../core-registry/index.ts';
 import type { ReadAssetViewer, ViewerRatingMode } from '../image-viewer/index.ts';
+import { CoreSearchPanel } from './CoreSearchPanel.tsx';
 import { buildSearchRequest, intents, strategies, roles, subjectKinds, relationKinds, parseFeatures } from './live.ts';
 import type { Adaptive, LiveTextSearch, SearchRequest, SubjectPredicate, SubjectRequirement, Target, TextSpace, TextResultSet } from './live.ts';
 import { emptyTarget, isUUID, querySpaces, resolveMultiTargets, resolveTarget, validRevision } from './presentation.ts';
@@ -56,7 +58,7 @@ function TargetPicker({ spaces, value, onChange, multi = false }: { spaces: read
   </div>;
 }
 
-export function LiveSearchPage({ api, library, limit, location = '/search', assetViewer, ratingDisplay = 'show', deletion=null }: { api: LiveTextSearch; library?: LibraryAPI; limit: number; location?: string; assetViewer?: ReadAssetViewer | null; ratingDisplay?: ViewerRatingMode; deletion?:DeletionController|null }) {
+export function LiveSearchPage({ api, coreRegistry = null, personalSession = null, library, limit, location = '/search', assetViewer, ratingDisplay = 'show', deletion=null }: { api: LiveTextSearch; coreRegistry?: CoreRegistryAPI | null; personalSession?: string | null; library?: LibraryAPI; limit: number; location?: string; assetViewer?: ReadAssetViewer | null; ratingDisplay?: ViewerRatingMode; deletion?:DeletionController|null }) {
   const initial = new URL(location, 'https://frontend.invalid').searchParams;
   const catalog = useRequest(useCallback((signal: AbortSignal) => api.listCatalog({ signal }), [api]));
   const [mode, setMode] = useState<SearchRequest['mode']>(initial.has('asset') ? 'image' : 'adaptive');
@@ -200,6 +202,7 @@ export function LiveSearchPage({ api, library, limit, location = '/search', asse
 
   return <>
     <PageHeader eyebrow="EXPLORE / SEARCH" title={t.search} description="用描述、圖片或結構條件尋找圖庫內容。系統會依已提供的搜尋能力處理。" action={<Link className="button" href="/posts">原生標籤搜尋</Link>} />
+    {coreRegistry?.runCoreSearch && <CoreSearchPanel coreRegistry={coreRegistry} personalSession={personalSession} limit={limit} />}
     <form className="panel search-workspace search-refined" onSubmit={e => { e.preventDefault(); search(); }}>
       <fieldset className="search-form-fields" disabled={busy} onChange={() => setApproved(false)}>
         <legend className="sr-only">搜尋設定</legend>

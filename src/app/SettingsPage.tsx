@@ -1,6 +1,6 @@
 import type { RuntimeConfig } from './config.ts';
 import type { CoreRegistryAPI } from '../features/core-registry/index.ts';
-import { PersonalAnalysisProfilePanel } from '../features/core-registry/ui.ts';
+import { PersonalAnalysisProfilePanel, PersonalSearchProfilePanel } from '../features/core-registry/ui.ts';
 import { contentRatingDisplayOptions,type ContentRatingDisplayProps } from '../features/library/index.ts';
 import type { Theme } from '../infrastructure/preferences/theme.ts';
 import { t } from '../shared/text.ts';
@@ -44,7 +44,9 @@ export function SettingsPage({ config, theme, onTheme, onReset,ratingDisplay,onR
       <button className="button" onClick={() => { setDensity('comfortable'); onRatingDisplayChange('show'); onReset(); }}>{t.resetPreferences}</button>
     </section>
     {coreRegistry&&personalSession&&coreRegistry.getPersonalAnalysisProfile&&coreRegistry.setPersonalAnalysisProfile&&
-      <PersonalAnalysisProfilePanel key={personalSession} api={coreRegistry}/>}
+      <PersonalAnalysisProfilePanel key={`analysis:${personalSession}`} api={coreRegistry}/>}
+    {coreRegistry&&personalSession&&coreRegistry.getPersonalSearchProfile&&coreRegistry.setPersonalSearchProfile&&
+      <PersonalSearchProfilePanel key={`search:${personalSession}`} api={coreRegistry}/>}
     {coreRegistry&&!personalSession&&<Notice>登入並取得 Core 授權後可設定個人預設 AI Profile。</Notice>}
     <Notice>{t.configRestart}</Notice>
     <details className="panel config-details">

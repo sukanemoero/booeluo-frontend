@@ -9,6 +9,8 @@ export type CoreRoute = Readonly<{
     | 'me'
     | 'get-analysis-profile'
     | 'set-analysis-profile'
+    | 'get-search-profile'
+    | 'set-search-profile'
     | 'list-principals'
     | 'list-resources'
     | 'get-resource'
@@ -76,6 +78,7 @@ const adminGroupMemberPath = new RegExp(`^/core/v1/admin/groups/${resourceId}/me
 export function classifyCoreRoute(method: string, pathname: string): CoreRouteDecision {
   if (method === 'GET' || method === 'HEAD') {
     if (pathname === '/core/v1/me/analysis-profile') return {kind:'allow',route:{access:'core-use',operation:'get-analysis-profile',requiredScope:'core.registry.use'}};
+    if (pathname === '/core/v1/me/search-profile') return {kind:'allow',route:{access:'core-use',operation:'get-search-profile',requiredScope:'core.registry.use'}};
     if (pathname === '/core/v1/capabilities') return { kind: 'allow', route: { access: 'public', operation: 'capabilities', requiredScope: null } };
     if (pathname === '/core/v1/readiness') return { kind: 'allow', route: { access: 'public', operation: 'readiness', requiredScope: null } };
     if (pathname === '/core/v1/me') return { kind: 'allow', route: { access: 'core-read', operation: 'me', requiredScope: 'core.library.read' } };
@@ -102,6 +105,7 @@ export function classifyCoreRoute(method: string, pathname: string): CoreRouteDe
   }
   if (method === 'POST') {
     if (pathname === '/core/v1/me/analysis-profile') return {kind:'allow',route:{access:'core-write',operation:'set-analysis-profile',requiredScope:'core.registry.use'}};
+    if (pathname === '/core/v1/me/search-profile') return {kind:'allow',route:{access:'core-write',operation:'set-search-profile',requiredScope:'core.registry.use'}};
     if (pathname === '/core/v1/ingestions') return { kind: 'allow', route: { access: 'core-write', operation: 'create-ingestion', requiredScope: 'core.uploads.write' } };
     if (postAddTagsPath.test(pathname)) return { kind: 'allow', route: { access: 'core-write', operation: 'add-post-tags', requiredScope: 'core.library.write' } };
     if (pathname === '/core/v1/resources') return { kind: 'allow', route: { access: 'core-write', operation: 'create-resource', requiredScope: 'core.registry.write' } };
@@ -141,6 +145,8 @@ export function validateCoreQuery(route: CoreRoute, query: string): boolean {
         if (!['draft', 'active', 'archived'].includes(value)) return false;
       } else if (key === 'after') {
         if (!/^[0-9]{1,19}$/.test(value)) return false;
+      } else if (key === 'workflow_contract') {
+        if (!['analysis', 'search'].includes(value)) return false;
       } else if (key === 'q') {
         if (value.length < 1 || value.length > 120 || /[\u0000-\u001f\u007f]/.test(value)) return false;
       } else {
@@ -149,7 +155,15 @@ export function validateCoreQuery(route: CoreRoute, query: string): boolean {
     }
     return true;
   }
-  if (route.operation === 'list-revisions' || route.operation === 'get-permissions') {
+  if (route.operation === 'list-revisions') {
+    for (const [key, value] of params.entries()) {
+      if (key === 'after' && !/^[0-9]{1,19}$/.test(value)) return false;
+      else if (key === 'order' && !['asc', 'desc'].includes(value)) return false;
+      else if (key !== 'after' && key !== 'order') return false;
+    }
+    return true;
+  }
+  if (route.operation === 'get-permissions') {
     const keys = [...params.keys()];
     return keys.every(k => k === 'after') && /^[0-9]{1,19}$/.test(params.get('after') ?? '');
   }

@@ -157,7 +157,7 @@ export function AdvancedForm({
         <section className="ai-section">
           <div className="ai-section-title">
             <h3>流量與預算</h3>
-            <p>資源層級建議值；實際強制上限以部署政策為準。</p>
+            <p>資源層級的速率與併發上限；實際付費預算帳戶（<code>core-conn-&lt;id&gt;</code>）統一由 Backend 管理員 API 控制，不在 Connection 草稿中覆寫。</p>
           </div>
           <div className="ai-field-grid">
             <div className="ai-field">
@@ -184,20 +184,6 @@ export function AdvancedForm({
                 readOnly={readOnly}
                 value={typeof c.max_concurrency === 'number' ? String(c.max_concurrency) : ''}
                 onChange={e => setField('max_concurrency', e.target.value ? Number(e.target.value) : undefined)}
-              />
-            </div>
-            <div className="ai-field">
-              <label htmlFor="ai-adv-budget">每日預算（USD）</label>
-              <input
-                id="ai-adv-budget"
-                className="ai-input"
-                type="number"
-                min={0}
-                max={1000000}
-                step="any"
-                readOnly={readOnly}
-                value={typeof c.budget_usd_daily === 'number' ? String(c.budget_usd_daily) : ''}
-                onChange={e => setField('budget_usd_daily', e.target.value === '' ? undefined : Number(e.target.value))}
               />
             </div>
           </div>
@@ -299,8 +285,8 @@ export function AdvancedForm({
         <section className="ai-section">
           <div className="ai-section-title"><h3>Pricing snapshot</h3><p>USD / 1M units；這是人工確認的計價快照，不代表即時報價或免費保證。</p></div>
           <div className="ai-field-grid">
-            {([['input_per_1m_usd', 'Input'], ['output_per_1m_usd', 'Output'], ['image_per_1m_usd', 'Image']] as const).map(([key, label]) => <div className="ai-field" key={key}>
-              <label htmlFor={'ai-model-price-' + key}>{label} (USD / 1M)</label>
+            {([['input_per_1m_usd', 'Input (USD / 1M)'], ['output_per_1m_usd', 'Output (USD / 1M)'], ['image_per_1m_usd', 'Image (USD / 1M)'], ['request_usd', 'Per Request (USD)']] as const).map(([key, label]) => <div className="ai-field" key={key}>
+              <label htmlFor={'ai-model-price-' + key}>{label}</label>
               <input id={'ai-model-price-' + key} className="ai-input" type="number" min={0} max={10000} step="any" readOnly={readOnly}
                 value={typeof pricing[key] === 'number' ? String(pricing[key]) : ''}
                 onChange={e => patchNested('pricing', key, e.target.value === '' ? undefined : Number(e.target.value))}/>

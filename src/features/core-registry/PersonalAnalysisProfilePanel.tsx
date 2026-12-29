@@ -10,7 +10,7 @@ export function PersonalAnalysisProfilePanel({api}:{api:CoreRegistryAPI}){
   const [notice,setNotice]=useState<string|null>(null);
   const inflight=useRef<AbortController|null>(null);
   const pref=useRefreshingRequest(useCallback((signal:AbortSignal)=>api.getPersonalAnalysisProfile!({signal}),[api]));
-  const rows=useRefreshingRequest(useCallback((signal:AbortSignal)=>api.listResources({kind:'profile',state:'active',...(after?{after}:{})},{signal}),[api,after]));
+  const rows=useRefreshingRequest(useCallback((signal:AbortSignal)=>api.listResources({kind:'profile',state:'active',workflow_contract:'analysis',...(after?{after}:{})},{signal}),[api,after]));
   const page=rows.phase==='success'&&!rows.checking?rows.data:null;
   const current=pref.phase==='success'&&!pref.checking?pref.data:null;
   const resource=page?.items.find(p=>String(p.id)===choice&&p.kind==='profile'&&p.state==='active'&&p.activeRevisionId!==null&&p.activeRevisionId>0);

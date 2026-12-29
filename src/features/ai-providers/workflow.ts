@@ -74,7 +74,7 @@ export function extractCredNameOrThrow(resource: CoreResource): string {
     throw new Error('Core 未配發有效的憑證參照（credential_ref），已中止上傳以避免錯配。');
   }
   const name = ref.slice('security:'.length);
-  if (!/^[a-zA-Z0-9_-]{1,64}$/.test(name)) {
+  if (!/^[a-zA-Z0-9_-]{1,96}$/.test(name)) {
     throw new Error('憑證參照格式無效，已中止上傳。');
   }
   return name;

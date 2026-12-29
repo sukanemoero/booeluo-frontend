@@ -248,6 +248,19 @@ export class BffSessionStore {
     return this.sessions.delete(sessionId);
   }
 
+  /** Revoke all sessions matching a back-channel logout sid or sub. */
+  deleteSessionsBySidOrSub(sid: string | null, sub: string | null): number {
+    if (!sid && !sub) return 0;
+    let removed = 0;
+    for (const [id, s] of this.sessions) {
+      if ((sid && s.user.sid === sid) || (sub && s.user.sub === sub)) {
+        this.sessions.delete(id);
+        removed++;
+      }
+    }
+    return removed;
+  }
+
   verifyCsrf(session: SessionRecord, headerValue: string | string[] | undefined): boolean {
     return typeof headerValue === 'string' && headerValue.length > 0 && equalSecret(session.csrfToken, headerValue);
   }
