@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { safeError } from '../../core/errors.ts';
+import { AppError, safeError } from '../../core/errors.ts';
 import { useRefreshingRequest } from '../../shared/use-request.ts';
+import { isValidDecimalString } from '../core-registry/wire.ts';
 import type { CoreRegistryAPI, CoreResource, CoreRuntimeStatus, OperatorBudgetAccount } from '../core-registry/index.ts';
 
 const labels: Readonly<Record<string, string>> = {
@@ -21,6 +22,8 @@ function summary(value: CoreRuntimeStatus) {
 }
 function time(value: string) { return new Date(value).toLocaleString(); }
 
+type BudgetAccessState = 'loading' | 'allowed' | 'denied' | 'unavailable';
+
 // Compact rows fetch only on explicit request: no N+1 background polling.
 // Detail is a passive authority/ledger read, never an implicit socket probe.
 // Preserves last confirmed snapshot across refresh/probe/transient errors (no flicker).
@@ -36,12 +39,18 @@ export function RuntimeStatusPanel({ api, resource, compact = false }: { api: Co
   const active = useRef<AbortController | null>(null);
 
   // Operator budget management (for Connection resources, gated by Backend admin scope).
+  // Canonical Backend contract: cumulative lifetime cap (decimal string), optional UTC daily cap,
+  // total attempts, logical attempts, concurrent paid, and operator audit reason.
   const accountId = resource.kind === 'connection' ? `core-conn-${resource.id}` : null;
   const [budgetAccount, setBudgetAccount] = useState<OperatorBudgetAccount | null>(null);
-  const [budgetAdminAllowed, setBudgetAdminAllowed] = useState<boolean | null>(null);
-  const [monthlyCap, setMonthlyCap] = useState('10');
-  const [dailyCap, setDailyCap] = useState('');
-  const [maxAttempts, setMaxAttempts] = useState('100');
+  const [budgetAccess, setBudgetAccess] = useState<BudgetAccessState>('loading');
+  const [capUsd, setCapUsd] = useState('0.50');
+  const [dailyCapUsd, setDailyCapUsd] = useState('');
+  const [maxAttempts, setMaxAttempts] = useState('20');
+  const [maxLogicalAttempts, setMaxLogicalAttempts] = useState('2');
+  const [maxConcurrentPaid, setMaxConcurrentPaid] = useState('1');
+  const [reason, setReason] = useState('');
+  const [confirmCapChange, setConfirmCapChange] = useState(false);
   const [budgetBusy, setBudgetBusy] = useState(false);
   const [budgetMsg, setBudgetMsg] = useState<string | null>(null);
 
@@ -60,18 +69,27 @@ export function RuntimeStatusPanel({ api, resource, compact = false }: { api: Co
   useEffect(() => {
     if (compact || !accountId || !api.listOperatorBudgets) return;
     const ac = new AbortController();
+    setBudgetAccess('loading');
     void api.listOperatorBudgets({ signal: ac.signal }).then(list => {
       if (ac.signal.aborted) return;
-      setBudgetAdminAllowed(true);
-      const found = list.find(a => a.accountId === accountId) ?? null;
+      setBudgetAccess('allowed');
+      const found = list.find(a => a.account === accountId) ?? null;
       setBudgetAccount(found);
       if (found) {
-        setMonthlyCap(String(found.monthlyCapUsd));
-        setDailyCap(found.dailyCapUsd !== null ? String(found.dailyCapUsd) : '');
-        setMaxAttempts(String(found.maxAttemptsPerDay));
+        setCapUsd(found.capUsd);
+        setDailyCapUsd(found.dailyCapUsd ?? '');
+        setMaxAttempts(String(found.maxAttempts));
+        setMaxLogicalAttempts(String(found.maxLogicalAttempts));
+        setMaxConcurrentPaid(String(found.maxConcurrentPaid));
       }
-    }).catch(() => {
-      if (!ac.signal.aborted) setBudgetAdminAllowed(false);
+      setConfirmCapChange(false);
+    }).catch((err: unknown) => {
+      if (ac.signal.aborted) return;
+      if (err instanceof AppError && (err.code === 'unauthenticated' || err.code === 'forbidden')) {
+        setBudgetAccess('denied');
+      } else {
+        setBudgetAccess('unavailable');
+      }
     });
     return () => ac.abort();
   }, [compact, accountId, api]);
@@ -103,19 +121,50 @@ export function RuntimeStatusPanel({ api, resource, compact = false }: { api: Co
   }
   async function saveBudget() {
     if (!accountId || !api.putOperatorBudget) return;
+    const trimmedCap = capUsd.trim();
+    const trimmedDaily = dailyCapUsd.trim();
+    if (!isValidDecimalString(trimmedCap)) {
+      setBudgetMsg('請輸入有效的累計上限金額（十進位字串，例如 0.50）。');
+      return;
+    }
+    if (trimmedDaily !== '' && !isValidDecimalString(trimmedDaily)) {
+      setBudgetMsg('請輸入有效的 UTC 每日上限金額（十進位字串，或留空表示不限）。');
+      return;
+    }
+    const attemptsNum = Number(maxAttempts);
+    const logicalNum = Number(maxLogicalAttempts);
+    const concurrentNum = Number(maxConcurrentPaid);
+    if (!Number.isSafeInteger(attemptsNum) || attemptsNum < 1 || !Number.isSafeInteger(logicalNum) || logicalNum < 1 || !Number.isSafeInteger(concurrentNum) || concurrentNum < 1) {
+      setBudgetMsg('嘗試次數與並發上限必須為正整數。');
+      return;
+    }
+    if (budgetAccount && !confirmCapChange) {
+      setBudgetMsg('修改既有累計預算上限前，請先勾選確認選項。');
+      return;
+    }
     setBudgetBusy(true);
     setBudgetMsg(null);
     try {
       const saved = await api.putOperatorBudget(accountId, {
-        monthly_cap_usd: Number(monthlyCap),
-        daily_cap_usd: dailyCap.trim() === '' ? null : Number(dailyCap),
-        max_attempts_per_day: Number(maxAttempts),
+        cap_usd: trimmedCap,
+        daily_cap_usd: trimmedDaily === '' ? null : trimmedDaily,
+        max_attempts: attemptsNum,
+        max_logical_attempts: logicalNum,
+        max_concurrent_paid: concurrentNum,
+        ...(reason.trim() ? { reason: reason.trim() } : {}),
       });
       setBudgetAccount(saved);
-      setBudgetMsg(`已儲存預算帳戶 ${accountId}。`);
+      setCapUsd(saved.capUsd);
+      setDailyCapUsd(saved.dailyCapUsd ?? '');
+      setMaxAttempts(String(saved.maxAttempts));
+      setMaxLogicalAttempts(String(saved.maxLogicalAttempts));
+      setMaxConcurrentPaid(String(saved.maxConcurrentPaid));
+      setConfirmCapChange(false);
+      setBudgetMsg(`已儲存累計預算帳戶 ${accountId}。`);
       refresh();
     } catch (e) {
-      setBudgetMsg(safeError(e).message);
+      const err = safeError(e);
+      setBudgetMsg(err.code ? `${err.message} (${err.code})` : err.message);
     } finally {
       setBudgetBusy(false);
     }
@@ -176,32 +225,56 @@ export function RuntimeStatusPanel({ api, resource, compact = false }: { api: Co
     </>}
     <p className="small muted">狀態只涵蓋目前授權的相依圖，以及你自己最近 7 天的實際請求。Metadata 不驗證 API key、Worker 讀取權限或模型可用性。TCP／TLS 測試只對管理員明確核准的 Connection 開啟連線，不發送 HTTP、憑證或推論資料。</p>
 
-    {accountId && budgetAdminAllowed === true && api.putOperatorBudget && (
+    {accountId && budgetAccess === 'allowed' && api.putOperatorBudget && (
       <div className="ai-section" style={{ marginTop: 18 }}>
         <div className="ai-section-title">
           <h3>Operator Budget（<code>{accountId}</code>）</h3>
-          <p>由 Backend 管理員 API 統一控制；不儲存於 Core Connection 草稿。</p>
+          <p>累計總上限帳本由 Backend 管理員 API 統一控制；不儲存於 Core Connection 草稿，修改上限不會重置歷史已用金額。</p>
         </div>
-        {budgetAccount && (
+        {budgetAccount ? (
           <p className="small muted" style={{ marginBottom: 10 }}>
-            本月已用 ${budgetAccount.spentMonthlyUsd.toFixed(4)} / ${budgetAccount.monthlyCapUsd.toFixed(2)} · 今日嘗試 {budgetAccount.attemptsToday} / {budgetAccount.maxAttemptsPerDay}
-            {budgetAccount.unresolvedCount > 0 ? ` · 未結算預留 ${budgetAccount.unresolvedCount}` : ''}
+            累計已結算 ${budgetAccount.settledUsd} / 累計上限 ${budgetAccount.capUsd} · 剩餘 ${budgetAccount.remainingUsd} · 進行中預留 ${budgetAccount.reservedOpenUsd} · 未決 ${budgetAccount.unresolvedUsd}
+            {budgetAccount.dailyCapUsd !== null ? ` · UTC 當日已用 $${budgetAccount.dailyUsedUsd} / $${budgetAccount.dailyCapUsd}` : ` · UTC 當日已用 $${budgetAccount.dailyUsedUsd}`}
+            {` · 累計嘗試 ${budgetAccount.attempts} / ${budgetAccount.maxAttempts} · 邏輯嘗試上限 ${budgetAccount.maxLogicalAttempts} · 最大並發付費 ${budgetAccount.maxConcurrentPaid}`}
+            {budgetAccount.unknownReservations > 0 ? ` · 未決預留筆數 ${budgetAccount.unknownReservations}` : ''}
+          </p>
+        ) : (
+          <p className="small muted" style={{ marginBottom: 10 }}>
+            預算帳戶 <code>{accountId}</code> 尚未建立；建立前此 Connection 無法派發付費推論。
           </p>
         )}
         <div className="ai-field-grid">
           <div className="ai-field">
-            <label htmlFor="ai-budget-monthly">月預算上限（USD）</label>
-            <input id="ai-budget-monthly" className="ai-input" type="number" min={0} step="any" value={monthlyCap} onChange={e => setMonthlyCap(e.target.value)} />
+            <label htmlFor="ai-budget-cap">累計預算上限（USD，十進位字串）</label>
+            <input id="ai-budget-cap" className="ai-input" type="text" inputMode="decimal" value={capUsd} onChange={e => setCapUsd(e.target.value)} />
           </div>
           <div className="ai-field">
-            <label htmlFor="ai-budget-daily">每日上限（USD，選填）</label>
-            <input id="ai-budget-daily" className="ai-input" type="number" min={0} step="any" placeholder="不限" value={dailyCap} onChange={e => setDailyCap(e.target.value)} />
+            <label htmlFor="ai-budget-daily">UTC 每日次要上限（USD，選填）</label>
+            <input id="ai-budget-daily" className="ai-input" type="text" inputMode="decimal" placeholder="留空表示不限" value={dailyCapUsd} onChange={e => setDailyCapUsd(e.target.value)} />
           </div>
           <div className="ai-field">
-            <label htmlFor="ai-budget-attempts">每日最大嘗試次數</label>
+            <label htmlFor="ai-budget-attempts">累計最大嘗試次數</label>
             <input id="ai-budget-attempts" className="ai-input" type="number" min={1} max={100000} value={maxAttempts} onChange={e => setMaxAttempts(e.target.value)} />
           </div>
+          <div className="ai-field">
+            <label htmlFor="ai-budget-logical">單一邏輯任務最大嘗試次數</label>
+            <input id="ai-budget-logical" className="ai-input" type="number" min={1} max={100} value={maxLogicalAttempts} onChange={e => setMaxLogicalAttempts(e.target.value)} />
+          </div>
+          <div className="ai-field">
+            <label htmlFor="ai-budget-concurrent">最大並發付費請求數</label>
+            <input id="ai-budget-concurrent" className="ai-input" type="number" min={1} max={100} value={maxConcurrentPaid} onChange={e => setMaxConcurrentPaid(e.target.value)} />
+          </div>
+          <div className="ai-field">
+            <label htmlFor="ai-budget-reason">稽核原因（選填，最多 256 bytes）</label>
+            <input id="ai-budget-reason" className="ai-input" type="text" maxLength={256} value={reason} onChange={e => setReason(e.target.value)} />
+          </div>
         </div>
+        {budgetAccount && (
+          <label className="checkbox-label small" style={{ marginTop: 10 }}>
+            <input type="checkbox" checked={confirmCapChange} onChange={e => setConfirmCapChange(e.target.checked)} />
+            我確認調整累計預算上限（歷史已結算金額與嘗試次數將保留，不會歸零）
+          </label>
+        )}
         <div className="button-row" style={{ marginTop: 10 }}>
           <button type="button" className="button small-button primary" disabled={budgetBusy} onClick={() => void saveBudget()}>
             {budgetBusy ? '儲存中…' : '儲存預算帳戶'}
@@ -210,9 +283,14 @@ export function RuntimeStatusPanel({ api, resource, compact = false }: { api: Co
         </div>
       </div>
     )}
-    {accountId && budgetAdminAllowed === false && matching?.budget === 'missing' && (
+    {accountId && budgetAccess === 'denied' && matching?.budget === 'missing' && (
       <p className="small muted" style={{ marginTop: 12 }}>
-        預算帳戶 <code>{accountId}</code> 尚未設定；請由具備 Backend 管理權限的操作員配置。
+        預算帳戶 <code>{accountId}</code> 尚未設定；您目前沒有 Backend 管理員權限（403），請由操作員配置。
+      </p>
+    )}
+    {accountId && budgetAccess === 'unavailable' && (
+      <p className="small muted" style={{ marginTop: 12 }}>
+        暫時無法連線 Backend 查詢預算帳戶 <code>{accountId}</code>（服務不可用，與無權限或未建立不同）。
       </p>
     )}
   </section>;

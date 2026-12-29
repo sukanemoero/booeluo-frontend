@@ -539,7 +539,7 @@ export function createMultiServiceBff(
     const credentialRoute = pathname.startsWith('/v1/credentials/');
     const snapshotRoute = /^\/v1\/jobs\/[^/]+\/execution-snapshot$/.test(pathname);
     const requiresCore = credentialRoute || snapshotRoute ||
-      route.operation === 'profile-apply' || route.operation === 'native-media-link' ||
+      route.operation === 'profile-apply' || route.operation === 'step-retry' || route.operation === 'native-media-link' ||
       route.operation === 'core-runtime-status' || route.operation === 'core-runtime-probe' ||
       route.operation === 'native-similar' || route.operation === 'core-search' || route.operation === 'core-graph';
     const forwardWithBackendToken = (activeSession: SessionRecord) => {
@@ -553,13 +553,13 @@ export function createMultiServiceBff(
         return;
       }
       const extraHeaders: Record<string, string> = { ...body.headers };
-      if (route.operation === 'profile-apply' || route.operation === 'native-media-link' || route.operation === 'core-runtime-status' || route.operation === 'core-runtime-probe' || route.operation === 'native-similar' || route.operation === 'core-search' || route.operation === 'core-graph') {
+      if (route.operation === 'profile-apply' || route.operation === 'step-retry' || route.operation === 'native-media-link' || route.operation === 'core-runtime-status' || route.operation === 'core-runtime-probe' || route.operation === 'native-similar' || route.operation === 'core-search' || route.operation === 'core-graph') {
         const coreTok = store.getServiceToken(activeSession, 'core');
         if (!coreTok) { fail(res, 401, 'core_token_unavailable'); return; }
-        const coreScope = route.operation === 'native-media-link' || route.operation === 'core-graph' ? 'core.library.read' : 'core.registry.use';
+        const coreScope = route.operation === 'native-media-link' ? 'core.library.read' : 'core.registry.use';
         const readRoute = ((route.operation === 'native-media-link' || route.operation === 'core-runtime-status') && method === 'GET') || route.operation === 'native-similar' || route.operation === 'core-search' || route.operation === 'core-graph';
         const backendAllowed = token.scopes.includes('backend.jobs.write') || (readRoute && token.scopes.includes('backend.jobs.read'));
-        const needsLibraryRead = route.operation === 'native-similar' || route.operation === 'core-search';
+        const needsLibraryRead = route.operation === 'native-similar' || route.operation === 'core-search' || route.operation === 'core-graph';
         if (!coreTok.scopes.includes(coreScope) || (needsLibraryRead && !coreTok.scopes.includes('core.library.read')) || !backendAllowed) {
           fail(res, 403, 'insufficient_scope'); return;
         }

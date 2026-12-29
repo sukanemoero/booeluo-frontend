@@ -367,7 +367,13 @@ try {
   assert.equal(requestLog.filter(r => r.method === 'PATCH' && r.path.startsWith('/core/v1/resources/')).length, 1);
   assert.equal(requestLog.filter(r => r.method === 'POST' && r.path.endsWith('/revisions')).length, 0);
 
-  // 7. Model detail
+  // 7. List view shares identity-scoped counts across sidebar and all SectionTabs
+  await page.goto(`${origin}/ai-providers/connections`);
+  await page.locator('aside.sidebar [data-testid="nav-count-connections"]').waitFor();
+  await page.locator('.ai-tabs').waitFor();
+  assert.equal(await page.locator('.ai-tab-count').count(), 4, 'All 4 resource SectionTabs must retain shared counts on list view');
+
+  // 8. Model detail
   await page.goto(`${origin}/ai-providers/models/3`);
   await page.getByLabel(/Connection/).waitFor();
   await page.screenshot({ path: path.join(outDir, '06-model-detail-1440.png'), fullPage: true });

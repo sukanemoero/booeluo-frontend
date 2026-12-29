@@ -510,6 +510,16 @@ export function ResourceDetailView({
           setSaveError('此連線缺少 Core 配發的憑證參照（credential_ref），無法上傳。');
           return;
         }
+        if (hasExistingCred && !secretIntent.confirmReplaceBundle) {
+          setSaveError('更新既有憑證會整組替換 API Key 與 TLS 憑證，請先勾選明確確認選項，並填入所有需保留的欄位。');
+          return;
+        }
+        if (hasExistingCred && (credMeta === null || credMeta.currentVersion < 1)) {
+          setSaveError('尚未確認目前憑證版本（CAS），請先重新查詢憑證狀態後再儲存，避免覆寫衝突。');
+          return;
+        }
+        const expectedVersion = hasExistingCred ? credMeta!.currentVersion : 0;
+        const operationId = `credop-${current.id}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
         setStaged({ stage: 'uploading', resource: current, draftRevisionId: draftRevisionId ?? current.activeRevisionId ?? 0 });
         try {
           const receipt = await credentials.upload({
@@ -520,7 +530,8 @@ export function ResourceDetailView({
             clientCertPem: secretIntent.clientCertPem,
             clientKeyPem: secretIntent.clientKeyPem,
             ...(hasExistingCred ? { replaceBundle: true } : {}),
-            ...(credMeta?.currentVersion !== undefined ? { expectedVersion: credMeta.currentVersion } : {}),
+            expectedVersion,
+            operationId,
           });
           uploadedReceipt = receipt;
           clearSecrets();

@@ -18,15 +18,14 @@ import { Link, useNavigate } from '../shared/navigation.tsx';
 import { Icon, type IconName } from '../shared/ui/Icon.tsx';
 import { useInformationDensity } from '../shared/ui/Information.tsx';
 import { parseRoute } from './route.ts';
+import { AICountsContext, EMPTY_SHARED_AI_COUNTS, type SharedAICounts } from './ai-counts.tsx';
 
 type NavItem = { path: string; label: string; icon: IconName };
-type AICounts = Readonly<Record<'connections' | 'models' | 'profiles' | 'strategies', number | null>>;
-const EMPTY_COUNTS: AICounts = Object.freeze({ connections: null, models: null, profiles: null, strategies: null });
-const AI_SUBNAV: readonly { path: string; key: keyof AICounts; label: string }[] = [
-  { path: '/ai-providers/connections', key: 'connections', label: 'Connections' },
-  { path: '/ai-providers/models', key: 'models', label: 'Models' },
-  { path: '/ai-providers/profiles', key: 'profiles', label: 'Profiles' },
-  { path: '/ai-providers/strategies', key: 'strategies', label: 'Strategies' },
+const AI_SUBNAV: readonly { path: string; key: keyof SharedAICounts; testId: string; label: string }[] = [
+  { path: '/ai-providers/connections', key: 'connection', testId: 'connections', label: 'Connections' },
+  { path: '/ai-providers/models', key: 'model', testId: 'models', label: 'Models' },
+  { path: '/ai-providers/profiles', key: 'profile', testId: 'profiles', label: 'Profiles' },
+  { path: '/ai-providers/strategies', key: 'strategy', testId: 'strategies', label: 'Strategies' },
 ];
 
 export function Shell({
@@ -58,7 +57,7 @@ export function Shell({
   const [query, setQuery] = useState('');
   const [sidebarPrefs, setSidebarPrefs] = useState(() => readSidebarPrefs(browserStorage()));
   const [resizing, setResizing] = useState(false);
-  const [aiCounts, setAiCounts] = useState<AICounts>(EMPTY_COUNTS);
+  const [aiCounts, setAiCounts] = useState<SharedAICounts>(EMPTY_SHARED_AI_COUNTS);
   const dialog = useRef<HTMLDialogElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
   const prevPathnameRef = useRef<string>(location.split(/[?#]/, 1)[0] ?? location);
@@ -96,13 +95,22 @@ export function Shell({
     }
   }, [location]);
 
-  // Per-identity stable AI Providers counts: never reset to 0 while loading or navigating.
+  // Per-identity stable AI Providers counts: never reset to 0 while loading or navigating;
+  // clear immediately on identity switch so private counts never leak across accounts.
+  useEffect(() => {
+    setAiCounts(EMPTY_SHARED_AI_COUNTS);
+  }, [personalSession]);
+
   useEffect(() => {
     if (!coreRegistry || (config.dataSource.bffAuth === true && !personalSession)) {
-      setAiCounts(EMPTY_COUNTS);
+      setAiCounts(EMPTY_SHARED_AI_COUNTS);
       return;
     }
     const ac = new AbortController();
+    const toEntry = (r: { items: readonly unknown[]; next: string | null; total?: number }) =>
+      r.total !== undefined
+        ? Object.freeze({ count: r.total, hasMore: false })
+        : Object.freeze({ count: r.items.length, hasMore: r.next !== null });
     void Promise.all([
       coreRegistry.listResources({ kind: 'connection' }, { signal: ac.signal }),
       coreRegistry.listResources({ kind: 'model' }, { signal: ac.signal }),
@@ -110,12 +118,12 @@ export function Shell({
       coreRegistry.listResources({ kind: 'strategy' }, { signal: ac.signal }),
     ]).then(([c, m, p, s]) => {
       if (ac.signal.aborted) return;
-      setAiCounts({
-        connections: c.total ?? c.items.length,
-        models: m.total ?? m.items.length,
-        profiles: p.total ?? p.items.length,
-        strategies: s.total ?? s.items.length,
-      });
+      setAiCounts(Object.freeze({
+        connection: toEntry(c),
+        model: toEntry(m),
+        profile: toEntry(p),
+        strategy: toEntry(s),
+      }));
     }).catch(() => { /* Keep last confirmed counts; never flash 0 on transient error. */ });
     return () => ac.abort();
   }, [coreRegistry, config.dataSource.bffAuth, personalSession, aiCountsVersion]);
@@ -207,7 +215,7 @@ export function Shell({
                       aria-current={pathname === sub.path ? 'page' : undefined}
                     >
                       <span>{sub.label}</span>
-                      {count !== null && <span className="nav-count" data-testid={`nav-count-${sub.key}`}>{count}</span>}
+                      {count !== null && <span className="nav-count" data-testid={`nav-count-${sub.testId}`}>{count.count}{count.hasMore ? '+' : ''}</span>}
                     </Link>
                   );
                 })}
@@ -269,7 +277,7 @@ export function Shell({
         <Link className="header-status-link" href="/system"><ServerStatus status={status} compact /></Link>
       </header>
       {banner && <div className={`offline-banner connection-banner banner-${offlineMode ? 'offline' : snapshot.state}`}><Icon name={offlineMode || snapshot.state === 'offline' ? 'offline' : 'server'} /><span role="status">{banner}</span>{!offlineMode && !authSlot && routePage !== 'connection' && <Link className="button small-button connection-banner-action" href="/system/connection"><Icon name="gear" />連線設定<Icon name="arrow" /></Link>}</div>}
-      <main id="main-content" tabIndex={-1} className="main-content">{children}</main>{uploadPanel}
+      <main id="main-content" tabIndex={-1} className="main-content"><AICountsContext.Provider value={aiCounts}>{children}</AICountsContext.Provider></main>{uploadPanel}
     </div>
   </div>;
 }

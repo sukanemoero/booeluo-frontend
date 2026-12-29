@@ -1,11 +1,20 @@
 import type { ManagedJsonClient, Query, WritableJsonClient } from '../../infrastructure/http/client.ts';
 import { array, bool, integer, invalidResponse, record, string } from '../../infrastructure/http/client.ts';
+import {
+  mapCoreGraphResponse,
+  mapCoreSearchResponse,
+  mapOperatorBudgetDetail,
+  mapOperatorBudgetSummary,
+  serializeCoreGraphRequest,
+  serializeCoreSearchRequest,
+  serializeOperatorBudgetPutRequest,
+} from './wire.ts';
 import type {
   CoreCapabilities,
   CoreGraphResponse,
   CoreRuntimeStatus,
   CoreSearchResponse,
-  OperatorBudgetAccount,
+  OperatorBudgetPutRequest,
   PersonalAnalysisProfile,
   PersonalProfileSelection,
   CoreDependencyPermission,
@@ -159,23 +168,6 @@ export function mapCoreRuntimeStatus(raw:unknown,resourceId:number,revisionId:nu
   });
 }
 
-function mapBudgetAccount(raw: unknown): OperatorBudgetAccount {
-  const r = record(raw);
-  const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v) ? v : 0;
-  return Object.freeze({
-    accountId: string(r.account_id),
-    monthlyCapUsd: num(r.monthly_cap_usd),
-    dailyCapUsd: typeof r.daily_cap_usd === 'number' && Number.isFinite(r.daily_cap_usd) ? r.daily_cap_usd : null,
-    maxAttemptsPerDay: typeof r.max_attempts_per_day === 'number' && Number.isInteger(r.max_attempts_per_day) ? r.max_attempts_per_day : 0,
-    spentMonthlyUsd: num(r.spent_monthly_usd),
-    spentDailyUsd: num(r.spent_daily_usd),
-    reservedUsd: num(r.reserved_usd),
-    attemptsToday: typeof r.attempts_today === 'number' && Number.isInteger(r.attempts_today) ? r.attempts_today : 0,
-    unresolvedCount: typeof r.unresolved_count === 'number' && Number.isInteger(r.unresolved_count) ? r.unresolved_count : 0,
-    updatedAt: optionalString(r.updated_at),
-  });
-}
-
 /** Typed Core Registry client supporting reads, Bearer writes, ACL, and directory lookup. */
 export function createLiveCoreRegistryAPI(http: WritableJsonClient & Partial<Pick<ManagedJsonClient, 'put'>>): CoreRegistryAPI {
   return {
@@ -214,65 +206,28 @@ export function createLiveCoreRegistryAPI(http: WritableJsonClient & Partial<Pic
       return saved;
     },
     async runCoreSearch(input, context): Promise<CoreSearchResponse> {
-      const raw = record(await http.post('/v1/core/search', input, context));
-      const items = array(raw.items ?? []).map((entry, idx) => {
-        const it = record(entry);
-        return Object.freeze({
-          postId: integer(it.post_id),
-          assetId: string(it.asset_id),
-          distance: typeof it.distance === 'number' && Number.isFinite(it.distance) ? it.distance : null,
-          rerankScore: typeof it.rerank_score === 'number' && Number.isFinite(it.rerank_score) ? it.rerank_score : null,
-          rerankRank: typeof it.rerank_rank === 'number' && Number.isInteger(it.rerank_rank) ? it.rerank_rank : null,
-          rank: typeof it.rank === 'number' && Number.isInteger(it.rank) ? it.rank : idx + 1,
-        });
-      });
-      return Object.freeze({
-        profileId: integer(raw.profile_id),
-        profileRevisionId: integer(raw.profile_revision_id),
-        mode: string(raw.mode),
-        targetRepresentation: optionalString(raw.target_representation) ?? 'embedding',
-        vectorSpaceKey: optionalString(raw.vector_space_key) ?? '',
-        rerankApplied: raw.rerank_applied === true,
-        rerankFallback: raw.rerank_fallback === true,
-        rerankError: optionalString(raw.rerank_error),
-        items: Object.freeze(items),
-      });
+      const payload = serializeCoreSearchRequest(input);
+      const raw = await http.post('/v1/core/search', payload, context);
+      return mapCoreSearchResponse(raw, input);
     },
     async runCoreGraph(input, context): Promise<CoreGraphResponse> {
-      const raw = record(await http.post('/v1/core/graph', input, context));
-      const nodes = array(raw.nodes ?? []).map(entry => {
-        const n = record(entry);
-        return Object.freeze({
-          postId: integer(n.post_id),
-          assetId: string(n.asset_id),
-          x: typeof n.x === 'number' && Number.isFinite(n.x) ? n.x : 0,
-          y: typeof n.y === 'number' && Number.isFinite(n.y) ? n.y : 0,
-          isOrigin: n.is_origin === true,
-        });
-      });
-      const edges = array(raw.edges ?? []).map(entry => {
-        const e = record(entry);
-        return Object.freeze({
-          sourcePostId: integer(e.source_post_id),
-          targetPostId: integer(e.target_post_id),
-          distance: typeof e.distance === 'number' && Number.isFinite(e.distance) ? e.distance : 0,
-        });
-      });
-      return Object.freeze({
-        originPostId: integer(raw.origin_post_id),
-        vectorSpaceKey: optionalString(raw.vector_space_key) ?? '',
-        nodes: Object.freeze(nodes),
-        edges: Object.freeze(edges),
-      });
+      const payload = serializeCoreGraphRequest(input);
+      const raw = await http.post('/v1/core/graph', payload, context);
+      return mapCoreGraphResponse(raw, input);
     },
     async listOperatorBudgets(context) {
       const raw = record(await http.get('/v1/admin/budgets', undefined, context));
-      return Object.freeze(array(raw.items ?? []).map(mapBudgetAccount));
+      return Object.freeze(array(raw.items).map(entry => mapOperatorBudgetSummary(entry)));
+    },
+    async getOperatorBudgetDetail(account, context) {
+      const raw = await http.get(`/v1/admin/budgets/${encodeURIComponent(account)}`, undefined, context);
+      return mapOperatorBudgetDetail(raw, account);
     },
     ...(http.put ? {
-      async putOperatorBudget(accountId: string, input: { monthly_cap_usd: number; daily_cap_usd?: number | null; max_attempts_per_day: number; note?: string }, context?: import('../../core/contracts.ts').RequestContext) {
-        const raw = await http.put!(`/v1/admin/budgets/${encodeURIComponent(accountId)}`, input, context);
-        return mapBudgetAccount(raw);
+      async putOperatorBudget(account: string, input: OperatorBudgetPutRequest, context?: import('../../core/contracts.ts').RequestContext) {
+        const payload = serializeOperatorBudgetPutRequest(input);
+        const raw = await http.put!(`/v1/admin/budgets/${encodeURIComponent(account)}`, payload, context);
+        return mapOperatorBudgetSummary(raw, account);
       },
     } : {}),
     async getCapabilities(context) {

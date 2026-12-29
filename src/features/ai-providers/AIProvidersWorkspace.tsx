@@ -53,6 +53,7 @@ export function AIProvidersWorkspace({
           section={section}
           initialQuery={initialQuery}
           initialState={initialState}
+          onCountsChanged={onCountsChanged}
         />
       )}
       {routeView === 'new' && (

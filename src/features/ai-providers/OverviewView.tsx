@@ -1,4 +1,5 @@
 import { useCallback } from 'react';
+import { useSharedAICounts } from '../../app/ai-counts.tsx';
 import { useRequest } from '../../shared/use-request.ts';
 import { Link } from '../../shared/navigation.tsx';
 import { Icon } from '../../shared/ui/Icon.tsx';
@@ -18,6 +19,7 @@ function SectionTabs({
   active: 'overview' | AIProvidersSection;
   counts?: Partial<Record<CoreResourceKind, { loaded: number; hasMore: boolean }>>;
 }) {
+  const shared = useSharedAICounts();
   const tabs: Array<{ key: 'overview' | AIProvidersSection; label: string; href: string; kind?: CoreResourceKind }> = [
     { key: 'overview', label: 'Overview', href: aiProvidersOverviewPath() },
     { key: 'profiles', label: 'Profiles', href: aiProvidersListPath('profiles'), kind: 'profile' },
@@ -28,7 +30,11 @@ function SectionTabs({
   return (
     <nav className="ai-tabs" aria-label="AI Providers 分類">
       {tabs.map(t => {
-        const c = t.kind ? counts?.[t.kind] : undefined;
+        const fromShared = t.kind ? shared[t.kind] : null;
+        const fromProp = t.kind ? counts?.[t.kind] : undefined;
+        const display = fromShared !== null
+          ? { loaded: fromShared.count, hasMore: fromShared.hasMore }
+          : fromProp;
         return (
           <Link
             key={t.key}
@@ -37,9 +43,9 @@ function SectionTabs({
             aria-current={active === t.key ? 'page' : undefined}
           >
             {t.label}
-            {c !== undefined && (
-              <span className="ai-tab-count" title={c.hasMore ? '目前頁已載入數量（尚有更多）' : '已載入數量'}>
-                {c.loaded}{c.hasMore ? '+' : ''}
+            {display !== undefined && (
+              <span className="ai-tab-count" title={display.hasMore ? '目前頁已載入數量（尚有更多）' : '已載入數量'}>
+                {display.loaded}{display.hasMore ? '+' : ''}
               </span>
             )}
           </Link>

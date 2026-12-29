@@ -113,42 +113,108 @@ export type CoreRuntimeStatus = Readonly<{
   observation:Readonly<{state:'not_observed'|'unavailable'|'dispatched'|'succeeded'|'failed'|'unknown'|'not_sent';observedAt:string|null;httpStatus:number|null}>;
 }>;
 export type OperatorBudgetAccount = Readonly<{
-  accountId: string;
-  monthlyCapUsd: number;
-  dailyCapUsd: number | null;
-  maxAttemptsPerDay: number;
-  spentMonthlyUsd: number;
-  spentDailyUsd: number;
-  reservedUsd: number;
-  attemptsToday: number;
-  unresolvedCount: number;
-  updatedAt: string | null;
+  account: string;
+  capUsd: string;
+  dailyCapUsd: string | null;
+  dailyUsedUsd: string;
+  settledUsd: string;
+  reservedOpenUsd: string;
+  unresolvedUsd: string;
+  remainingUsd: string;
+  attempts: number;
+  maxAttempts: number;
+  maxLogicalAttempts: number;
+  maxConcurrentPaid: number;
+  openReservations: number;
+  unknownReservations: number;
+  updatedAt: string;
+}>;
+export type OperatorBudgetEvent = Readonly<{
+  id: number;
+  kind: string;
+  actorSubject: string;
+  reason: string | null;
+  createdAt: string;
+}>;
+export type OperatorBudgetDetail = Readonly<{
+  summary: OperatorBudgetAccount;
+  events: readonly OperatorBudgetEvent[];
+  unresolved: readonly Readonly<Record<string, unknown>>[];
+}>;
+export type OperatorBudgetPutRequest = Readonly<{
+  cap_usd: string;
+  daily_cap_usd?: string | null;
+  max_attempts: number;
+  max_logical_attempts: number;
+  max_concurrent_paid: number;
+  reason?: string;
+}>;
+export type CoreSearchRepresentation =
+  | 'embedding'
+  | 'semantic'
+  | 'affective'
+  | 'subject'
+  | 'region_embedding'
+  | 'enriched';
+export type CoreSearchMode = 'stored_vector' | 'text_query' | 'image_query';
+export type CoreSearchRerankRequest = Readonly<{
+  enabled?: boolean;
+  candidate_limit?: number;
+  return_limit?: number;
+  failure_policy?: 'required' | 'optional';
+}>;
+type CoreSearchBaseRequest = Readonly<{
+  profile_resource_id: number;
+  profile_revision_id: number;
+  representation: CoreSearchRepresentation;
+  top_k: number;
+  rerank?: CoreSearchRerankRequest;
+}>;
+export type CoreSearchRequest =
+  | (CoreSearchBaseRequest & Readonly<{ mode: 'stored_vector'; post_id: number }>)
+  | (CoreSearchBaseRequest & Readonly<{ mode: 'text_query'; query_text: string }>)
+  | (CoreSearchBaseRequest & Readonly<{ mode: 'image_query'; query_post_id: number }>);
+export type CoreSearchStageMetrics = Readonly<{
+  queryEmbeddingStatus: 'not_used' | 'succeeded' | 'failed';
+  retrievalStatus: 'succeeded' | 'empty' | 'incompatible_space';
+  rerankStatus: 'disabled' | 'applied' | 'fallback_after_error' | 'failed';
+  candidatesScanned: number;
+  candidatesAuthorized: number;
+  rerankInputCount: number | null;
+  rerankFailureCode: string | null;
 }>;
 export type CoreSearchHit = Readonly<{
   postId: number;
-  assetId: string;
-  distance: number | null;
-  rerankScore: number | null;
-  rerankRank: number | null;
   rank: number;
+  retrievalDistance: number;
+  rerankScore: number | null;
+  producerProfileResourceId: number;
+  producerProfileRevisionId: number;
 }>;
 export type CoreSearchResponse = Readonly<{
-  profileId: number;
+  profileResourceId: number;
   profileRevisionId: number;
-  mode: string;
-  targetRepresentation: string;
-  vectorSpaceKey: string;
+  mode: CoreSearchMode;
+  representation: CoreSearchRepresentation;
+  vectorSpaceCompatible: boolean;
+  complete: boolean;
+  stages: CoreSearchStageMetrics;
+  hits: readonly CoreSearchHit[];
   rerankApplied: boolean;
   rerankFallback: boolean;
-  rerankError: string | null;
-  items: readonly CoreSearchHit[];
+}>;
+export type CoreGraphRequest = Readonly<{
+  profile_resource_id: number;
+  profile_revision_id: number;
+  representation: CoreSearchRepresentation;
+  seed_post_id: number;
+  top_k: number;
 }>;
 export type CoreGraphNode = Readonly<{
   postId: number;
-  assetId: string;
   x: number;
   y: number;
-  isOrigin: boolean;
+  origin: boolean;
 }>;
 export type CoreGraphEdge = Readonly<{
   sourcePostId: number;
@@ -156,8 +222,10 @@ export type CoreGraphEdge = Readonly<{
   distance: number;
 }>;
 export type CoreGraphResponse = Readonly<{
-  originPostId: number;
-  vectorSpaceKey: string;
+  profileResourceId: number;
+  profileRevisionId: number;
+  representation: CoreSearchRepresentation;
+  complete: boolean;
   nodes: readonly CoreGraphNode[];
   edges: readonly CoreGraphEdge[];
 }>;
@@ -168,20 +236,11 @@ export interface CoreRegistryAPI {
   setPersonalAnalysisProfile?(generation:number,profile:PersonalProfileSelection|null,context?:RequestContext):Promise<PersonalAnalysisProfile>;
   getPersonalSearchProfile?(context?:RequestContext):Promise<PersonalAnalysisProfile>;
   setPersonalSearchProfile?(generation:number,profile:PersonalProfileSelection|null,context?:RequestContext):Promise<PersonalAnalysisProfile>;
-  runCoreSearch?(input: {
-    profile_id: number;
-    profile_revision_id?: number;
-    mode: 'stored_vector' | 'text_query' | 'image_query';
-    query_text?: string;
-    source_post_id?: number;
-    top_k?: number;
-    rerank?: boolean;
-    rerank_candidates?: number;
-    rerank_return?: number;
-  }, context?: RequestContext): Promise<CoreSearchResponse>;
-  runCoreGraph?(input: { post_id: number; limit?: number; profile_id?: number; profile_revision_id?: number }, context?: RequestContext): Promise<CoreGraphResponse>;
+  runCoreSearch?(input: CoreSearchRequest, context?: RequestContext): Promise<CoreSearchResponse>;
+  runCoreGraph?(input: CoreGraphRequest, context?: RequestContext): Promise<CoreGraphResponse>;
   listOperatorBudgets?(context?: RequestContext): Promise<readonly OperatorBudgetAccount[]>;
-  putOperatorBudget?(accountId: string, input: { monthly_cap_usd: number; daily_cap_usd?: number | null; max_attempts_per_day: number; note?: string }, context?: RequestContext): Promise<OperatorBudgetAccount>;
+  getOperatorBudgetDetail?(account: string, context?: RequestContext): Promise<OperatorBudgetDetail>;
+  putOperatorBudget?(account: string, input: OperatorBudgetPutRequest, context?: RequestContext): Promise<OperatorBudgetAccount>;
   getCapabilities(context?: RequestContext): Promise<CoreCapabilities>;
   getReadiness(context?: RequestContext): Promise<{ ready: boolean }>;
   listResources(query?: { kind?: CoreResourceKind; state?: CoreResourceState; workflow_contract?: 'analysis' | 'search'; q?: string; after?: string }, context?: RequestContext): Promise<{ items: readonly CoreResource[]; next: string | null; total?: number }>;

@@ -158,6 +158,7 @@ export async function runNewResourceStages(params: {
       return { ok: false, state: next };
     }
     try {
+      const operationId = `credop-new-${resource.id}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
       receipt = await credentials.upload({
         name: credName,
         resourceId: resource.id,
@@ -165,6 +166,8 @@ export async function runNewResourceStages(params: {
         customCaPem: secretIntent.caPem,
         clientCertPem: secretIntent.clientCertPem,
         clientKeyPem: secretIntent.clientKeyPem,
+        expectedVersion: 0,
+        operationId,
       });
       // Immediately clear raw secret bytes once receipt is confirmed.
       onClearSecrets();

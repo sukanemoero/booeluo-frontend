@@ -35,11 +35,13 @@ export function ResourceListView({
   section,
   initialQuery = '',
   initialState = '',
+  onCountsChanged,
 }: {
   api: CoreRegistryAPI;
   section: AIProvidersSection;
   initialQuery?: string;
   initialState?: AIProvidersFilterState;
+  onCountsChanged?: (() => void) | undefined;
 }) {
   const navigate = useNavigate();
   const kind = SECTION_TO_KIND[section];
@@ -135,6 +137,7 @@ export function ResourceListView({
       const archived = await api.archiveResource(archiveTarget.id, { generation: archiveTarget.generation });
       setStatusMsg(`已封存「${archived.name}」。`);
       setArchiveTarget(null);
+      onCountsChanged?.();
       await fetchList({ q: appliedQuery, state: filterState });
     } catch (err) {
       setStatusMsg(errorMessage(err, '封存失敗，請確認具備 delete 權限。'));
