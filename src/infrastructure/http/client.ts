@@ -93,7 +93,6 @@ const backendMessages: Readonly<Record<string, string>> = Object.freeze({
   session_expired: '工作階段已過期或失效，請重新登入。',
   core_not_configured: '目前部署尚未設定 Core 服務端點。',
   backend_not_configured: '目前部署尚未設定 Backend 服務端點。',
-  core_token_unavailable: '目前工作階段缺少有效的 Core 存取憑證，請重新登入。',
   backend_token_unavailable: '目前工作階段缺少有效的 Backend 存取憑證。',
   backend_audience_unavailable: 'Backend 專屬憑證契約尚未定案，BFF 不會將 Core 憑證轉送至 Backend。',
   core_bearer_write_not_supported: '目前 Core OpenAPI 1.1.0 尚未支援以 Bearer 憑證寫入 Registry，請參閱服務契約提案。',
