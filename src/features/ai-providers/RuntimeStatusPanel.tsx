@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppError, safeError } from '../../core/errors.ts';
 import { useRefreshingRequest } from '../../shared/use-request.ts';
-import { isValidDecimalString } from '../core-registry/wire.ts';
-import type { CoreRegistryAPI, CoreResource, CoreRuntimeStatus, OperatorBudgetAccount } from '../core-registry/index.ts';
+import { isValidDecimalString, type CoreRegistryAPI, type CoreResource, type CoreRuntimeStatus, type OperatorBudgetAccount } from '../core-registry/index.ts';
 
 const labels: Readonly<Record<string, string>> = {
   valid: '有效', compatible: '靜態檢查相容', unsupported: '執行設定不支援或政策不符', role_not_selected: '需選擇 Profile 工作角色',

@@ -18,7 +18,7 @@ import { Link, useNavigate } from '../shared/navigation.tsx';
 import { Icon, type IconName } from '../shared/ui/Icon.tsx';
 import { useInformationDensity } from '../shared/ui/Information.tsx';
 import { parseRoute } from './route.ts';
-import { AICountsContext, EMPTY_SHARED_AI_COUNTS, type SharedAICounts } from './ai-counts.tsx';
+import { AICountsContext, EMPTY_SHARED_AI_COUNTS, type SharedAICounts } from '../shared/ai-counts.tsx';
 
 type NavItem = { path: string; label: string; icon: IconName };
 const AI_SUBNAV: readonly { path: string; key: keyof SharedAICounts; testId: string; label: string }[] = [

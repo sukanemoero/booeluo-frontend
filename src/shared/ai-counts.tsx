@@ -1,8 +1,8 @@
 import { createContext, useContext } from 'react';
-import type { CoreResourceKind } from '../features/core-registry/index.ts';
 
+export type SharedResourceKind = 'connection' | 'model' | 'profile' | 'strategy';
 export type KindCountEntry = Readonly<{ count: number; hasMore: boolean }>;
-export type SharedAICounts = Readonly<Record<CoreResourceKind, KindCountEntry | null>>;
+export type SharedAICounts = Readonly<Record<SharedResourceKind, KindCountEntry | null>>;
 
 export const EMPTY_SHARED_AI_COUNTS: SharedAICounts = Object.freeze({
   connection: null,

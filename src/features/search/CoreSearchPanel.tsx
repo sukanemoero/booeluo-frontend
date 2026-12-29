@@ -4,13 +4,13 @@ import { Link } from '../../shared/navigation.tsx';
 import { Icon } from '../../shared/ui/Icon.tsx';
 import { Notice } from '../../shared/ui/common.tsx';
 import { useRefreshingRequest } from '../../shared/use-request.ts';
-import { CORE_SEARCH_REPRESENTATIONS } from '../core-registry/wire.ts';
-import type {
-  CoreRegistryAPI,
-  CoreSearchMode,
-  CoreSearchRepresentation,
-  CoreSearchRequest,
-  CoreSearchResponse,
+import {
+  CORE_SEARCH_REPRESENTATIONS,
+  type CoreRegistryAPI,
+  type CoreSearchMode,
+  type CoreSearchRepresentation,
+  type CoreSearchRequest,
+  type CoreSearchResponse,
 } from '../core-registry/index.ts';
 
 export function CoreSearchPanel({

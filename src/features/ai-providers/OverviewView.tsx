@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { useSharedAICounts } from '../../app/ai-counts.tsx';
+import { useSharedAICounts } from '../../shared/ai-counts.tsx';
 import { useRequest } from '../../shared/use-request.ts';
 import { Link } from '../../shared/navigation.tsx';
 import { Icon } from '../../shared/ui/Icon.tsx';
