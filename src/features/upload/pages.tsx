@@ -1,3 +1,5 @@
+import { CoreAnalysisPanel } from './CoreAnalysisPanel.tsx';
+import type { CoreAnalysisBatch } from './core-analysis.ts';
 import { useQueueListMotion } from './list-motion.ts';
 import { MotionImage } from '../../shared/ui/MotionImage.tsx';
 import { useThumbnailSource } from '../../shared/ui/ThumbnailImage.tsx';
@@ -41,7 +43,7 @@ const planNames: Readonly<Record<UploadPlan, string>> = { 'p1-storage-v2': '僅�
 const cancelReason = (queue: UploadQueuePort, item: QueueItem): string | null => queue.cancellationReason ? queue.cancellationReason(item.id) : '取消功能尚未提供。';
 const retryable = (item: QueueItem) => !item.cancellation && ['blocked','transfer_failed'].includes(item.transfer);
 const cancelLabels: Record<string,string> = { receipt_pending:'查證受理中',receipt_unknown:'受理結果仍未知',job_waiting:'等待取消工作',job_sending:'提出取消中',job_pending:'已提出取消，等待後端',job_unknown:'取消結果未知',job_blocked:'工作取消受阻',confirmed:'已確認取消',finished:'工作已結束',rejected:'取消請求被拒絕' };
-export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = null, readReceiptJob, readImage=null, ratingDisplay='show', deletion=null }: { api: UploadAPI; queue: UploadQueuePort; config: UploadConfig; analysisEnabled: boolean; planCatalog?: UploadPlanCatalog | null; readReceiptJob?: ReadReceiptJob; readImage?: ReadAssetViewer|null|undefined; ratingDisplay?:ViewerRatingMode; deletion?:DeletionController|null }) {
+export function UploadPage({ analysisBatch, queue, api, config, analysisEnabled, planCatalog = null, readReceiptJob, readImage=null, ratingDisplay='show', deletion=null }: { analysisBatch?: CoreAnalysisBatch | null; api: UploadAPI; queue: UploadQueuePort; config: UploadConfig; analysisEnabled: boolean; planCatalog?: UploadPlanCatalog | null; readReceiptJob?: ReadReceiptJob; readImage?: ReadAssetViewer|null|undefined; ratingDisplay?:ViewerRatingMode; deletion?:DeletionController|null }) {
   const snapshot = useSyncExternalStore(queue.subscribe, queue.getSnapshot);
   const [tags, setTags] = useState(''); const [source, setSource] = useState('');
   const [analyze, setAnalyze] = useState(false); // Offline metadata only.
@@ -60,6 +62,7 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
   const [retryTargets, setRetryTargets] = useState<readonly string[] | null>(null);
   const [dragging, setDragging] = useState(false); const input = useRef<HTMLInputElement>(null);
   const coreStorageOnly = api.admission === 'core-storage-only';
+  const disabled = coreStorageOnly && api.admissionDisabled?.() === true;
   // The legacy Backend plan catalog is not authoritative for Core ingestion.
   const effectiveCatalog = coreStorageOnly ? null : planCatalog;
   const effectiveAnalysis = analysisEnabled && !coreStorageOnly;
@@ -71,6 +74,7 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
   const approved = !!draftKey && approval?.plan === plan && approval.draftKey === draftKey && planAllowed;
   useEffect(() => { setApproval(null); }, [draftKey, plan, planAllowed]);
   function confirm() {
+    if (disabled) return;
     if (!live) { queue.start(); return; }
     const result = queue.confirm?.(draftIds, { tags: '', source: '', analyze: needsApproval, plan, externalTransferApproved: approved, writebackOptOut: !coreStorageOnly && writebackOptOut }, effectiveCatalog, effectiveAnalysis);
     if (!result || result.reason) {
@@ -80,9 +84,10 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
     }
     setApproval(null);
     setNotice('已確認送出 ' + result.confirmed + ' 個項目。');
+    return result.confirmed === draftIds.length;
   }
   function add(files: FileList | null) {
-    if (!files) return;
+    if (!files || disabled) return;
     const descriptors: FileDescriptor[] = [];
     const count = Math.min(files.length, config.maxFilesPerBatch);
     for (let index = 0; index < count; index++) { const file = files.item(index); if (file) descriptors.push(live ? file : { name: file.name, size: file.size, type: file.type, lastModified: file.lastModified }); }
@@ -97,7 +102,7 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
   }), []);
   const cancelRow = useCallback((id: string) => setCancelTargets([id]), []);
   const retryRow = useCallback((id: string) => setRetryTargets([id]), []);
-  const canStart = live ? draftIds.length > 0 && !!queue.confirm && planAllowed : !snapshot.paused && snapshot.items.some((item) => ['local_queued','blocked'].includes(item.transfer));
+  const canStart = live ? !disabled && draftIds.length > 0 && !!queue.confirm && planAllowed : !snapshot.paused && snapshot.items.some((item) => ['local_queued','blocked'].includes(item.transfer));
   const cancelableItems = snapshot.items.filter(item => cancelReason(queue, item) === null);
   const selectedCancelable = cancelableItems.filter(item => selected.has(item.id));
   const retryItems = snapshot.items.filter(retryable);
@@ -114,12 +119,12 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
   return <>
     <PageHeader eyebrow="LIBRARY / UPLOAD" title={t.upload} description={t.uploadDescription} action={<Badge tone={live ? 'neutral' : 'offline'}>{live ? 'LIVE / 本機' : t.offline}</Badge>} />
     <section className="panel upload-operation"><div className="upload-top upload-top-compact">
-      <div className={`dropzone${dragging ? ' is-dragging' : ''}`} onDragEnter={(event) => { event.preventDefault(); setDragging(true); }} onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; }} onDragLeave={(event) => { if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setDragging(false); }} onDrop={(event) => { event.preventDefault(); setDragging(false); add(event.dataTransfer.files); }}>
+      <div className={`dropzone${dragging ? ' is-dragging' : ''}`} onDragEnter={(event) => { event.preventDefault(); setDragging(true); }} onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = disabled ? 'none' : 'copy'; }} onDragLeave={(event) => { if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setDragging(false); }} onDrop={(event) => { event.preventDefault(); setDragging(false); add(event.dataTransfer.files); }}>
         <h2><Icon name="upload" /> {t.drop}</h2>
-        <p>{live ? '確認前不傳送；未經安全檢查不顯示縮圖。' : t.dropHelp}</p>
-        <button className="button primary" onClick={() => input.current?.click()}>{t.selectFiles}</button>
-        <small>PNG / JPEG · {formatBytes(live ? Math.min(config.maxFileBytes, 16777216) : config.maxFileBytes)} / file · {config.maxFilesPerBatch} / batch</small>
-        <input ref={input} className="sr-only" tabIndex={-1} type="file" aria-label={t.selectFiles} accept={config.allowedExtensions.join(',')} multiple onChange={(event) => { add(event.target.files); event.target.value = ''; }} />
+        <p role="status">{disabled ? '此部署已關閉 Core 直接上傳，仍可查閱既有收據。' : live ? '確認前不傳送；未經安全檢查不顯示縮圖。' : t.dropHelp}</p>
+        <button className="button primary" disabled={disabled} onClick={() => input.current?.click()}>{t.selectFiles}</button>
+        <small>PNG / JPEG · {formatBytes(live ? Math.min(config.maxFileBytes, coreStorageOnly ? 67108864 : 16777216) : config.maxFileBytes)} / file · {config.maxFilesPerBatch} / batch</small>
+        <input ref={input} disabled={disabled} className="sr-only" tabIndex={-1} type="file" aria-label={t.selectFiles} accept={config.allowedExtensions.join(',')} multiple onChange={(event) => { add(event.target.files); event.target.value = ''; }} />
       </div>
       <section className="upload-options">
         <p className="eyebrow">{live?'UPLOAD PLAN':'METADATA'}</p>
@@ -130,8 +135,8 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
           <select id="upload-processing-plan" value={storagePlan} disabled>
             <option value={storagePlan}>Core · 僅安全儲存</option>
           </select>
-          <p className="muted small" role="status">目前 Core 直連上傳只會驗證並發佈圖片，不會建立 AI 工作。Profile 已啟用不代表已套用。<Link href="/ai-providers">管理 AI Profiles</Link></p>
-          <p className="muted small">不會將本批圖片送往 AI Provider；安全掃描及解碼仍由 Core 執行。</p>
+          <p className="muted small" role="status">預設只會驗證並發佈圖片。{analysisBatch && '如需分析，請在下方選擇「上傳後套用 Profile」。'}<Link href="/ai-providers">管理 AI Profiles</Link></p>
+          <p className="muted small">僅儲存不會將圖片送往 AI Provider。安全掃描及解碼由 Core 執行。</p>
         </> : live ? <>
           <label htmlFor="upload-processing-plan">處理方案</label><select id="upload-processing-plan" value={plan} onChange={(e) => { if (isUploadPlan(e.target.value)) { setSelectedPlan(e.target.value); setApproval(null); } }}>
             {uploadPlanVersions.filter((v) => !usesAI(v) || analysisEnabled || v === plan).map((v) => <option key={v} value={v} disabled={!planSelectable(planCatalog, v, analysisEnabled)}>{planNames[v]}{planSelectable(planCatalog, v, analysisEnabled) ? '' : ' · 不可用'}</option>)}
@@ -147,6 +152,9 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
         </> : analysisEnabled && <label className="checkbox-label"><input type="checkbox" checked={analyze} onChange={(e) => setAnalyze(e.target.checked)} />{t.aiOption}</label>}
       </section>
     </div>
+      {live && coreStorageOnly && analysisBatch && <CoreAnalysisPanel batch={analysisBatch} drafts={draftIds}
+        canUpload={canStart} confirmUpload={() => confirm() === true}
+        published={snapshot.items.flatMap(i => i.post?.instanceId === 'core' && i.ingestion === 'stored' ? [i.post.postId] : [])} />}
       {live && <section className="upload-submit-bar" aria-label="本批確認送出">
         <div className="upload-submit-summary">
           <strong>本批待確認 <span>{draftIds.length}</span> 張</strong>
@@ -160,7 +168,7 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
               <small>已逐張確認圖片及其衍生資料可送往已核准的 AI 上游；每批與方案變更均須重新確認。</small>
             </span>
           </label>}
-          <button type="button" className="button primary upload-submit-button" disabled={!canStart} onClick={confirm}><Icon name="upload" />確認送出</button>
+          <button type="button" className="button primary upload-submit-button" disabled={!canStart} onClick={confirm}><Icon name="upload" />{coreStorageOnly && analysisBatch ? '僅上傳儲存' : '確認送出'}</button>
         </div>
         <p className="upload-submit-notice small" aria-live="polite">{notice}</p>
       </section>}
@@ -177,7 +185,7 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
         </CompactToolbar>
       </div>
       {cancelTargets && <section className="operations-confirm" aria-label="確認取消"><p>取消選定的 {cancelTargets.length} 個項目，不會刪除已儲存圖片。未支援或已結束的工作會略過；受理不明時只查證、不重傳。</p><div className="button-row"><button className="button primary" onClick={executeCancel}>確認取消</button><button className="button" onClick={()=>setCancelTargets(null)}>返回</button></div></section>}
-      {retryTargets && <section className="operations-confirm" aria-label="確認重試"><p>重試 {retryTargets.length} 個本機傳輸；沿用原方案、核准及識別碼，先查受理收據。</p><div className="button-row"><button className="button primary" onClick={()=>{for(const id of retryTargets)queue.retry(id);setRetryTargets(null);}}>確認重試</button><button className="button" onClick={()=>setRetryTargets(null)}>返回</button></div></section>}
+      {retryTargets && <section className="operations-confirm" aria-label="確認重試"><p>查證 {retryTargets.length} 個項目的收據，沿用原方案及識別碼。{coreStorageOnly?'受理不明的項目只會查詢，確認未受理的項目才會重傳。':''}</p><div className="button-row"><button className="button primary" onClick={()=>{for(const id of retryTargets)queue.retry(id);setRetryTargets(null);}}>確認重試</button><button className="button" onClick={()=>setRetryTargets(null)}>返回</button></div></section>}
       {live && snapshot.items.length > 0 && <div className="upload-batch"><SummaryStrip label="本批上傳摘要" items={[{id:'drafts',label:'待確認',value:draftIds.length},{id:'transferring',label:'傳輸中',value:transferring},{id:'accepted',label:'已受理',value:accepted},{id:'stored',label:'已儲存',value:stored},{id:'issues',label:'需注意',value:snapshot.items.filter(issue).length}]}/><small className="muted">已受理、已儲存與 AI 完成是不同狀態；不合併成虛構的總進度。</small></div>}
       <div className="queue-subheader"><WrappingTabs animated label="佇列篩選" items={queueFilters} selected={filter} onSelect={setFilter}/>
         {live && <button type="button" className="button small-button" aria-expanded={historyOpen} aria-controls="upload-history-section" onClick={()=>setHistoryOpen(v=>!v)}>{historyOpen?'收合後端收據':'展開後端收據'}</button>}
@@ -264,7 +272,7 @@ function UploadRow({ item, queue, selected, onSelect, onCancel, onRetry, readIma
       <span className="upload-selection-indicator" aria-hidden="true"/>
     </label>}
     controls={<>
-      {canRetry && !paused && <button type="button" className="button small-button" aria-label={t.retry+' '+item.name} onClick={onRetry}>{t.retry}</button>}
+      {canRetry && !paused && <button type="button" className="button small-button" aria-label={t.retry+' '+item.name} onClick={onRetry}>{item.acceptance==='acceptance_unknown'?'查證收據':t.retry}</button>}
       {!unavailable && <button type="button" className="button small-button" onClick={onCancel}>{t.cancel}</button>}
       {item.cancellation && ['receipt_unknown','job_blocked','job_unknown','job_pending'].includes(item.cancellation) && <button type="button" className="button small-button" onClick={()=>queue.recheckCancellation?.(item.id)}>重新查證</button>}
       {removal === null && <button type="button" className="button small-button" title="僅從本機佇列移除，不刪除後端資料" aria-label={`${t.remove} ${item.name}`} onClick={()=>queue.remove(item.id)}>{t.remove}</button>}
@@ -437,13 +445,13 @@ function ReceiptHistory({ api, items, readJob, filter, readImage, ratingDisplay,
     if(!cursor)result.refresh();
   },[acceptedKey,cursor,result.refresh]);
   useEffect(()=>{
-    if(!receipts||!readJob)return;
+    if(!receipts?.some(r=>r.jobId)||!readJob)return;
     const ctrl=new AbortController();
     const known=new Map<string,UploadDisplayItem>();
     let timer: ReturnType<typeof setTimeout> | undefined;
     async function sweep() {
       if(ctrl.signal.aborted)return;
-      const candidates=receipts!.filter(r=>!matchingLocalReceipt(r,localItems.current)&&!receiptJobFinished(known.get(r.idempotencyKey)??receiptDisplay(r)));
+      const candidates=receipts!.filter(r=>r.jobId&&!matchingLocalReceipt(r,localItems.current)&&!receiptJobFinished(known.get(r.idempotencyKey)??receiptDisplay(r)));
       await readReceiptJobs(candidates,readJob!,ctrl.signal,(r,item)=>{
         const prior=known.get(r.idempotencyKey);
         if(item && prior?.jobCursor!==undefined && item.jobCursor!==undefined && Number(item.jobCursor)<Number(prior.jobCursor))return;
@@ -459,7 +467,7 @@ function ReceiptHistory({ api, items, readJob, filter, readImage, ratingDisplay,
     // A local row owns the controls; suppress only proven receipt identity.
     if(matchingLocalReceipt(r,items))return [];
     const observed=observation?.receipts===receipts?observation.items.get(r.idempotencyKey):undefined;
-    const item=observed??{...receiptDisplay(r),...(!readJob?{followState:'unavailable' as const}:{})};
+    const item=observed??{...receiptDisplay(r),...(!readJob&&r.jobId?{followState:'unavailable' as const}:{})};
     return matchesQueueFilter(item,filter)?[item]:[];
   })??[];
   return <>

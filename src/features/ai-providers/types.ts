@@ -1,3 +1,4 @@
+import { AppError } from '../../core/errors.ts';
 import type { CoreResource, CoreResourceKind, CoreResourceState } from '../core-registry/index.ts';
 import type { CredentialUploadResult } from '../../infrastructure/http/credentials.ts';
 
@@ -250,6 +251,12 @@ export function serializeBindings(bindings: readonly BindingDraft[]): Record<str
 }
 
 export function errorStatus(error: unknown): number | null {
+  // The shared JSON client normalizes HTTP failures to AppError.
+  if (error instanceof AppError) {
+    if (error.code === 'conflict') return 409;
+    if (error.code === 'forbidden') return 403;
+    if (error.code === 'not_found') return 404;
+  }
   if (error && typeof error === 'object' && 'status' in error && typeof (error as { status: unknown }).status === 'number') {
     return (error as { status: number }).status;
   }

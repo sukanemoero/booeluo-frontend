@@ -28,6 +28,7 @@ export type CoreResource = Readonly<{
   credentialRef?: string | null;
   workflowContract?: string | null;
   archivedAt: string | null;
+  paused?: boolean;
   createdAt: string | null;
   updatedAt: string | null;
 }>;
@@ -252,6 +253,7 @@ export interface CoreRegistryAPI {
   renameResource(id: number, input: { generation: number; name: string }, context?: RequestContext): Promise<CoreResource>;
   createRevision(id: number, input: { generation: number; settings: Record<string, unknown>; dependency_id?: number | null; bindings?: Record<string, unknown>[] }, context?: RequestContext): Promise<CoreResource & { draftRevisionId: number }>;
   activateRevision(id: number, input: { generation: number; revision_id: number }, context?: RequestContext): Promise<CoreResource>;
+  setPaused?(id: number, input: { generation: number; paused: boolean }, context?: RequestContext): Promise<CoreResource>;
   archiveResource(id: number, input: { generation: number }, context?: RequestContext): Promise<CoreResource>;
   getPermissions(id: number, query?: { after?: string }, context?: RequestContext): Promise<CorePermissionsList>;
   getEffectivePermissions(id: number, userId?: number, context?: RequestContext): Promise<CoreEffectivePermissions>;

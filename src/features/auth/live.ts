@@ -67,3 +67,11 @@ export function createLiveAuthSessionAPI(http: JsonClient): AuthSessionAPI {
     },
   };
 }
+
+/** Resolve only the current user's public-facing name. No administrative queries. */
+export function createCoreAccountNameReader(http: JsonClient) {
+  return async (signal: AbortSignal) => {
+    const data = record(await http.get('/core/v1/me', undefined, { signal }));
+    return string(data.name).trim().slice(0, 100);
+  };
+}

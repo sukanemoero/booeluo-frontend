@@ -5,6 +5,7 @@ import type { MutationOutcome, RequestContext } from '../../core/contracts.ts';
 import type { UploadConfig } from './config.ts';
 import type { UploadAPI, UploadIntent, UploadReceipt } from './contract.ts';
 import { QueueStore, makeQueueItem, queueCapacity } from './queue-model.ts';
+import { publishedCorePost } from './receipt-view.ts';
 import { canClearQueueItem, queueRemovalReason } from './removal-policy.ts';
 import type { FileDescriptor, QueueItem, UploadQueuePort, UploadSelection, ConfirmationResult } from './queue-model.ts';
 
@@ -35,7 +36,7 @@ export class LiveUploadQueue implements UploadQueuePort {
   private sequence = 0;
   private started = false;
   private disposed = false;
-  constructor(config: UploadConfig, api: UploadAPI, readJob?: ReadJob, jobCancellation?: JobCancellation) { this.config = { ...config, maxFileBytes: Math.min(config.maxFileBytes, 16777216) }; this.api = api; this.readJob = readJob; this.jobCancellation = jobCancellation; }
+  constructor(config: UploadConfig, api: UploadAPI, readJob?: ReadJob, jobCancellation?: JobCancellation) { this.config = { ...config, maxFileBytes: Math.min(config.maxFileBytes, api.admission === 'core-storage-only' ? 67108864 : 16777216) }; this.api = api; this.readJob = readJob; this.jobCancellation = jobCancellation; }
   getSnapshot = this.store.getSnapshot;
   subscribe = this.store.subscribe;
   add(files: readonly FileDescriptor[], _metadata: UploadSelection) {
@@ -174,6 +175,10 @@ export class LiveUploadQueue implements UploadQueuePort {
         this.accepted(id, receipt);
       }
       const current = this.getSnapshot().items.find(x => x.id === id);
+      if (current?.plan === 'core-direct-ingestion' && current.post && current.ingestion === 'stored' && !current.jobId) {
+        this.store.patch(id, { cancellation: 'finished', cancellationMessage: '圖片已儲存，停止傳輸未刪除圖片。' });
+        return;
+      }
       if (!current?.jobId || !this.readJob || !this.jobCancellation?.available()) {
         if (valid()) this.store.patch(id, { cancellation: 'job_blocked', cancellationMessage: '已受理；工作取消目前不可用。請確認後端狀態。' });
         return;
@@ -221,12 +226,21 @@ export class LiveUploadQueue implements UploadQueuePort {
   }
   dispose(): void {
     this.disposed = true;
+    this.clearSession();
+    this.store.dispose();
+  }
+  clearSession(): void {
+    this.started = false;
+    this.pollCursor = 0;
     if (this.pollTimer !== undefined) clearTimeout(this.pollTimer);
+    this.pollTimer = undefined;
     for (const ctrl of this.active.values()) ctrl.abort();
     for (const ctrl of this.polling.values()) ctrl.abort();
     for (const ctrl of this.cancellationWork.values()) ctrl.abort();
     this.cancellationWork.clear(); this.cancellationQueue.clear();
-    this.active.clear(); this.polling.clear(); this.drafts.clear(); this.intents.clear(); this.reconcile.clear(); this.store.dispose();
+    this.active.clear(); this.polling.clear(); this.drafts.clear(); this.intents.clear(); this.reconcile.clear();
+    // Keep sequence monotonic so late responses can never address the new account.
+    this.store.publish([], false);
   }
   private pump(): void {
     if (this.disposed || !this.started || this.getSnapshot().paused) return;
@@ -247,8 +261,11 @@ export class LiveUploadQueue implements UploadQueuePort {
   }
   private accepted(id: string, receipt: UploadReceipt): void {
     this.intents.delete(id); this.reconcile.delete(id);
+    const post = this.api.admission === 'core-storage-only' ? publishedCorePost(receipt) : null;
     const corePublished = this.api.admission === 'core-storage-only' && receipt.plan === 'core-direct-ingestion' && receipt.state === 'published' && receipt.storageState === 'published';
-    this.store.patch(id, { transfer: 'transferred', acceptance: 'staged', security: corePublished ? 'passed' : 'unknown', ingestion: corePublished ? 'stored' : 'unknown', ai: receipt.plan === storagePlan || this.api.admission === 'core-storage-only' ? 'disabled' : 'unknown', plan: receipt.plan, ...(receipt.batchId?{batchId:receipt.batchId}:{}), ...(typeof receipt.writebackOptOut === 'boolean' ? { writebackOptOut: receipt.writebackOptOut } : {}), writebackReason: receipt.writebackReason ?? null, jobId: receipt.jobId, assetId: receipt.assetId, receiptRevision: receipt.revision, exactReused: receipt.exactReused===true, resolvedAssetId: receipt.resolvedAssetId??null, resolvedRevision: receipt.resolvedRevision??null, externalTransfer: receipt.externalTransfer, reason: null, error: '', followState: 'pending' });
+    this.store.patch(id, { transfer: 'transferred', acceptance: 'staged', security: corePublished ? 'passed' : 'unknown', ingestion: corePublished ? 'stored' : 'unknown', ai: receipt.plan === storagePlan || this.api.admission === 'core-storage-only' ? 'disabled' : 'unknown', plan: receipt.plan, ...(receipt.batchId?{batchId:receipt.batchId}:{}), ...(typeof receipt.writebackOptOut === 'boolean' ? { writebackOptOut: receipt.writebackOptOut } : {}), writebackReason: receipt.writebackReason ?? null, jobId: receipt.jobId, assetId: receipt.assetId, receiptRevision: receipt.revision, exactReused: receipt.exactReused===true, resolvedAssetId: receipt.resolvedAssetId??null, resolvedRevision: receipt.resolvedRevision??null, externalTransfer: receipt.externalTransfer, reason: null, error: '',
+      ...(receipt.ingestionId ? { ingestionId: receipt.ingestionId } : {}),
+      ...(post ? { post } : {}), followState: post ? 'observed' : 'pending' });
     this.schedulePoll(0);
   }
   /** Read snapshots only, with bounded concurrency; no re-upload or AI retry. */
@@ -293,9 +310,16 @@ export class LiveUploadQueue implements UploadQueuePort {
     try {
       if (this.reconcile.has(id)) {
         const receipt = await this.api.lookupReceipt(intent.idempotencyKey, { signal: ctrl.signal });
+        if (this.active.get(id) !== ctrl || ctrl.signal.aborted) return;
         if (receipt) {
-          if (!this.receiptPlanMatches(receipt, intent) || (receipt.batchId!=null && receipt.batchId!==intent.batchId)) throw new AppError('acceptance_unknown', '原受理方案與請求不符，請在收據及任務頁確認；不會重送。');
+          if ((this.api.admission === 'core-storage-only' && receipt.idempotencyKey !== intent.idempotencyKey) ||
+              !this.receiptPlanMatches(receipt, intent) || (receipt.batchId!=null && receipt.batchId!==intent.batchId)) throw new AppError('acceptance_unknown', '原受理方案與請求不符，請在收據及任務頁確認；不會重送。');
           if (!this.disposed) this.accepted(id, receipt); return;
+        }
+        // Empty history and pending receipts can both race an in-flight commit.
+        if (this.api.admission === 'core-storage-only' &&
+            this.getSnapshot().items.find(x => x.id === id)?.acceptance === 'acceptance_unknown') {
+          throw new AppError('acceptance_unknown', '尚未確認受理結果，請稍後再查收據。未重傳檔案。');
         }
       }
       if (ctrl.signal.aborted) throw new Error('canceled');
@@ -303,9 +327,9 @@ export class LiveUploadQueue implements UploadQueuePort {
       const receipt = await this.api.submit(intent, (bytes) => {
         if (!this.disposed && this.active.get(id) === ctrl) this.store.patch(id, { bytesSent: bytes.sent, bytesTotal: bytes.total });
       }, { signal: ctrl.signal });
-      if (!this.disposed) this.accepted(id, receipt);
+      if (!this.disposed && this.active.get(id) === ctrl) this.accepted(id, receipt);
     } catch (error) {
-      if (this.disposed) return;
+      if (this.disposed || this.active.get(id) !== ctrl) return;
       const failure = safeError(error);
       const wasUnknown = this.getSnapshot().items.find((x) => x.id === id)?.acceptance === 'acceptance_unknown';
       const ambiguous = wasUnknown || failure.code === 'acceptance_unknown' || (sent && (ctrl.signal.aborted || ['unknown','unavailable','timeout','offline'].includes(failure.code)));

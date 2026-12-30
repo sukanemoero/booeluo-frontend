@@ -6,9 +6,10 @@ export type IngestionState = 'unknown' | 'not_started' | 'queued' | 'running' | 
 export type AIState = 'unknown' | 'disabled' | 'not_started' | 'queued' | 'running' | 'retry_wait' | 'partial' | 'blocked' | 'succeeded' | 'failed' | 'canceled' | 'superseded';
 import type { UploadPlan } from '../../core/upload-plans.ts';
 export type { UploadPlan } from '../../core/upload-plans.ts';
-/** Receipt is proof of durable acceptance only. Security and storage come from the job. */
+/** Core publishes after safety checks. Legacy uploads still require job evidence. */
 export type UploadReceipt = Readonly<{
   idempotencyKey: string;
+  ingestionId?: string;
   /** Server-observed batch, when included in the receipt. */
   batchId?: string | null;
   jobId: string;
@@ -42,6 +43,8 @@ export type UploadIntent = Readonly<{
 export interface UploadAPI {
   /** Direct Core ingestion currently publishes media only, not AI jobs. */
   readonly admission?: 'core-storage-only';
+  /** Explicit deployment opt-out only. Receipt and reconciliation reads stay available. */
+  admissionDisabled?(): boolean;
   submit(intent: UploadIntent, onProgress: (bytes: { sent: number; total: number | null }) => void, context?: RequestContext): Promise<UploadReceipt>;
   lookupReceipt(key: string, context?: RequestContext): Promise<UploadReceipt | null>;
   listReceipts(query: PageRequest, context?: RequestContext): Promise<Page<UploadReceipt>>;

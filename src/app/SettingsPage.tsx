@@ -7,7 +7,8 @@ import { t } from '../shared/text.ts';
 import { Notice, PageHeader } from '../shared/ui/common.tsx';
 import { useInformationDensity } from '../shared/ui/Information.tsx';
 import { parseInformationDensity } from '../shared/ui/information-state.ts';
-export function SettingsPage({ config, theme, onTheme, onReset,ratingDisplay,onRatingDisplayChange,coreRegistry,personalSession }: {
+export function SettingsPage({ accountPanel, config, theme, onTheme, onReset,ratingDisplay,onRatingDisplayChange,coreRegistry,personalSession }: {
+  accountPanel?: import("react").ReactNode;
   config: RuntimeConfig;
   theme: Theme;
   onTheme: (theme: Theme) => void;
@@ -17,7 +18,8 @@ export function SettingsPage({ config, theme, onTheme, onReset,ratingDisplay,onR
 } & ContentRatingDisplayProps) {
   const { density, setDensity } = useInformationDensity();
   return <>
-    <PageHeader eyebrow="SYSTEM / PREFERENCES" title={t.settings} description={coreRegistry?'管理介面偏好與 Core 個人分析設定；不修改全域 Provider 或權限。':t.preferencesOnly} />
+    <PageHeader eyebrow="SYSTEM / PREFERENCES" title={t.settings} description={coreRegistry?'管理帳號、介面偏好與個人 Profile。':t.preferencesOnly} />
+    {accountPanel}
     <section className="panel settings-panel">
       <h2>{t.theme}</h2>
       <div className="theme-options">{(['light', 'dark', 'system'] as const).map((value) => <label className={`theme-option ${theme === value ? 'selected' : ''}`} key={value}>

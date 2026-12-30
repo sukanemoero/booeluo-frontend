@@ -19,9 +19,16 @@ export function createFrontendRuntime(config: RuntimeConfig, port: number, root:
   const bffConfig = loadBffConfig(port, root, gatewayEnv);
   if (bffConfig) {
     const bff = createMultiServiceBff(bffConfig);
+    const rawLimit = bff.coreConfigured ? gatewayEnv.BOOELUO_CORE_MAX_UPLOAD_BYTES : undefined;
+    const maxFileBytes = rawLimit === undefined ? config.modules.upload.maxFileBytes : Number(rawLimit);
+    if (rawLimit !== undefined && (!/^[1-9][0-9]*$/.test(rawLimit) || maxFileBytes < 1048576 || maxFileBytes > 67108864)) {
+      throw new Error('BOOELUO_CORE_MAX_UPLOAD_BYTES must be 1048576..67108864.');
+    }
+    const backendRoles = gatewayEnv.BOOELUO_BACKEND_ROLES?.split(',');
     const publicConfig = parseConfig({
       ...config,
-      dataSource: { mode: 'live', bffAuth: bff.authConfigured, coreConfigured: bff.coreConfigured },
+      modules: { ...config.modules, upload: { ...config.modules.upload, maxFileBytes } },
+      dataSource: { mode: 'live', bffAuth: bff.authConfigured, coreConfigured: bff.coreConfigured, ...(backendRoles ? { backendRoles } : {}) },
     });
     return {
       config: publicConfig,

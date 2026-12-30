@@ -8,3 +8,4 @@ export * from './live-queue.ts';
 export * from './capabilities.ts';
 
 export { reconnectQueueBlock } from './reconnect-policy.ts';
+export * from './core-analysis.ts';

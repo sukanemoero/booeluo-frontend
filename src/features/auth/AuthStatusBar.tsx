@@ -1,12 +1,28 @@
-import { useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { Link } from '../../shared/navigation.tsx';
 import { Badge } from '../../shared/ui/common.tsx';
 import type { AuthController } from './contract.ts';
 
 /** Sidebar account / session control rendered when OIDC BFF authentication is enabled. */
-export function AuthStatusBar({ auth, returnTo }: { auth: AuthController; returnTo: string }) {
+export function AuthStatusBar({ auth, returnTo, readName }: { auth: AuthController; returnTo: string; readName?: ((signal: AbortSignal) => Promise<string>) | null }) {
   const snap = useSyncExternalStore(auth.subscribe, auth.getSnapshot);
   const securityBlocked = !snap.checking && snap.securityState === 'unavailable';
-  const displayName = snap.user?.name ?? snap.user?.preferredUsername ?? snap.user?.sub ?? (snap.checking ? '確認工作階段…' : '未登入');
+  const [account, setAccount] = useState<{ sub: string; name: string } | null>(null);
+  const [notice, setNotice] = useState('');
+  const sub = snap.authenticated ? snap.user?.sub : undefined;
+  const canRead = snap.audiences.core.available && snap.audiences.core.scopes.includes('core.library.read');
+  useEffect(() => {
+    setAccount(null);
+    setNotice('');
+    if (!readName || !sub || !canRead) return;
+    const ctrl = new AbortController();
+    void readName(ctrl.signal).then(name => {
+      if (name && !ctrl.signal.aborted) setAccount({ sub, name });
+    }).catch(() => { /* Keep the authorized OIDC display name when Core is unavailable. */ });
+    return () => ctrl.abort();
+  }, [readName, sub, canRead]);
+  const displayName = (canRead && account && account.sub === sub ? account.name : null)
+    ?? snap.user?.name ?? snap.user?.preferredUsername ?? '已登入帳號';
   const initial = displayName.slice(0, 1).toUpperCase();
   return <div className="sidebar-bottom auth-sidebar-panel" data-testid="auth-status-bar">
     <span className="workspace-avatar" aria-hidden="true">{snap.authenticated ? initial : '?'}</span>
@@ -20,11 +36,17 @@ export function AuthStatusBar({ auth, returnTo }: { auth: AuthController; return
             : 'OIDC BFF 工作階段'}
       </small>
       {snap.user?.acr && <Badge tone="neutral">{snap.user.acr}</Badge>}
+      {snap.checking && snap.authenticated && <small role="status">正在更新工作階段…</small>}
+      {notice && snap.authenticated && !snap.checking && !snap.error && <small role="status">{notice}</small>}
       {snap.error && <small className="muted" role="status">{snap.error}</small>}
       <div className="button-row auth-sidebar-actions">
         {snap.authenticated ? <>
-          <button type="button" className="button small-button" disabled={snap.checking || securityBlocked} onClick={() => { void auth.refresh(); }}>更新工作階段</button>
-          <button type="button" className="button small-button" disabled={snap.checking} onClick={() => { void auth.logout(); }}>登出</button>
+          <button type="button" className="button small-button" disabled={snap.checking || securityBlocked} onClick={async () => {
+            setNotice('');
+            if (await auth.refresh() && auth.getSnapshot().user?.sub === sub) setNotice('已更新工作階段。');
+          }}>更新工作階段</button>
+          {readName && canRead && <Link href="/settings" className="button small-button">帳號管理</Link>}
+          <button type="button" className="button small-button" disabled={snap.checking} onClick={() => { setNotice(''); void auth.logout(); }}>登出</button>
         </> : snap.checking ? (
           <button type="button" className="button small-button" disabled aria-disabled="true">確認中…</button>
         ) : securityBlocked ? (

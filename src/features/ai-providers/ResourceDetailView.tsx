@@ -32,7 +32,7 @@ import {
   type SecretIntent,
   type StagedSaveState,
 } from './types.ts';
-import { runNewResourceStages, validateSavePreconditions } from './workflow.ts';
+import { activationTarget, saveExistingRevision, runNewResourceStages, validateSavePreconditions } from './workflow.ts';
 
 export function ResourceDetailView({
   api,
@@ -67,7 +67,7 @@ export function ResourceDetailView({
   const [loading, setLoading] = useState(!isNew);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [canEdit, setCanEdit] = useState(true);
-  const [canRevokeCred, setCanRevokeCred] = useState(false);
+  const [canManage, setCanManage] = useState(false);
 
   const [nameDraft, setNameDraft] = useState('');
   const [baseName, setBaseName] = useState('');
@@ -98,6 +98,7 @@ export function ResourceDetailView({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [staged, setStaged] = useState<StagedSaveState>({ stage: 'idle' });
   const [toast, setToast] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const [activateBusy, setActivateBusy] = useState(false);
   const [discardDialogOpen, setDiscardDialogOpen] = useState(false);
   const [pendingLeaveHref, setPendingLeaveHref] = useState<string | null>(null);
@@ -154,9 +155,18 @@ export function ResourceDetailView({
     }
   }, [credentials]);
 
-  const loadRevisionIntoEditor = useCallback(async (res: CoreResource, revId: number, markAsActive: boolean) => {
+  const loadRevisionIntoEditor = useCallback(async (res: CoreResource, revId: number, markAsActive: boolean, signal?: AbortSignal) => {
     try {
-      const rev = await api.getRevision(res.id, revId, { view: 'editor' });
+      const context = signal ? { signal } : undefined;
+      let editable = res.state !== 'archived';
+      const rev = await api.getRevision(res.id, revId, { view: 'editor' }, context).catch(err => {
+        if (signal?.aborted || ![403, 404].includes(errorStatus(err) ?? 0)) throw err;
+        // A viewer may read public settings, but must not save a redacted snapshot.
+        editable = false;
+        return api.getRevision(res.id, revId, undefined, context);
+      });
+      if (signal?.aborted) return;
+      if (rev.kind !== res.kind) throw new Error('修訂與資源類別不符。');
       const nextSettings = { ...rev.settings };
       setDraft(createDraftState(res.kind, nextSettings));
       setBaseCanonicalJson(serializeSnapshot(nextSettings));
@@ -168,7 +178,7 @@ export function ResourceDetailView({
       setBindings(nextBindings);
       setBaseBindingsJson(JSON.stringify(nextBindings));
       setLoadedRevisionId(revId);
-      setCanEdit(res.state !== 'archived');
+      setCanEdit(editable);
     } catch (err) {
       const st = errorStatus(err);
       if (st === 403 || st === 404) {
@@ -180,6 +190,7 @@ export function ResourceDetailView({
 
   const loadExistingResource = useCallback(async (id: number, signal?: AbortSignal) => {
     setLoading(true);
+    setCanManage(false);
     setLoadError(null);
     setSaveError(null);
     try {
@@ -197,17 +208,22 @@ export function ResourceDetailView({
       // Check effective permissions for edit/manage hint
       try {
         const eff = await api.getEffectivePermissions(res.id, undefined, signal ? { signal } : undefined);
+        if (signal?.aborted) return;
         const editable = res.state !== 'archived' && (eff.isOwner || eff.effectivePermissions.includes('edit') || eff.effectivePermissions.includes('manage'));
         setCanEdit(editable);
-        setCanRevokeCred(eff.isOwner || eff.effectivePermissions.includes('manage'));
+        setCanManage(eff.isOwner || eff.effectivePermissions.includes('manage'));
       } catch {
         // Keep optimistic edit until server rejects.
       }
 
-      // Load latest or active revision into editor.
+      if (signal?.aborted) return;
+      setLoadedRevisionId(null);
+      setDraftRevisionId(null);
+      setActiveSettings(null);
+      // Load the active revision first. Keep newer drafts separate from the activation target.
       let revToLoad = res.activeRevisionId;
       try {
-        const revList = await api.listRevisions(res.id, undefined, signal ? { signal } : undefined);
+        const revList = await api.listRevisions(res.id, { order: 'desc' }, signal ? { signal } : undefined);
         if (revList.items.length > 0) {
           const newest = revList.items.reduce((a, b) => (b.id > a.id ? b : a));
           if (revToLoad === null) {
@@ -221,26 +237,25 @@ export function ResourceDetailView({
         // Proceed with activeRevisionId if listRevisions unavailable.
       }
 
-      if (revToLoad !== null) {
-        try {
-          await loadRevisionIntoEditor(res, revToLoad, revToLoad === res.activeRevisionId);
-        } catch {
-          // Viewer without edit permission: keep default empty read-only view.
-          setDraft(createDraftState(res.kind, defaultSettingsForKind(res.kind), { allowPendingCredentialRef: true }));
-        }
-      } else {
-        setDraft(createDraftState(res.kind, defaultSettingsForKind(res.kind), { allowPendingCredentialRef: true }));
+      if (signal?.aborted) return;
+      if (revToLoad === null) {
+        setCanEdit(false);
+        setLoadError('未取得可檢視的修訂，請重新載入或確認存取權限。');
+        return;
       }
+      await loadRevisionIntoEditor(res, revToLoad, revToLoad === res.activeRevisionId, signal);
+      if (signal?.aborted) return;
 
       if (res.kind === 'connection') {
         void loadCredentialMetadata(res, signal);
       }
     } catch (err) {
       if (err && typeof err === 'object' && 'name' in err && (err as { name: unknown }).name === 'AbortError') return;
+      if (signal?.aborted) return;
       setLoadError(errorMessage(err, `無法載入 ${meta.label} #${id}。`));
       setResource(null);
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   }, [api, kind, meta.label, loadRevisionIntoEditor, loadCredentialMetadata]);
 
@@ -386,8 +401,10 @@ export function ResourceDetailView({
     }
   };
 
-  const handleSave = async () => {
-    if (savingRef.current) return;
+  const mayApply = !isNew && canEdit && resource && !resource.paused && resource.state !== 'archived' && dirtyConfig &&
+    !dirtySecret && staged.stage === 'idle';
+  const handleSave = async (apply = false) => {
+    if (savingRef.current || activateBusy || !canEdit || (apply && !mayApply)) return;
     setSaveError(null);
     setModeNotice(null);
 
@@ -445,6 +462,7 @@ export function ResourceDetailView({
     }
 
     savingRef.current = true;
+    setSaving(true);
     try {
       // CASE A: Creating a new resource (staged 1 -> 2 -> 3)
       if (isNew) {
@@ -572,14 +590,13 @@ export function ResourceDetailView({
 
       // Step B3: Append immutable revision referencing confirmed credential version.
       try {
-        const saved = await api.createRevision(current.id, {
-          generation: current.generation,
+        const { saved, activated, activationError } = await saveExistingRevision(api, current, {
           settings: nextSettings,
           ...(depNum !== null ? { dependency_id: depNum } : {}),
           ...(serializedBindings.length > 0 ? { bindings: serializedBindings } : {}),
-        });
-        setResource(saved);
-        setDraftRevisionId(saved.draftRevisionId);
+        }, apply);
+        setResource(activated ?? saved);
+        setDraftRevisionId(activated ? null : saved.draftRevisionId);
         setLoadedRevisionId(saved.draftRevisionId);
         const savedDraft = createDraftState(saved.kind, nextSettings);
         const restoredMode = switchEditorMode(savedDraft, draft.mode);
@@ -589,7 +606,15 @@ export function ResourceDetailView({
         setBaseDependencyId(dependencyId);
         setBaseBindingsJson(JSON.stringify(bindings));
         setStaged({ stage: 'idle' });
-        showToast(`已儲存為新修訂 #${saved.draftRevisionId}（尚未啟用）。`);
+        if (activated) {
+          setActiveSettings({ ...nextSettings });
+          showToast('已儲存並啟用修訂 #' + saved.draftRevisionId + '。');
+        } else if (activationError) {
+          const message = '已儲存修訂 #' + saved.draftRevisionId + '。' + errorMessage(activationError, '啟用失敗。');
+          if (activationError.code === 'conflict' || activationError.code === 'acceptance_unknown') {
+            setStaged({ stage: 'conflict', resource: saved, error: message });
+          } else setSaveError(message);
+        } else showToast('已儲存為新修訂 #' + saved.draftRevisionId + '（尚未啟用）。');
         if (saved.kind === 'connection') void loadCredentialMetadata(saved);
       } catch (err) {
         const st = errorStatus(err);
@@ -611,12 +636,13 @@ export function ResourceDetailView({
       }
     } finally {
       savingRef.current = false;
+      setSaving(false);
     }
   };
 
   const handleActivateTarget = async () => {
     const targetRev = targetRevForActivate;
-    if (!resource || targetRev === null || targetRev === resource.activeRevisionId || dirty || !canEdit) return;
+    if (!resource || targetRev === null || dirty || !canEdit || savingRef.current || activateBusy || staged.stage !== 'idle') return;
     setActivateBusy(true);
     setSaveError(null);
     try {
@@ -652,16 +678,32 @@ export function ResourceDetailView({
     }
   };
 
-  const busy = staged.stage === 'creating' || staged.stage === 'uploading' || staged.stage === 'finalizing';
+  const [pauseBusy, setPauseBusy] = useState(false);
+  const busy = pauseBusy || saving || activateBusy || staged.stage === 'creating' || staged.stage === 'uploading' || staged.stage === 'finalizing';
   const busyLabel =
     staged.stage === 'creating' ? '建立草稿中…'
       : staged.stage === 'uploading' ? '安全上傳憑證中…'
         : staged.stage === 'finalizing' ? '儲存最終修訂中…'
-          : null;
+          : activateBusy ? '啟用中…' : saving ? '儲存中…' : null;
 
   const displayName = nameDraft.trim() || (isNew ? `新增 ${meta.label}` : (resource?.name ?? meta.label));
-  const candidateTargetRev = draftRevisionId ?? loadedRevisionId;
-  const targetRevForActivate = candidateTargetRev !== null && candidateTargetRev !== resource?.activeRevisionId ? candidateTargetRev : null;
+  const targetRevForActivate = resource?.paused ? null : activationTarget(resource, loadedRevisionId);
+  async function togglePause() {
+    if (!resource || resource.paused === undefined || !api.setPaused || busy || dirty || !canManage || staged.stage !== 'idle') return;
+    const paused = !resource.paused;
+    if (!window.confirm(paused
+      ? `暫停「${resource.name}」及依賴它的新執行請求？已送出的請求無法收回。`
+      : `恢復「${resource.name}」的使用權限檢查？不會自動重送已失敗的工作。`)) return;
+    setPauseBusy(true);
+    setSaveError(null);
+    try {
+      setResource(await api.setPaused(resource.id, { generation: resource.generation, paused }));
+    } catch {
+      setSaveError('無法確認執行狀態，請重新整理後再操作。');
+    } finally {
+      setPauseBusy(false);
+    }
+  }
 
   if (loading) {
     return (
@@ -772,6 +814,7 @@ export function ResourceDetailView({
               {isNew
                 ? '填寫基本設定後建立草稿（進入本頁不會送出任何建立請求）'
                 : `${meta.label} · #${resource?.id ?? ''} · g${resource?.generation ?? 0}${resource?.activeRevisionId ? ` · Active #${resource.activeRevisionId}` : ' · 尚未啟用'}`}
+              {loadedRevisionId !== null && ' · 編輯版本 #' + loadedRevisionId}
             </p>
           </div>
         </div>
@@ -786,11 +829,17 @@ export function ResourceDetailView({
             </button>
           ) : (
             <>
+              {resource?.paused && <strong role="status">已暫停執行</strong>}
+              {resource && resource.state !== 'archived' && resource.paused !== undefined && canManage && api.setPaused && (
+                <button type="button" className="button" disabled={dirty || busy || revokeBusy || staged.stage !== 'idle'} onClick={() => void togglePause()}>
+                  {pauseBusy ? '更新中…' : resource.paused ? '恢復執行' : '暫停執行'}
+                </button>
+              )}
               {resource && resource.state !== 'archived' && canEdit && targetRevForActivate !== null && (
                 <button
                   type="button"
                   className="button"
-                  disabled={dirty || activateBusy || busy}
+                  disabled={dirty || busy || staged.stage !== 'idle'}
                   title={dirty ? '請先儲存或取消變更，再啟用指定修訂。' : undefined}
                   onClick={() => void handleActivateTarget()}
                 >
@@ -877,7 +926,7 @@ export function ResourceDetailView({
               <button type="button" className="button small-button primary" onClick={() => void handleSave()}>
                 重試最終化修訂
               </button>
-              {canRevokeCred && (
+              {canManage && (
                 <button
                   type="button"
                   className="button small-button ai-btn-danger"
@@ -962,7 +1011,7 @@ export function ResourceDetailView({
                     metadata={credMeta}
                     metadataState={credMetaState}
                     canEdit={canEdit && !busy}
-                    canRevoke={canRevokeCred}
+                    canRevoke={canManage}
                     revokeBusy={revokeBusy}
                     onRevokeVersion={v => void handleRevokeCredentialVersion(v)}
                   />
@@ -993,7 +1042,7 @@ export function ResourceDetailView({
                 metadata={credMeta}
                 metadataState={credMetaState}
                 canEdit={canEdit && !busy}
-                canRevoke={canRevokeCred}
+                canRevoke={canManage}
                 revokeBusy={revokeBusy}
                 onRevokeVersion={v => void handleRevokeCredentialVersion(v)}
               />
@@ -1015,6 +1064,7 @@ export function ResourceDetailView({
                 activeSettings={activeSettings}
                 currentDraftSettings={draft.canonical}
                 dirty={dirty}
+                blocked={busy || staged.stage !== 'idle'}
                 onLoadRevision={revId => {
                   void loadRevisionIntoEditor(resource, revId, revId === resource.activeRevisionId).then(() => {
                     setTab('general');
@@ -1022,7 +1072,10 @@ export function ResourceDetailView({
                     showToast(`已載入修訂 #${revId} 至編輯器。`);
                   }).catch(err => setSaveError(errorMessage(err, `無法載入修訂 #${revId}。`)));
                 }}
-                onResourceUpdated={setResource}
+                onResourceUpdated={updated => {
+                  setResource(updated);
+                  void loadExistingResource(updated.id);
+                }}
                 onArchived={archived => {
                   setResource(archived);
                   setCanEdit(false);
@@ -1056,12 +1109,19 @@ export function ResourceDetailView({
                 >
                   {isNew ? '取消' : '返回清單'}
                 </button>
+                {mayApply && (
+                  <button type="button" className="button"
+                    disabled={busy || !draft.parseValid || draft.diagnostics.length > 0}
+                    onClick={() => void handleSave(true)}>
+                    儲存並啟用
+                  </button>
+                )}
                 {canEdit && (
                   <button
                     type="button"
                     className="button primary"
                     aria-busy={busy}
-                    disabled={busy || (!isNew && !dirty && staged.stage !== 'upload-confirmed-pending-finalize') || !draft.parseValid || draft.diagnostics.length > 0}
+                    disabled={busy || staged.stage === 'conflict' || (!isNew && !dirty && staged.stage !== 'upload-confirmed-pending-finalize') || !draft.parseValid || draft.diagnostics.length > 0}
                     onClick={() => void handleSave()}
                   >
                     {busyLabel ?? (isNew ? '建立草稿' : dirtyName && !dirtyConfig && !dirtySecret ? '儲存名稱' : '儲存草稿')}

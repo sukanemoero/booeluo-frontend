@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { AppError, safeError } from '../../core/errors.ts';
-import { useRefreshingRequest } from '../../shared/use-request.ts';
+import { useRuntimeMonitor } from './RuntimeMonitorProvider.tsx';
 import { isValidDecimalString, type CoreRegistryAPI, type CoreResource, type CoreRuntimeStatus, type OperatorBudgetAccount } from '../core-registry/index.ts';
 
 const labels: Readonly<Record<string, string>> = {
@@ -23,16 +23,26 @@ function time(value: string) { return new Date(value).toLocaleString(); }
 
 type BudgetAccessState = 'loading' | 'allowed' | 'denied' | 'unavailable';
 
-// Compact rows fetch only on explicit request: no N+1 background polling.
-// Detail is a passive authority/ledger read, never an implicit socket probe.
-// Preserves last confirmed snapshot across refresh/probe/transient errors (no flicker).
 export function RuntimeStatusPanel({ api, resource, compact = false }: { api: CoreRegistryAPI; resource: CoreResource; compact?: boolean }) {
-  const [opened, setOpened] = useState(!compact);
+  const monitor = useRuntimeMonitor();
+  const row = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(!compact);
   const revision = resource.activeRevisionId;
-  const read = useRefreshingRequest(useCallback((signal: AbortSignal) => opened && revision !== null && api.getRuntimeStatus
-    ? api.getRuntimeStatus(resource.id, revision, { signal })
-    : Promise.resolve(null), [api, opened, resource.id, revision]));
-  const [lastConfirmed, setLastConfirmed] = useState<CoreRuntimeStatus | null>(null);
+  const target = useMemo(() => !resource.paused && resource.state === 'active' && revision !== null
+    ? { kind: resource.kind, id: resource.id, revision } : null, [resource.paused, resource.state, resource.kind, resource.id, revision]);
+  useEffect(() => {
+    if (!compact || !row.current || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(entries => setVisible(entries.at(-1)?.isIntersecting === true));
+    observer.observe(row.current);
+    return () => observer.disconnect();
+  }, [compact, target]);
+  const snapshot = useSyncExternalStore(
+    useCallback((notify: () => void) => visible && target && monitor ? monitor.watch(target, notify) : () => {}, [visible, target, monitor]),
+    useCallback(() => visible && target && monitor ? monitor.snapshot(target) : null, [visible, target, monitor]),
+  );
+  const checking = snapshot?.checking === true;
+  const matching = snapshot?.data ?? null;
+  const [probe, setProbe] = useState<CoreRuntimeStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const active = useRef<AbortController | null>(null);
@@ -54,19 +64,19 @@ export function RuntimeStatusPanel({ api, resource, compact = false }: { api: Co
   const [budgetMsg, setBudgetMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    setLastConfirmed(null);
+    setProbe(null);
     setError(null);
     return () => { active.current?.abort(); active.current = null; };
   }, [api, resource.id, revision]);
 
   useEffect(() => {
-    if (read.phase === 'success' && read.data && read.data.resourceId === resource.id && read.data.revisionId === revision && read.data.kind === resource.kind) {
-      setLastConfirmed(read.data);
-    }
-  }, [read.phase, read.data, resource.id, revision, resource.kind]);
+    if (matching) return;
+    active.current?.abort();
+    setProbe(null);
+  }, [matching]);
 
   useEffect(() => {
-    if (compact || !accountId || !api.listOperatorBudgets) return;
+    if (compact || !accountId || !api.listOperatorBudgets || !target) return;
     const ac = new AbortController();
     setBudgetAccess('loading');
     void api.listOperatorBudgets({ signal: ac.signal }).then(list => {
@@ -91,17 +101,16 @@ export function RuntimeStatusPanel({ api, resource, compact = false }: { api: Co
       }
     });
     return () => ac.abort();
-  }, [compact, accountId, api]);
+  }, [compact, accountId, api, target]);
 
-  if (resource.state !== 'active' || revision === null || !api.getRuntimeStatus) {
-    return <span className="small muted">尚無 Active Revision</span>;
-  }
-  const matching = lastConfirmed && lastConfirmed.resourceId === resource.id && lastConfirmed.revisionId === revision && lastConfirmed.kind === resource.kind ? lastConfirmed : null;
+  if (resource.paused) return <span className="small">已暫停執行</span>;
+  if (!target) return <span className="small muted">尚無啟用版本</span>;
+  if (!monitor) return <span className="small muted">未提供執行狀態查詢</span>;
 
   function refresh() {
     setError(null);
-    if (opened) read.refresh();
-    else setOpened(true);
+    if (!visible) setVisible(true);
+    else if (target) monitor?.refresh(target);
   }
   async function runProbe() {
     if (active.current || !api.probeRuntimeTransport || revision === null || resource.kind !== 'connection') return;
@@ -111,9 +120,16 @@ export function RuntimeStatusPanel({ api, resource, compact = false }: { api: Co
     setError(null);
     try {
       const result = await api.probeRuntimeTransport(resource.id, revision, { signal: c.signal });
-      if (!c.signal.aborted) setLastConfirmed(result);
+      if (!c.signal.aborted) {
+        setProbe(result);
+        refresh();
+      }
     } catch (e) {
-      if (!c.signal.aborted) setError(safeError(e).message);
+      if (!c.signal.aborted) {
+        setProbe(null);
+        setError(safeError(e).message);
+        if (target) monitor?.refresh(target);
+      }
     } finally {
       if (active.current === c) { active.current = null; setBusy(false); }
     }
@@ -170,17 +186,20 @@ export function RuntimeStatusPanel({ api, resource, compact = false }: { api: Co
   }
 
   if (compact) {
-    return <div>
-      {!opened ? <button type="button" className="button small-button" onClick={refresh}>查狀態</button> : <>
-        {matching ? <span className="small">{summary(matching)}{read.checking ? '（更新中…）' : ''}<small className="muted" style={{ display: 'block' }}>{time(matching.checkedAt)}</small></span>
-          : read.checking ? <span className="small muted">查證中…</span>
-          : <span className="small muted">無法確認</span>}
-        <button type="button" className="button small-button" disabled={read.checking} onClick={refresh}>更新</button>
-      </>}
+    return <div ref={row}>
+      {matching ? <span className="small" data-stale={snapshot?.error ? 'true' : 'false'}>
+        {snapshot?.error ? '更新失敗，上次結果：' : ''}{summary(matching)}{checking ? '（更新中…）' : ''}
+        <small className="muted" style={{ display: 'block' }}>{time(matching.checkedAt)}</small>
+      </span> : checking ? <span className="small muted">查證中…</span> :
+        snapshot?.error ? <span className="small muted">{snapshot.error.message}</span> : null}
+      <button type="button" className="button small-button" disabled={checking} onClick={refresh}>
+        {matching ? '更新' : '查狀態'}
+      </button>
     </div>;
   }
 
-  const refreshing = busy || read.checking;
+  const refreshing = busy || checking;
+  const transport = probe?.transportProbe ?? matching?.transportProbe ?? 'not_probed';
   return <section className="ai-section" aria-label="執行狀態">
     <div className="ai-section-header">
       <div>
@@ -189,7 +208,7 @@ export function RuntimeStatusPanel({ api, resource, compact = false }: { api: Co
       </div>
       <div className="button-row">
         <button type="button" className="button small-button" disabled={refreshing} onClick={refresh}>
-          {read.checking ? '更新中…' : '重新查證'}
+          {checking ? '更新中…' : '重新查證'}
         </button>
         {resource.kind === 'connection' && api.probeRuntimeTransport && (
           <button type="button" className="button small-button" disabled={refreshing} onClick={() => void runProbe()}>
@@ -199,30 +218,31 @@ export function RuntimeStatusPanel({ api, resource, compact = false }: { api: Co
       </div>
     </div>
     {error && <p role="alert" className="small">{error}{matching ? '（以下仍保留上次確認狀態）' : ''}</p>}
-    {read.phase === 'error' && !error && (
-      <p role="status" className="small muted">{read.error.message}（未取得最新狀態，不代表離線{matching ? '；以下為上次確認快照' : ''}）</p>
+    {snapshot?.error && !error && (
+      <p role="status" className="small muted">{snapshot.error.message}（未取得最新狀態，不代表離線{matching ? '；以下為上次確認快照' : ''}）</p>
     )}
     {!matching && refreshing && <p role="status">查證中…</p>}
     {matching && <>
-      <dl className="ai-summary-list" data-stale={read.phase === 'error' || Boolean(error) ? 'true' : 'false'}>
+      <dl className="ai-summary-list" data-stale={snapshot?.error || Boolean(error) ? 'true' : 'false'}>
         {([
           ['Registry 結構', matching.registry],
           ['Runtime／Adapter', matching.adapter],
           ['端點政策', matching.destination],
           ['憑證版本', matching.credential],
           ['預算帳戶', matching.budget === 'missing' && accountId ? `尚未配置（${accountId}）` : (labels[matching.budget] ?? matching.budget)],
-          ['TCP／TLS（非推論）', labels[matching.transportProbe] ?? matching.transportProbe],
+          ['TCP／TLS（非推論）', labels[transport] ?? transport],
           ['最近推論', labels[matching.observation.state] ?? matching.observation.state],
         ] as const).map(([title, val]) => (
           <div key={title}><dt>{title}</dt><dd>{labels[val] ?? val}</dd></div>
         ))}
       </dl>
       <p className="small muted">
-        檢查時間：{time(matching.checkedAt)} · {matching.connectionCount} 個固定 Connection 修訂。
+        {probe && <>上次手動連線測試時間：{time(probe.checkedAt)} · </>}
+        狀態檢查時間：{time(matching.checkedAt)} · {matching.connectionCount} 個固定 Connection 修訂。
         {matching.observation.observedAt && ' 最近請求：' + time(matching.observation.observedAt) + (matching.observation.httpStatus ? ' · HTTP ' + matching.observation.httpStatus : '')}
       </p>
     </>}
-    <p className="small muted">狀態只涵蓋目前授權的相依圖，以及你自己最近 7 天的實際請求。Metadata 不驗證 API key、Worker 讀取權限或模型可用性。TCP／TLS 測試只對管理員明確核准的 Connection 開啟連線，不發送 HTTP、憑證或推論資料。</p>
+    <p className="small muted">頁面可見時約每 30 秒更新狀態，不會自動連線測試。狀態只涵蓋目前授權的相依圖，以及你自己最近 7 天的實際請求。Metadata 不驗證 API key、Worker 讀取權限或模型可用性。TCP／TLS 測試只對管理員明確核准的 Connection 開啟連線，不發送 HTTP、憑證或推論資料。</p>
 
     {accountId && budgetAccess === 'allowed' && api.putOperatorBudget && (
       <div className="ai-section" style={{ marginTop: 18 }}>

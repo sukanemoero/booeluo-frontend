@@ -81,6 +81,7 @@ export type NativeSimilarityResult = Readonly<{
   hits:readonly Readonly<{postId:string;distance:number}>[];
 }>;
 export interface LibraryAPI {
+  readonly corePosts?: boolean;
   nativeSimilar?(ref:PostRef,request:NativeSimilarityRequest,context?:RequestContext):Promise<NativeSimilarityResult>;
   getNativeMediaLink?(ref: PostRef, context?: RequestContext): Promise<NativeMediaLink>;
   linkNativeMedia?(ref: PostRef, context?: RequestContext): Promise<NativeMediaLink>;

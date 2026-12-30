@@ -11,6 +11,7 @@ const stateText: Record<ServiceHealth['state'],string>={online:'正常',degraded
 const tone: Record<ServiceHealth['state'],StatusTone>={online:'good',degraded:'warning',offline:'offline',unknown:'unknown',disabled:'disabled'};
 const serviceNames: Record<ServiceHealth['id'],string>={security:'Security (OIDC)',core:'Core Service',backend:'Backend Service',processing:'Processing API',booru:'Moebooru',scanner:'Security Scanner',workers:'Workers / Queue',ai:'AI Providers'};
 const probeNames: Record<ProbePath,string>={
+  '/core/v1/posts':'Core 圖庫讀取','/core/v1/readiness':'Core 上傳就緒',
   '/v1/frontend/readiness':'多服務就緒彙整（Security/Core/Backend）','/health/live':'API Liveness','/health/ready':'API Readiness','/v1/booru/posts':'Booru 讀取','/v1/system/health':'角色健康快照','/v1/system/ai':'AI 能力快照','/v1/frontend/diagnostics':'本機 Gateway 診斷','/v1/system/messaging':'Messaging 快照'
 };
 const date=(s:string|null|undefined)=>s?new Date(s).toLocaleString('zh-TW'):'未觀測';
@@ -41,7 +42,7 @@ export function PingMonitor({status}:{status:StatusController}){
     </section>
     <section className="panel panel-body monitor-probes">
       <h2>HTTP 探測</h2>
-      {probePaths.map(path=>{
+      {probePaths.filter(path => !snap.probes?.length || snap.probes.some(p => p.path === path)).map(path=>{
         const p=snap.probes?.find(p=>p.path===path);
         const samples=history.map(h=>h.probes.find(p=>p.path===path)?.elapsedMs??null);
         const maximum=Math.max(1,...samples.filter((n):n is number=>n!==null));

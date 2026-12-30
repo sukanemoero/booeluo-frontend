@@ -12,6 +12,10 @@ const tones = { offline: 'offline', online: 'good', degraded: 'warning', unknown
 const descriptions: Record<string, string> = {
   readiness_observed: 'API 可正常接收支援的工作。', read_observed: '已確認圖庫讀取 API 可用。',
   workers_ready: '所有必要角色均有正常實例。', required_roles_missing: '至少一個必要角色缺少就緒實例。請展開查看。', workers_degraded: '部分必要角色回報異常。',
+  core_ingestion_ready: 'Core 上傳管線已就緒，未實測掃描結果或病毒碼時效。',
+  core_ingestion_disabled: '此部署已關閉 Core 直接上傳，無法提交新圖片。',
+  core_ingestion_not_ready: 'Core 上傳管線未就緒，請確認上傳設定及掃描、解碼服務。',
+  core_ingestion_unobserved: '未取得 Core 上傳就緒狀態。',
   scanner_ready: '最新有效的 ingestion 心跳回報掃描服務正常。', scanner_unobserved: '未取得有效的掃描健康檢查；不能判定掃描安全。', scanner_unavailable: '後端無法連接掃描器；新圖不得繞過安全閘門。', signatures_stale: '病毒庫過期；圖片入庫受限。', signatures_unknown: '病毒庫資訊未知；圖片入庫受限。',
   ai_disabled: '後端設定已停用 AI；不是故障。', ai_ready_reported: '已設定的能力回報就緒；不代表已成功呼叫模型。', ai_not_configured: 'AI 已啟用，但沒有已配置的能力。', ai_capability_blocked: '至少一個已配置的能力尚未就緒。',
   adapter_not_installed: '目前使用獨立離線模式，不執行後端探測。', not_observed: '尚未收到健康資料。', offline: '無法存取 API；不代表所有後端服務已停止。', timeout: '健康檢查逾時；請重新檢查連線。', unavailable: 'API 回應失敗或格式無法確認。', forbidden: '缺少必要監控權限。', unauthenticated: 'Gateway 或後端認證失敗。', not_found: 'API 路由不存在或尚未開放。', observed: '已取得後端狀態快照。',

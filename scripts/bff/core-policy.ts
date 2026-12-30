@@ -21,6 +21,7 @@ export type CoreRoute = Readonly<{
     | 'create-revision'
     | 'activate-resource'
     | 'archive-resource'
+    | 'pause-resource'
     | 'get-dependencies'
     | 'get-resolution'
     | 'get-snapshot'
@@ -64,6 +65,7 @@ const resolutionPath = new RegExp(`^/core/v1/resources/${resourceId}/resolution$
 const snapshotPath = new RegExp(`^/core/v1/resources/${resourceId}/snapshot$`);
 const activationPath = new RegExp(`^/core/v1/resources/${resourceId}/activation$`);
 const archivePath = new RegExp(`^/core/v1/resources/${resourceId}/archive$`);
+const pauseStatePath = new RegExp(`^/core/v1/resources/${resourceId}/pause-state$`);
 const permissionsPath = new RegExp(`^/core/v1/resources/${resourceId}/permissions$`);
 const effectivePermissionsPath = new RegExp(`^/core/v1/resources/${resourceId}/effective-permissions$`);
 const postPath = new RegExp(`^/core/v1/posts/${resourceId}$`);
@@ -112,6 +114,7 @@ export function classifyCoreRoute(method: string, pathname: string): CoreRouteDe
     if (revisionsPath.test(pathname)) return { kind: 'allow', route: { access: 'core-write', operation: 'create-revision', requiredScope: 'core.registry.write' } };
     if (activationPath.test(pathname)) return { kind: 'allow', route: { access: 'core-write', operation: 'activate-resource', requiredScope: 'core.registry.write' } };
     if (archivePath.test(pathname)) return { kind: 'allow', route: { access: 'core-write', operation: 'archive-resource', requiredScope: 'core.registry.write' } };
+    if (pauseStatePath.test(pathname)) return { kind: 'allow', route: { access: 'core-write', operation: 'pause-resource', requiredScope: 'core.registry.write' } };
     if (adminAccountActionPath.test(pathname)) return { kind: 'allow', route: { access: 'core-write', operation: 'admin-accounts', requiredScope: 'core.accounts.admin' } };
     if (pathname === '/core/v1/admin/groups' || adminGroupMembersPath.test(pathname)) return { kind: 'allow', route: { access: 'core-write', operation: 'admin-groups', requiredScope: 'core.accounts.admin' } };
   }
@@ -133,9 +136,19 @@ export function validateCoreQuery(route: CoreRoute, query: string): boolean {
   for (const key of params.keys()) {
     if (params.getAll(key).length !== 1) return false;
   }
+  if (route.access === 'core-read' && (route.operation === 'admin-accounts' || route.operation === 'admin-groups')) {
+    return params.size === 1 && /^[1-9][0-9]{0,18}$/.test(params.get('after') ?? '');
+  }
   if (route.operation === 'list-ingestions') {
-    return [...params.keys()].every(k => k === 'idempotency_key') &&
-      /^[a-zA-Z0-9._:-]{1,128}$/.test(params.get('idempotency_key') ?? '');
+    if (params.has('idempotency_key')) {
+      return params.size === 1 && /^[a-zA-Z0-9._:-]{1,128}$/.test(params.get('idempotency_key')!);
+    }
+    for (const [key, value] of params.entries()) {
+      if (key === 'before' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(value)) continue;
+      if (key === 'limit' && /^(?:[1-9]|[1-4][0-9]|50)$/.test(value)) continue;
+      return false;
+    }
+    return true;
   }
   if (route.operation === 'list-resources') {
     for (const [key, value] of params.entries()) {
@@ -193,6 +206,8 @@ export function validateCoreQuery(route: CoreRoute, query: string): boolean {
       if (key === 'after' && !/^[0-9]{1,19}$/.test(value)) return false;
       if (key === 'rating' && !['s', 'q', 'e'].includes(value)) return false;
       if ((key === 'tags' || key === 'q') && (value.length > 256 || /[\u0000-\u001f\u007f]/.test(value))) return false;
+      if (route.operation === 'list-posts' && key === 'sort' && ['newest', 'oldest'].includes(value)) continue;
+      if (route.operation === 'list-posts' && key === 'collection' && value === 'favorites') continue;
       if (!['limit', 'after', 'rating', 'tags', 'q'].includes(key)) return false;
     }
     return true;

@@ -57,8 +57,8 @@ export function createRecoveryAPI(http: JsonClient,registry:Pick<CoreRegistryAPI
     clearSession(){sessionEpoch++;uncertain.clear();active.clear();},
     async coreProfiles(after?:string,context?:RequestContext){
       if(!registry)throw new AppError('unsupported','尚未取得 Core Profile Registry。');
-      const page=await registry.listResources({kind:'profile',state:'active',...(after?{after}:{})},context);
-      const items=page.items.flatMap(p=>p.kind==='profile'&&p.state==='active'&&p.id>0&&p.activeRevisionId!==null&&p.activeRevisionId>0?
+      const page=await registry.listResources({kind:'profile',state:'active',workflow_contract:'analysis',...(after?{after}:{})},context);
+      const items=page.items.flatMap(p=>p.kind==='profile'&&!p.paused&&p.workflowContract!=='search'&&p.state==='active'&&p.id>0&&p.activeRevisionId!==null&&p.activeRevisionId>0?
         [Object.freeze({resourceId:p.id,revisionId:p.activeRevisionId,name:p.name})]:[]);
       return {items,next:page.next};
     },
@@ -95,7 +95,7 @@ export function createRecoveryAPI(http: JsonClient,registry:Pick<CoreRegistryAPI
     },
     async history(id:string,revision:number,cursor?:string,context?:RequestContext){const r=record(await http.get('/v1/jobs',{asset_id:uuid(id),revision,limit:20,cursor},context));const items=array(r.items).map(mapJob);if(items.some(j=>j.assetId!==id||j.revision!==revision))return invalidResponse();return {items,next:optional(r.next_cursor)};},
     pending(id:string){return uncertain.get(id)??null;},
-    async submit(intent:RecoveryIntent){
+    async submit(intent:RecoveryIntent,context?:RequestContext){
       const previous=uncertain.get(intent.assetId);
       if(active.has(intent.assetId)||previous&&!sameIntent(previous,intent))throw new AppError('conflict','此資產有待查證的受理請求。');
       const frozen=previous??Object.freeze({...intent,...(intent.coreProfile?{coreProfile:Object.freeze({...intent.coreProfile})}:{})});
@@ -107,14 +107,15 @@ export function createRecoveryAPI(http: JsonClient,registry:Pick<CoreRegistryAPI
           if(frozen.mode!=='reprocess')throw new AppError('validation','修復工作不可換用其他 Profile。');
           // A new operation confirms use and the exact active revision. A
           // replay must retain the old intent, even after activation changes.
-          if(!previous)await verifyCoreProfile(frozen.coreProfile);
+          if(!previous)await verifyCoreProfile(frozen.coreProfile,context);
         }
         if(epoch!==sessionEpoch)throw new AppError('canceled','工作階段已變更。');
+        context?.signal?.throwIfAborted();
         const path=frozen.mode==='retry'?'/v1/jobs/'+uuid(frozen.jobId)+'/steps/'+uuid(frozen.stepId)+'/retry':'/v1/assets/'+uuid(frozen.assetId)+(frozen.coreProfile?'/profile-apply':'/reprocess');
         const body=frozen.mode==='retry'?undefined:{capability:frozen.capability,expected_asset_revision:frozen.revision,expected_generation:frozen.generation,
           ...(frozen.coreProfile?{core_resource_id:frozen.coreProfile.resourceId,core_revision_id:frozen.coreProfile.revisionId}:{})};
         uncertain.set(frozen.assetId,frozen);sent=true;
-        const raw=await http.post(path,body,undefined,{idempotencyKey:frozen.key});
+        const raw=await http.post(path,body,context,{idempotencyKey:frozen.key});
         if(epoch!==sessionEpoch)throw new AppError('canceled','工作階段已變更。');
         let job;try{job=mapJob(raw);if(job.assetId!==frozen.assetId||job.revision!==frozen.revision||
           (frozen.coreProfile&&job.plan!=='p2-reprocess-'+frozen.capability.replaceAll('_','-')+'-v1'))return invalidResponse();}catch{throw new AppError('acceptance_unknown','受理回應尚未確認。');}
