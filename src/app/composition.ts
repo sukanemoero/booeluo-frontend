@@ -60,6 +60,7 @@ export function createScope(config: RuntimeConfig) {
   return {
     connection: config.dataSource.runtimeId && http ? createConnectionAPI(http) : null,
     connectionApplyBlock(): string | null {
+      if (analysisBatch?.getSnapshot().running) return '請先等待批次分析送出完畢，或停止後續分析，再套用連線。';
       return reconnectQueueBlock(queue.getSnapshot()) ?? (deletion && Object.values(deletion.getSnapshot()).some(r => r.phase === 'pending' || r.phase === 'unknown') ? '目前分頁有尚未確認的刪除操作。請先完成對帳，再套用連線。' : null);
     },
     accounts: http && bffAuth && library.corePosts ? createAccountAPI(http) : null,

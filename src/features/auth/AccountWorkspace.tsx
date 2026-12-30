@@ -31,8 +31,11 @@ export function AccountWorkspace({ api, adminScope, stepUp }: { api: AccountAPI;
         setNotice('操作已確認。');
         setName('');
         setMember('');
-        setMe(await api.me(ctrl.signal));
-        await load(ctrl.signal);
+        const refreshed = await api.me(ctrl.signal);
+        if (ctrl.signal.aborted) return;
+        setMe(refreshed);
+        if (refreshed.admin && refreshed.userId === me.userId) await load(ctrl.signal);
+        else { setAccounts(undefined); setGroups(undefined); }
       }
     } catch {
       if (!ctrl.signal.aborted) {
@@ -55,13 +58,14 @@ export function AccountWorkspace({ api, adminScope, stepUp }: { api: AccountAPI;
     {me && <>
       <p>{me.name} · #{me.userId} · {states[me.state] ?? me.state} · {me.admin ? '管理員' : '成員'}（等級 {me.level ?? '未知'}）</p>
       <p>所屬群組　{me.groups.map(g => g.name).join('、') || '尚未加入群組'}</p>
+      <p>模型執行或管理操作需要更高驗證等級時，請先完成
+        <a href={stepUp}>二次驗證</a>。驗證會離開此分頁，請先等批次送出完畢。</p>
       {me.admin && !adminScope && <p>目前登入未授予 core.accounts.admin，無法管理帳號。</p>}
       {me.admin && adminScope && <>
         <h3>管理帳號與群組</h3>
         <p>變更權限前請完成二次驗證。停權和恢復會讓該帳號的 Core 工作階段失效。</p>
         <div className="button-row">
           <button className="button" type="button" disabled={busy} onClick={() => void run(load)}>{accounts ? '重新載入' : '載入管理清單'}</button>
-          <a className="button" href={stepUp}>二次驗證</a>
         </div>
         {accounts && groups && <fieldset disabled={busy}>
           <legend>帳號</legend>

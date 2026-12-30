@@ -1,4 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { Link } from '../../shared/navigation.tsx';
 import { Badge } from '../../shared/ui/common.tsx';
 import type { AuthController } from './contract.ts';
 
@@ -44,7 +45,7 @@ export function AuthStatusBar({ auth, returnTo, readName }: { auth: AuthControll
             setNotice('');
             if (await auth.refresh() && auth.getSnapshot().user?.sub === sub) setNotice('已更新工作階段。');
           }}>更新工作階段</button>
-          {readName && canRead && <a href="/settings" className="button small-button">帳號管理</a>}
+          {readName && canRead && <Link href="/settings" className="button small-button">帳號管理</Link>}
           <button type="button" className="button small-button" disabled={snap.checking} onClick={() => { setNotice(''); void auth.logout(); }}>登出</button>
         </> : snap.checking ? (
           <button type="button" className="button small-button" disabled aria-disabled="true">確認中…</button>

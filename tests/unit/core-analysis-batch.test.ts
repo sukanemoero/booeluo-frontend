@@ -2,6 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate as tick } from 'node:timers/promises';
 import { CoreAnalysisBatch, parsePostIds } from '../../src/features/upload/core-analysis.ts';
+import { LiveUploadQueue } from '../../src/features/upload/live-queue.ts';
+import { parseUploadConfig } from '../../src/features/upload/config.ts';
+import { createCoreLibraryAPI } from '../../src/features/library/core-live.ts';
+import { createLiveCoreRegistryAPI } from '../../src/features/core-registry/live.ts';
+import { createRecoveryAPI } from '../../src/features/image-recovery/live.ts';
+import type { WritableJsonClient } from '../../src/infrastructure/http/client.ts';
 import type { QueueItem } from '../../src/features/upload/queue-model.ts';
 import type { RecoveryIntent } from '../../src/features/image-recovery/index.ts';
 
@@ -105,4 +111,71 @@ test('stop or identity change cancels checks and drops waiting drafts without tr
   await tick();
   assert.deepEqual(f.calls, []);
   assert.deepEqual(f.batch.getSnapshot().rows, []);
+});
+
+test('published storage receipt drives the real queue, native link, approval and exact Profile-apply clients in order', async () => {
+  const asset = '10000000-0000-4000-8000-000000000001';
+  const job = '10000000-0000-4000-8000-000000000002';
+  const ingestionId = '10000000-0000-4000-8000-000000000003';
+  const source = { post_id: 7, schema_version: 1, media_revision: 1, file_size: 5, ingestion_id: ingestionId,
+    sha256: 'a'.repeat(64), content_type: 'image/png' };
+  const linkPath = '/v1/core/posts/7/asset-link';
+  const assetPath = '/v1/assets/' + asset;
+  const writes: string[] = [];
+  let linked = false;
+  let approved = false;
+  const link = () => linked ? { source, state: 'linked', asset_id: asset, asset_revision: 1, generation: 2,
+    analysis_ready: true, transfer_approved: approved } : { source, state: 'unlinked', analysis_ready: false };
+  const http: WritableJsonClient = {
+    async get(path) {
+      if (path === '/core/v1/resources/9/resolution') return { resource_id: 9, revision_id: 10, kind: 'profile' };
+      if (path === '/core/v1/resources/9/revisions/10') return { id: 10, resource_id: 9, kind: 'profile',
+        bindings: [{ role: 'vision', model_revision_id: 4 }], settings: { workflow_contract: 'analysis' } };
+      if (path === linkPath) return link();
+      if (path === assetPath + '/processing') return { asset_id: asset, asset_revision: 1, generation: 2, storage_state: 'stored',
+        busy: false, core_profile_apply: true, core_profile_targets: approved ? ['vision'] : [], stages: [] };
+      assert.fail(path);
+    },
+    async post(path, body, ctx, options) {
+      writes.push(path);
+      assert.ok(ctx?.signal && !ctx.signal.aborted);
+      if (path === linkPath) { linked = true; return link(); }
+      if (path === assetPath + '/transfer-approval') {
+        approved = true;
+        return { asset_id: asset, scope: 'external_model', active: true };
+      }
+      assert.equal(path, assetPath + '/profile-apply');
+      assert.deepEqual(body, { core_resource_id: 9, core_revision_id: 10, capability: 'vision',
+        expected_asset_revision: 1, expected_generation: 2 });
+      assert.ok(options?.idempotencyKey);
+      return { id: job, asset: { id: asset, revision: 1 }, plan_version: 'p2-reprocess-vision-v1',
+        state: 'pending', last_event_seq: 1, steps: [] };
+    },
+    async patch() { assert.fail(); }, async delete() { assert.fail(); },
+  };
+  const queue = new LiveUploadQueue(parseUploadConfig({ enabled: true, maxConcurrent: 1, maxQueueItems: 4,
+    maxFilesPerBatch: 2, maxFileBytes: 1024, allowedExtensions: ['.png'] }), {
+    admission: 'core-storage-only',
+    async submit(intent) {
+      assert.equal(intent.externalTransferApproved, false);
+      writes.push('upload');
+      return { ingestionId, idempotencyKey: intent.idempotencyKey, assetId: '7', resolvedAssetId: '7',
+        revision: 1, jobId: '', plan: 'core-direct-ingestion', state: 'published', storageState: 'published', externalTransfer: null };
+    },
+    async lookupReceipt() { assert.fail(); }, async listReceipts() { assert.fail(); },
+  });
+  const registry = createLiveCoreRegistryAPI(http);
+  const batch = new CoreAnalysisBatch(queue, createCoreLibraryAPI(http), createRecoveryAPI(http, registry), registry);
+  const selection = { analyze: false, tags: '', source: '', plan: 'p1-storage-v2' as const };
+  try {
+    queue.add([new File(['image'], 'example.png', { type: 'image/png' })], selection);
+    const drafts = queue.getSnapshot().items.map(i => i.id);
+    assert.ok(batch.start({ ...plan, input: { drafts } }, () => queue.confirm(drafts, selection, null, false).confirmed === 1));
+    await tick();
+    assert.deepEqual(writes, ['upload', linkPath, assetPath + '/transfer-approval', assetPath + '/profile-apply']);
+    assert.equal(batch.getSnapshot().rows[0]?.job, job);
+  } finally {
+    batch.clearSession();
+    queue.dispose();
+  }
 });
