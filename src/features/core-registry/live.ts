@@ -267,7 +267,9 @@ export function createLiveCoreRegistryAPI(http: WritableJsonClient & Partial<Pic
     },
     async getRevision(id, revisionId, opts, context) {
       const raw = await http.get(`/core/v1/resources/${id}/revisions/${revisionId}`, opts?.view ? { view: opts.view } : undefined, context);
-      return mapRevisionDetail(raw);
+      const revision = mapRevisionDetail(raw);
+      if (revision.resourceId !== id || revision.id !== revisionId) return invalidResponse();
+      return revision;
     },
     async resolveActive(id, context): Promise<CoreResolution> {
       const raw = record(await http.get(`/core/v1/resources/${id}/resolution`, undefined, context));
@@ -289,7 +291,9 @@ export function createLiveCoreRegistryAPI(http: WritableJsonClient & Partial<Pic
       return { ...mapResource(raw), draftRevisionId: integer(raw.draft_revision_id) };
     },
     async activateRevision(id, input, context) {
-      return mapResource(await http.post(`/core/v1/resources/${id}/activation`, input, context));
+      const activated = mapResource(await http.post(`/core/v1/resources/${id}/activation`, input, context));
+      if (activated.id !== id || activated.state !== 'active' || activated.activeRevisionId !== input.revision_id) return invalidResponse();
+      return activated;
     },
     async archiveResource(id, input, context) {
       return mapResource(await http.post(`/core/v1/resources/${id}/archive`, input, context));

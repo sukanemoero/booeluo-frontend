@@ -1,3 +1,4 @@
+import { AppError, safeError } from '../../core/errors.ts';
 import { hasSecretIntent, type SecretIntent, type StagedSaveState } from './types.ts';
 import type { CoreRegistryAPI, CoreResource, CoreResourceKind } from '../core-registry/index.ts';
 import type { CredentialsAPI, CredentialUploadResult } from '../../infrastructure/http/credentials.ts';
@@ -16,6 +17,47 @@ export function buildCreateSettings(kind: CoreResourceKind, canonical: Record<st
     // BEFORE calling append! -> RegistryConfig.validate!.
   }
   return settings;
+}
+
+// The editor may show the active revision even if a newer draft exists.
+// Never substitute an unseen draft for the revision loaded in the editor.
+export function activationTarget(resource: CoreResource | null, loaded: number | null) {
+  return resource && resource.state !== 'archived' && loaded !== null && Number.isSafeInteger(loaded) &&
+    loaded > 0 && loaded !== resource.activeRevisionId ? loaded : null;
+}
+
+type RevisionAPI = Pick<CoreRegistryAPI, 'createRevision' | 'activateRevision' | 'getResource'>;
+type SettingsChange = Omit<Parameters<RevisionAPI['createRevision']>[1], 'generation'>;
+
+export async function saveExistingRevision(api: RevisionAPI, current: CoreResource, changes: SettingsChange, apply: boolean) {
+  const saved = await api.createRevision(current.id, { ...changes, generation: current.generation });
+  if (saved.id !== current.id || saved.kind !== current.kind || saved.state === 'archived' ||
+      saved.generation !== current.generation + 1 || saved.activeRevisionId !== current.activeRevisionId ||
+      activationTarget(saved, saved.draftRevisionId) === null) {
+    throw new AppError('acceptance_unknown', '無法確認新修訂，請重新載入版本紀錄，避免重複儲存。');
+  }
+  if (!apply) return { saved, activated: null, activationError: null };
+  const matches = (value: CoreResource) => value.id === saved.id && value.kind === saved.kind &&
+    value.state === 'active' && value.activeRevisionId === saved.draftRevisionId && value.generation === saved.generation + 1;
+  try {
+    const activated = await api.activateRevision(saved.id, {
+      generation: saved.generation, revision_id: saved.draftRevisionId,
+    });
+    if (!matches(activated)) throw new AppError('acceptance_unknown', '無法確認啟用版本。');
+    return { saved, activated, activationError: null };
+  } catch (cause) {
+    // The draft exists even if activation failed. A lost response permits one
+    // readback of the exact version, never an automatic second write.
+    const error = safeError(cause);
+    if (['acceptance_unknown', 'timeout', 'unavailable', 'offline', 'unknown'].includes(error.code)) {
+      try {
+        const observed = await api.getResource(saved.id);
+        if (matches(observed)) return { saved, activated: observed, activationError: null };
+      } catch { /* Keep the confirmed draft and report the unknown activation. */ }
+      return { saved, activated: null, activationError: new AppError('acceptance_unknown', '未確認啟用結果，請重新載入查證。') };
+    }
+    return { saved, activated: null, activationError: error };
+  }
 }
 
 export type SavePlanInput = Readonly<{

@@ -10,6 +10,7 @@ export function RevisionsTab({
   activeSettings,
   currentDraftSettings,
   dirty,
+  blocked,
   onLoadRevision,
   onResourceUpdated,
   onArchived,
@@ -20,6 +21,7 @@ export function RevisionsTab({
   activeSettings: Record<string, unknown> | null;
   currentDraftSettings: Record<string, unknown>;
   dirty: boolean;
+  blocked: boolean;
   onLoadRevision: (revisionId: number) => void;
   onResourceUpdated: (next: CoreResource) => void;
   onArchived: (next: CoreResource) => void;
@@ -42,7 +44,7 @@ export function RevisionsTab({
     try {
       const res = await api.listRevisions(
         resource.id,
-        after ? { after } : undefined,
+        { order: 'desc', ...(after ? { after } : {}) },
         signal ? { signal } : undefined,
       );
       setItems(prev => (append ? [...prev, ...res.items] : [...res.items]));
@@ -69,7 +71,7 @@ export function RevisionsTab({
   }, [archiveOpen]);
 
   const handleActivate = async (revisionId: number) => {
-    if (dirty) return;
+    if (dirty || blocked || busyRevId !== null) return;
     setBusyRevId(revisionId);
     setActionError(null);
     try {
@@ -87,7 +89,7 @@ export function RevisionsTab({
   };
 
   const handleArchive = async () => {
-    if (archiveConfirmName.trim() !== resource.name) return;
+    if (dirty || blocked || archiveConfirmName.trim() !== resource.name) return;
     setArchiving(true);
     setActionError(null);
     try {
@@ -108,7 +110,7 @@ export function RevisionsTab({
       <section className="ai-section">
         <div className="ai-section-title">
           <h3>Revision history</h3>
-          <p>儲存設定會建立新的不可變修訂；啟用（或回滾）是獨立動作，僅影響之後的新工作。</p>
+          <p>儲存草稿會建立新修訂。「儲存並啟用」會先儲存再啟用，啟用失敗時仍保留草稿。</p>
         </div>
 
         {dirty && (
@@ -162,6 +164,7 @@ export function RevisionsTab({
                       <button
                         type="button"
                         className="button small-button"
+                        disabled={dirty || blocked || busyRevId !== null}
                         onClick={() => onLoadRevision(rev.id)}
                       >
                         載入編輯
@@ -170,7 +173,7 @@ export function RevisionsTab({
                         <button
                           type="button"
                           className="button small-button primary"
-                          disabled={dirty || busyRevId !== null}
+                          disabled={dirty || blocked || busyRevId !== null}
                           onClick={() => void handleActivate(rev.id)}
                         >
                           {busyRevId === rev.id ? '啟用中…' : '啟用'}
@@ -210,6 +213,7 @@ export function RevisionsTab({
           <button
             type="button"
             className="button small-button ai-btn-danger"
+            disabled={dirty || blocked || busyRevId !== null}
             onClick={() => { setArchiveConfirmName(''); setActionError(null); setArchiveOpen(true); }}
           >
             封存資源
@@ -252,7 +256,7 @@ export function RevisionsTab({
           <button
             type="button"
             className="button ai-btn-danger"
-            disabled={archiving || archiveConfirmName.trim() !== resource.name}
+            disabled={dirty || blocked || archiving || archiveConfirmName.trim() !== resource.name}
             onClick={() => void handleArchive()}
           >
             {archiving ? '封存中…' : '確認封存'}
