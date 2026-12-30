@@ -10,7 +10,7 @@ export type ServiceHealth = Readonly<{
   details?: readonly HealthDetail[];
 }>;
 /** HTTP observations are client-observed GET durations, never ICMP or inference latency. */
-export const probePaths = ['/v1/frontend/readiness','/health/live','/health/ready','/v1/booru/posts','/v1/system/health','/v1/system/ai','/v1/frontend/diagnostics','/v1/system/messaging'] as const;
+export const probePaths = ['/v1/frontend/readiness','/health/live','/health/ready','/v1/booru/posts','/core/v1/posts','/core/v1/readiness','/v1/system/health','/v1/system/ai','/v1/frontend/diagnostics','/v1/system/messaging'] as const;
 export type ProbePath = typeof probePaths[number];
 export type ProbeObservation = Readonly<{ path: ProbePath; state: 'responded' | 'unknown' | 'unavailable'; elapsedMs: number | null; reason: string }>;
 /** Retain failed probe observations while preserving the existing AppError contract. */

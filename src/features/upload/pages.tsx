@@ -118,7 +118,7 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
         <h2><Icon name="upload" /> {t.drop}</h2>
         <p>{live ? '確認前不傳送；未經安全檢查不顯示縮圖。' : t.dropHelp}</p>
         <button className="button primary" onClick={() => input.current?.click()}>{t.selectFiles}</button>
-        <small>PNG / JPEG · {formatBytes(live ? Math.min(config.maxFileBytes, 16777216) : config.maxFileBytes)} / file · {config.maxFilesPerBatch} / batch</small>
+        <small>PNG / JPEG · {formatBytes(live ? Math.min(config.maxFileBytes, coreStorageOnly ? 67108864 : 16777216) : config.maxFileBytes)} / file · {config.maxFilesPerBatch} / batch</small>
         <input ref={input} className="sr-only" tabIndex={-1} type="file" aria-label={t.selectFiles} accept={config.allowedExtensions.join(',')} multiple onChange={(event) => { add(event.target.files); event.target.value = ''; }} />
       </div>
       <section className="upload-options">
@@ -177,7 +177,7 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
         </CompactToolbar>
       </div>
       {cancelTargets && <section className="operations-confirm" aria-label="確認取消"><p>取消選定的 {cancelTargets.length} 個項目，不會刪除已儲存圖片。未支援或已結束的工作會略過；受理不明時只查證、不重傳。</p><div className="button-row"><button className="button primary" onClick={executeCancel}>確認取消</button><button className="button" onClick={()=>setCancelTargets(null)}>返回</button></div></section>}
-      {retryTargets && <section className="operations-confirm" aria-label="確認重試"><p>重試 {retryTargets.length} 個本機傳輸；沿用原方案、核准及識別碼，先查受理收據。</p><div className="button-row"><button className="button primary" onClick={()=>{for(const id of retryTargets)queue.retry(id);setRetryTargets(null);}}>確認重試</button><button className="button" onClick={()=>setRetryTargets(null)}>返回</button></div></section>}
+      {retryTargets && <section className="operations-confirm" aria-label="確認重試"><p>查證 {retryTargets.length} 個項目的收據，沿用原方案及識別碼。{coreStorageOnly?'受理不明的項目只會查詢，確認未受理的項目才會重傳。':''}</p><div className="button-row"><button className="button primary" onClick={()=>{for(const id of retryTargets)queue.retry(id);setRetryTargets(null);}}>確認重試</button><button className="button" onClick={()=>setRetryTargets(null)}>返回</button></div></section>}
       {live && snapshot.items.length > 0 && <div className="upload-batch"><SummaryStrip label="本批上傳摘要" items={[{id:'drafts',label:'待確認',value:draftIds.length},{id:'transferring',label:'傳輸中',value:transferring},{id:'accepted',label:'已受理',value:accepted},{id:'stored',label:'已儲存',value:stored},{id:'issues',label:'需注意',value:snapshot.items.filter(issue).length}]}/><small className="muted">已受理、已儲存與 AI 完成是不同狀態；不合併成虛構的總進度。</small></div>}
       <div className="queue-subheader"><WrappingTabs animated label="佇列篩選" items={queueFilters} selected={filter} onSelect={setFilter}/>
         {live && <button type="button" className="button small-button" aria-expanded={historyOpen} aria-controls="upload-history-section" onClick={()=>setHistoryOpen(v=>!v)}>{historyOpen?'收合後端收據':'展開後端收據'}</button>}
@@ -264,7 +264,7 @@ function UploadRow({ item, queue, selected, onSelect, onCancel, onRetry, readIma
       <span className="upload-selection-indicator" aria-hidden="true"/>
     </label>}
     controls={<>
-      {canRetry && !paused && <button type="button" className="button small-button" aria-label={t.retry+' '+item.name} onClick={onRetry}>{t.retry}</button>}
+      {canRetry && !paused && <button type="button" className="button small-button" aria-label={t.retry+' '+item.name} onClick={onRetry}>{item.acceptance==='acceptance_unknown'?'查證收據':t.retry}</button>}
       {!unavailable && <button type="button" className="button small-button" onClick={onCancel}>{t.cancel}</button>}
       {item.cancellation && ['receipt_unknown','job_blocked','job_unknown','job_pending'].includes(item.cancellation) && <button type="button" className="button small-button" onClick={()=>queue.recheckCancellation?.(item.id)}>重新查證</button>}
       {removal === null && <button type="button" className="button small-button" title="僅從本機佇列移除，不刪除後端資料" aria-label={`${t.remove} ${item.name}`} onClick={()=>queue.remove(item.id)}>{t.remove}</button>}
@@ -437,13 +437,13 @@ function ReceiptHistory({ api, items, readJob, filter, readImage, ratingDisplay,
     if(!cursor)result.refresh();
   },[acceptedKey,cursor,result.refresh]);
   useEffect(()=>{
-    if(!receipts||!readJob)return;
+    if(!receipts?.some(r=>r.jobId)||!readJob)return;
     const ctrl=new AbortController();
     const known=new Map<string,UploadDisplayItem>();
     let timer: ReturnType<typeof setTimeout> | undefined;
     async function sweep() {
       if(ctrl.signal.aborted)return;
-      const candidates=receipts!.filter(r=>!matchingLocalReceipt(r,localItems.current)&&!receiptJobFinished(known.get(r.idempotencyKey)??receiptDisplay(r)));
+      const candidates=receipts!.filter(r=>r.jobId&&!matchingLocalReceipt(r,localItems.current)&&!receiptJobFinished(known.get(r.idempotencyKey)??receiptDisplay(r)));
       await readReceiptJobs(candidates,readJob!,ctrl.signal,(r,item)=>{
         const prior=known.get(r.idempotencyKey);
         if(item && prior?.jobCursor!==undefined && item.jobCursor!==undefined && Number(item.jobCursor)<Number(prior.jobCursor))return;
@@ -459,7 +459,7 @@ function ReceiptHistory({ api, items, readJob, filter, readImage, ratingDisplay,
     // A local row owns the controls; suppress only proven receipt identity.
     if(matchingLocalReceipt(r,items))return [];
     const observed=observation?.receipts===receipts?observation.items.get(r.idempotencyKey):undefined;
-    const item=observed??{...receiptDisplay(r),...(!readJob?{followState:'unavailable' as const}:{})};
+    const item=observed??{...receiptDisplay(r),...(!readJob&&r.jobId?{followState:'unavailable' as const}:{})};
     return matchesQueueFilter(item,filter)?[item]:[];
   })??[];
   return <>

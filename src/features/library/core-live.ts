@@ -1,3 +1,4 @@
+import type { ReadAssetViewer } from '../image-viewer/index.ts';
 import type { Page, PostRef } from '../../core/contracts.ts';
 import { AppError } from '../../core/errors.ts';
 import { apiPath, array, integer, invalidResponse, record, string, uuid } from '../../infrastructure/http/client.ts';
@@ -78,6 +79,7 @@ function mapNativeSimilar(raw:unknown,ref:PostRef,req:NativeSimilarityRequest):N
 /** Integrated Core Library adapter targeting /core/v1/{posts,tags,ingestions}. */
 export function createCoreLibraryAPI(http: JsonClient & Partial<Pick<WritableJsonClient,'delete'>>): LibraryAPI {
   return {
+    corePosts: true,
     async nativeSimilar(ref,req,context){
       const path=nativeLinkPath(ref).replace(/asset-link$/,'similar');
       if(!Number.isSafeInteger(req.resourceId)||req.resourceId<1||!Number.isSafeInteger(req.revisionId)||req.revisionId<1||
@@ -106,16 +108,33 @@ export function createCoreLibraryAPI(http: JsonClient & Partial<Pick<WritableJso
       if(uuid(out.asset_id)!==current.assetId||out.scope!=='external_model'||out.active!==active)return invalidResponse();
     },
     async listPosts(query, context) {
+      if (query.sort !== 'newest' && query.sort !== 'oldest') {
+        throw new AppError('unsupported', 'Core 目前僅支援依圖片編號排序。');
+      }
+      if (query.tags.trim().split(/\s+/).length > 6 || query.tags.trim().split(/\s+/).some(
+        tag => tag && (!/^[\p{L}\p{N}_():-]{1,80}$/u.test(tag) || tag.startsWith('-')))) {
+        throw new AppError('validation', 'Core 支援最多六個一般標籤，暫不支援排除或萬用字元。');
+      }
       const raw = record(await http.get('/core/v1/posts', {
+        ...(query.sort === 'oldest' ? { sort: 'oldest' } : {}),
+        ...(query.collection ? { collection: query.collection } : {}),
         tags: query.tags.trim() || undefined,
         limit: Math.min(Math.max(query.limit, 1), 100),
-        after: query.cursor,
+        ...(query.cursor ? { after: query.cursor } : {}),
       }, context));
+      // Older Core versions silently ignored these filters. Never show all posts as favorites.
+      if ((query.collection && raw.collection !== query.collection) ||
+          (query.sort === 'oldest' && raw.sort !== query.sort)) {
+        throw new AppError('unsupported', '目前 Core 版本未確認已套用此篩選或排序。');
+      }
       const items = array(raw.items).map(mapCorePost);
       return { items, nextCursor: raw.next == null ? null : string(raw.next), total: null };
     },
     async getPost(ref, context) {
-      return mapCorePost(await http.get(`/core/v1/posts/${ref.postId}`, undefined, context));
+      if (ref.instanceId !== 'core' || !/^[1-9][0-9]*$/.test(ref.postId)) return invalidResponse();
+      const post = mapCorePost(await http.get('/core/v1/posts/' + ref.postId, undefined, context));
+      if (post.ref.postId !== ref.postId || post.status === 'deleted') return invalidResponse();
+      return post;
     },
     async listTags(query, context): Promise<Page<Tag>> {
       const raw = record(await http.get('/core/v1/tags', {
@@ -169,5 +188,17 @@ export function createCoreLibraryAPI(http: JsonClient & Partial<Pick<WritableJso
     async setFavorite() {
       throw new AppError('unsupported', '目前版本尚未支援收藏寫入。');
     },
+  };
+}
+
+/** Use the authorized native Post projection, never an asset lookup by numeric ID. */
+export function createCoreUploadViewer(library: LibraryAPI): ReadAssetViewer {
+  return async (id, _revision, key, signal) => {
+    const post = await library.getPost({ instanceId: 'core', postId: id }, { signal });
+    if (post.ref.instanceId !== 'core' || post.ref.postId !== id || post.status === 'deleted') return invalidResponse();
+    return {
+      key, title: '#' + id, preview: post.media?.preview ?? null, sample: null,
+      rating: post.nsfw ?? null, post: post.ref, asset: null, details: [], tags: post.tags, caption: null,
+    };
   };
 }

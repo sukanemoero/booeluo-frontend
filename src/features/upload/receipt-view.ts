@@ -7,20 +7,35 @@ import { acceptedJobFields, type AcceptedJob } from './accepted-job.ts';
 export type UploadDisplayItem = Omit<QueueItem, 'size'> & { readonly size: number | null };
 export type ReadReceiptJob = (id: string, context?: RequestContext) => Promise<AcceptedJob & { revision: number }>;
 
+// A Core post ID is not a Backend asset UUID. Read media via the Core library only.
+export function publishedCorePost(receipt: UploadReceipt) {
+  const postId = receipt.resolvedAssetId;
+  return receipt.plan === 'core-direct-ingestion' && receipt.ingestionId &&
+    receipt.state === 'published' && receipt.storageState === 'published' &&
+    postId && postId === receipt.assetId && /^[1-9][0-9]*$/.test(postId)
+    ? { instanceId: 'core', postId } : null;
+}
+
 export function receiptDisplay(receipt: UploadReceipt): UploadDisplayItem {
+  const post = publishedCorePost(receipt);
   const name = receipt.originalFilename?.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, '').slice(0, 255) || '未記錄原始檔名';
   return {
     id: receipt.idempotencyKey, idempotencyKey: receipt.idempotencyKey, name, size: receipt.sizeBytes ?? null,
     transfer: 'transferred', acceptance: 'staged', security: 'unknown', ingestion: 'unknown',
     ai: receipt.plan === storagePlan ? 'disabled' : 'unknown', reason: null, tags: '', source: '',
-    jobId: receipt.jobId, assetId: receipt.assetId, receiptRevision: receipt.revision, plan: receipt.plan, jobState: receipt.state, ...(receipt.batchId?{batchId:receipt.batchId}:{}),
+    jobId: receipt.jobId, assetId: receipt.assetId, receiptRevision: receipt.revision, plan: receipt.plan, ...(receipt.jobId ? {jobState: receipt.state} : {}), ...(receipt.batchId?{batchId:receipt.batchId}:{}),
     exactReused: receipt.exactReused === true, resolvedAssetId: receipt.resolvedAssetId ?? null,
     resolvedRevision: receipt.resolvedRevision ?? null, followState: 'pending',
+    ...(receipt.ingestionId ? { ingestionId: receipt.ingestionId } : {}),
+    ...(post ? { post, security: 'passed', ingestion: 'stored', ai: 'disabled', followState: 'observed' } as const : {}),
   };
 }
 
 export function matchingLocalReceipt(receipt: UploadReceipt, items: readonly QueueItem[]): QueueItem | undefined {
-  return items.find(item => item.acceptance === 'staged' && item.idempotencyKey === receipt.idempotencyKey &&
+  return items.find(item => item.acceptance === 'staged' &&
+    (receipt.ingestionId !== undefined
+      ? item.ingestionId === receipt.ingestionId
+      : item.ingestionId === undefined && item.idempotencyKey === receipt.idempotencyKey) &&
     item.jobId === receipt.jobId && item.assetId === receipt.assetId && (item.receiptRevision===undefined||item.receiptRevision===receipt.revision) && item.plan === receipt.plan && (receipt.batchId==null||item.batchId===receipt.batchId));
 }
 
@@ -42,6 +57,7 @@ export async function readReceiptJobs(
   async function worker() {
     while (!signal.aborted && next < receipts.length) {
       const receipt = receipts[next++]!;
+      if (!receipt.jobId) continue;
       const ctrl = new AbortController();
       const abort = () => ctrl.abort();
       signal.addEventListener('abort', abort, { once: true });

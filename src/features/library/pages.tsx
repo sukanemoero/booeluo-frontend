@@ -20,6 +20,7 @@ import { ContentRatingDetails } from '../../shared/ui/ContentRatingDetails.tsx';
 import { concealContentRating } from './content-rating.ts';
 import { safeError } from '../../core/errors.ts';
 import { usePost, usePosts } from './hooks.ts';
+import { postCursors } from './post-cursors.ts';
 import { TagInspector } from './TagInspector.tsx';
 import { galleryTagSummary } from './tag-presentation.ts';
 import { ImageDetailImage } from '../../shared/ui/ImageAnnotation.tsx';
@@ -60,21 +61,25 @@ export function PostsPage({ api, limit, tags, favorites = false, canUpload, init
   },[api,term,favorites]);
   const [view, setView] = useState<'grid' | 'list'>('grid');
   const [size,setSize]=useState<GallerySize>(initialSize);
-  const [page, setPage] = useState(1);
-  const result = usePosts(api, tags, sort, limit, favorites, String(page));
+  const [history, setHistory] = useState<readonly string[]>([]);
+  const cursors = postCursors(history);
+  const page = cursors.page;
+  const result = usePosts(api, tags, sort, limit, favorites, cursors.current);
+  const nextCursor = result.phase === 'success' ? result.data.nextCursor : null;
   const viewer=useImageViewer();
   const deleted=useDeletionRecords(deletion);
   const visibility=useCallback((entry:ViewerEntry)=>deletionVisibility(deleted,entry.post,entry.assetId),[deleted]);
   const visiblePosts=result.phase==='success'?result.data.items.filter(post=>post.status!=='deleted'&&deletionVisibility(deleted,post.ref,post.asset?.assetId)!=='deleted'):[];
   const source:ViewerCollection|null=result.phase==='success'?{
     label:'圖庫 · 第 '+page+' 頁',items:visiblePosts.map(post=>postViewerEntry(api,post)),
-    previous:sort!=='random'&&page>1?String(page-1):null,next:sort!=='random'?result.data.nextCursor:null,
+    previous:sort!=='random'?cursors.previous:null,next:sort!=='random'?nextCursor:null,
     ...(sort==='random'?{}:{loadPage:async(cursor:string,signal:AbortSignal)=>{
-      const next=await api.listPosts({tags,sort,limit,cursor,...(favorites?{collection:'favorites' as const}:{})},{signal});
-      return {items:next.items.map(post=>postViewerEntry(api,post)),previous:Number(cursor)>1?String(Number(cursor)-1):null,next:next.nextCursor};
+      const target = cursors.viewer(cursor);
+      const next=await api.listPosts({tags,sort,limit,...(target.cursor?{cursor:target.cursor}:{}),...(favorites?{collection:'favorites' as const}:{})},{signal});
+      return {items:next.items.map(post=>postViewerEntry(api,post)),previous:target.previous,next:next.nextCursor};
     }})
   }:null;
-  function submit(event: FormEvent) { event.preventDefault(); try { const q=validateNativeTags(draft);setSearchError('');setPage(1);navigate(`${favorites ? '/favorites' : '/posts'}${q ? `?tags=${encodeURIComponent(q)}` : ''}`); } catch(e){setSearchError(safeError(e).message);} }
+  function submit(event: FormEvent) { event.preventDefault(); try { const q=validateNativeTags(draft);setSearchError('');setHistory([]);navigate(`${favorites ? '/favorites' : '/posts'}${q ? `?tags=${encodeURIComponent(q)}` : ''}`); } catch(e){setSearchError(safeError(e).message);} }
   return <>
     <PageHeader eyebrow="LIBRARY" title={favorites ? t.favorites : t.posts} description={t.noDataHelp} action={canUpload ? <Link className="button primary" href="/upload">
       <Icon name="upload" />
@@ -89,10 +94,10 @@ export function PostsPage({ api, limit, tags, favorites = false, canUpload, init
       </label>
       <button className="button" type="submit">{t.submitSearch}</button>
       <label className="sr-only" htmlFor="post-order">Sort</label>
-      <select id="post-order" value={sort} onChange={(e) => { setPage(1); const next=postSorts.find(v=>v===e.target.value);if(next)setSort(next); }}>
+      <select id="post-order" value={sort} onChange={(e) => { setHistory([]); const next=postSorts.find(v=>v===e.target.value);if(next)setSort(next); }}>
         <option value="newest">{t.newest}</option>
         <option value="oldest">{t.oldest}</option>
-        <option value="score">高評分</option><option value="score_asc">低評分</option><option value="mpixels">高解析度</option><option value="mpixels_asc">低解析度</option><option value="landscape">橫向</option><option value="portrait">直向</option><option value="change">更新時間升冪</option><option value="change_desc">更新時間降冪</option><option value="random">隨機</option>
+        {!api.corePosts && <><option value="score">高評分</option><option value="score_asc">低評分</option><option value="mpixels">高解析度</option><option value="mpixels_asc">低解析度</option><option value="landscape">橫向</option><option value="portrait">直向</option><option value="change">更新時間升冪</option><option value="change_desc">更新時間降冪</option><option value="random">隨機</option></>}
       </select>
       <div className="segmented">
         <button type="button" aria-pressed={view === 'grid'} aria-label={t.grid} onClick={() => setView('grid')}><Icon name="grid" /></button>
@@ -104,7 +109,7 @@ export function PostsPage({ api, limit, tags, favorites = false, canUpload, init
 
     {searchError&&<p role="alert">{searchError}</p>}
     {suggestions.length>0&&<div className="button-row" aria-label="標籤建議">{suggestions.map(tag=><button key={tag.name} type="button" className="button small-button" onClick={()=>{const prefix=/^[-~]/.exec(term)?.[0]??'';setDraft(draft.slice(0,draft.length-term.length)+prefix+tag.name+' ');setSuggestions([]);}}>{tag.name} ({tag.postCount??'—'})</button>)}</div>}
-    <p className="muted small">支援原生標籤、-排除、萬用字元與合法 metatags；排序與分頁使用獨立控制。隨機排序不保證跨頁順序。</p>
+    <p className="muted small">{api.corePosts ? 'Core 依圖片編號排序，最多六個標籤以部分文字比對。' : '支援原生標籤、-排除、萬用字元與合法 metatags；排序與分頁使用獨立控制。隨機排序不保證跨頁順序。'}</p>
     <div className="section-meta">
       <span>{tags ? `# ${tags}` : t.all}</span>
       <span>{result.phase === 'success' ? `${result.data.total ?? '—'} posts · 第 ${page} 頁` : '— posts'}</span>
@@ -118,7 +123,7 @@ export function PostsPage({ api, limit, tags, favorites = false, canUpload, init
       <span className="muted inspector-gallery-tags">{view==='list'?post.tags.join(' ')||'—':galleryTagSummary(post.tags)}</span>
     </Link>)}</div>}</div></GalleryRevealProvider>
 
-    {result.phase === 'success' && <div className="toolbar"><button className="button" disabled={page === 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>上一頁</button><span>第 {page} 頁</span><button className="button" disabled={!result.data.nextCursor || page >= 1000} onClick={() => setPage((p) => p + 1)}>下一頁</button></div>}
+    {result.phase === 'success' && <div className="toolbar"><button className="button" disabled={page === 1} onClick={() => setHistory(history.slice(0, -1))}>上一頁</button><span>第 {page} 頁</span><button className="button" disabled={!nextCursor || history.includes(nextCursor) || page >= 1000} onClick={() => nextCursor && setHistory([...history, nextCursor])}>下一頁</button></div>}
     {viewer.session&&<FloatingImageViewer session={viewer.session} ratingDisplay={ratingDisplay} onClose={viewer.close} onDetail={viewer.openDetail} visibility={visibility} actions={image=><DeletionControls key={image.key} controller={deletion} target={image.post?{ref:image.post,asset:image.asset}:null}/>}/>}
     <footer className="page-footnote">
       <span>{t.privacy}</span>

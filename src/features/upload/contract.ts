@@ -6,9 +6,10 @@ export type IngestionState = 'unknown' | 'not_started' | 'queued' | 'running' | 
 export type AIState = 'unknown' | 'disabled' | 'not_started' | 'queued' | 'running' | 'retry_wait' | 'partial' | 'blocked' | 'succeeded' | 'failed' | 'canceled' | 'superseded';
 import type { UploadPlan } from '../../core/upload-plans.ts';
 export type { UploadPlan } from '../../core/upload-plans.ts';
-/** Receipt is proof of durable acceptance only. Security and storage come from the job. */
+/** Core publishes after safety checks. Legacy uploads still require job evidence. */
 export type UploadReceipt = Readonly<{
   idempotencyKey: string;
+  ingestionId?: string;
   /** Server-observed batch, when included in the receipt. */
   batchId?: string | null;
   jobId: string;

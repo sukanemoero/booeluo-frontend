@@ -193,6 +193,8 @@ export function validateCoreQuery(route: CoreRoute, query: string): boolean {
       if (key === 'after' && !/^[0-9]{1,19}$/.test(value)) return false;
       if (key === 'rating' && !['s', 'q', 'e'].includes(value)) return false;
       if ((key === 'tags' || key === 'q') && (value.length > 256 || /[\u0000-\u001f\u007f]/.test(value))) return false;
+      if (route.operation === 'list-posts' && key === 'sort' && ['newest', 'oldest'].includes(value)) continue;
+      if (route.operation === 'list-posts' && key === 'collection' && value === 'favorites') continue;
       if (!['limit', 'after', 'rating', 'tags', 'q'].includes(key)) return false;
     }
     return true;

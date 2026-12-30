@@ -8,7 +8,7 @@ import { createHttpClient, type AuthTransportOptions } from '../infrastructure/h
 import { AuthController, createLiveAuthSessionAPI } from '../features/auth/index.ts';
 import { createLiveCoreRegistryAPI } from '../features/core-registry/index.ts';
 import { createConnectionAPI } from '../features/connection/index.ts';
-import { createOfflineLibraryAPI, createLiveLibraryAPI, createCoreLibraryAPI, DeletionController,createFavoritedByAPI } from '../features/library/index.ts';
+import { createOfflineLibraryAPI, createLiveLibraryAPI, createCoreLibraryAPI, createCoreUploadViewer, DeletionController,createFavoritedByAPI } from '../features/library/index.ts';
 import { createOfflineUploadAPI, createLiveUploadAPI, createCoreUploadAPI, LiveUploadQueue, UploadQueue, reconnectQueueBlock } from '../features/upload/index.ts';
 import { createOfflineSearchAPI, createLiveTextSearch } from '../features/search/index.ts';
 import { createOfflineAnalysisAPI, createLiveAnalysisRead, createAssetViewerRead,createKnowledgeCorrectionAPI } from '../features/analysis/index.ts';
@@ -32,7 +32,7 @@ export function createScope(config: RuntimeConfig) {
   };
   const coreRegistry = http && config.dataSource.coreConfigured === true ? createLiveCoreRegistryAPI(http) : null;
   const credentials = http && config.dataSource.coreConfigured === true ? createCredentialsAPI(authOptions) : null;
-  const status = new StatusController(http ? createLiveSystemAPI(http, config.modules.system.checkTimeoutMs) : createOfflineSystemAPI(), config.modules.system.checkTimeoutMs, config.dataSource.mode);
+  const status = new StatusController(http ? createLiveSystemAPI(http, config.modules.system.checkTimeoutMs, config.dataSource) : createOfflineSystemAPI(), config.modules.system.checkTimeoutMs, config.dataSource.mode);
   const upload = http
     ? (config.dataSource.coreConfigured === true ? createCoreUploadAPI(http, authOptions) : createLiveUploadAPI(http, createUploadTransport(authOptions)))
     : createOfflineUploadAPI();
@@ -46,14 +46,12 @@ export function createScope(config: RuntimeConfig) {
   const recovery=http?createRecoveryAPI(http,coreRegistry):null;
   clearSessionScopedState = () => {
     recovery?.clearSession();
-    // Discard unconfirmed local upload drafts on logout or account switch.
-    for (const item of queue.getSnapshot().items) {
-      if (item.transfer === 'awaiting_confirmation' || item.transfer === 'local_queued') queue.remove(item.id);
-    }
+    if (queue instanceof LiveUploadQueue) queue.clearSession();
   };
   const library = http
     ? (config.dataSource.coreConfigured === true ? createCoreLibraryAPI(http) : createLiveLibraryAPI(http))
     : createOfflineLibraryAPI();
+  const assetViewer = http ? createAssetViewerRead(http) : null;
   const deletion=http?new DeletionController(http,library,()=>capabilities.resolve(capabilityContext(config.dataSource.mode,status.getSnapshot()))['library.soft-delete']?.canInvoke===true):null;
   return {
     connection: config.dataSource.runtimeId && http ? createConnectionAPI(http) : null,
@@ -73,7 +71,7 @@ export function createScope(config: RuntimeConfig) {
     liveSearch: http && config.modules.search.enabled ? createLiveTextSearch(http) : null,
     corrections:http&&config.modules.analysis.enabled?createKnowledgeCorrectionAPI(http):null,
     liveAnalysis: http && config.modules.analysis.enabled ? createLiveAnalysisRead(http) : null,
-    assetViewer: http ? createAssetViewerRead(http) : null,
+    assetViewer, uploadViewer: library.corePosts ? createCoreUploadViewer(library) : assetViewer,
     jobs,
     jobMaintenance:http?createJobMaintenanceAPI(http):null,
     events: http ? createLiveJobEvents(createEventStreamTransport(fetch, authOptions)) : createOfflineJobEvents(),

@@ -18,7 +18,8 @@ test('all failed HTTP probes retain permission distinction and no invented laten
     await controller.check();
     const snapshot=controller.getSnapshot();
     assert.equal(snapshot.state,'unknown');
-    assert.equal(snapshot.probes?.length,probePaths.length);
+    const legacy = probePaths.filter(path => !path.startsWith('/core/'));
+    assert.deepEqual(snapshot.probes?.map(p => p.path).sort(), legacy.sort());
     assert.ok(snapshot.probes?.every(p=>p.elapsedMs===null&&p.state==='unknown'&&p.reason==='forbidden'));
     assert.equal(snapshot.history?.length,1);
   }finally{controller.dispose();}

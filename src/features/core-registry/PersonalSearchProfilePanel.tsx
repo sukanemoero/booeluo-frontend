@@ -13,7 +13,12 @@ export function PersonalSearchProfilePanel({ api }: { api: CoreRegistryAPI }) {
   const rows = useRefreshingRequest(useCallback((signal: AbortSignal) => api.listResources({ kind: 'profile', state: 'active', workflow_contract: 'search', ...(after ? { after } : {}) }, { signal }), [api, after]));
   const page = rows.phase === 'success' && !rows.checking ? rows.data : null;
   const current = pref.phase === 'success' && !pref.checking ? pref.data : null;
-  const resource = page?.items.find(p => String(p.id) === choice && p.kind === 'profile' && p.state === 'active' && p.activeRevisionId !== null && p.activeRevisionId > 0);
+  // Reflect the pinned preference only if this page contains the same active revision.
+  const pinned = current?.state === 'ready' ? current.profile : null;
+  const saved = pinned && page?.items.find(p => p.id === pinned.resourceId &&
+    p.state === 'active' && p.kind === 'profile' && p.activeRevisionId === pinned.revisionId);
+  const selectedId = choice || (saved ? String(saved.id) : '');
+  const resource = page?.items.find(p => String(p.id) === selectedId && p.kind === 'profile' && p.state === 'active' && p.activeRevisionId !== null && p.activeRevisionId > 0);
   useEffect(() => () => { inflight.current?.abort(); inflight.current = null; }, [api]);
 
   async function save(selected: PersonalProfileSelection | null) {
@@ -50,7 +55,7 @@ export function PersonalSearchProfilePanel({ api }: { api: CoreRegistryAPI }) {
     </>}
     {rows.checking ? <p role="status">讀取 Active Search Profiles…</p> : rows.phase === 'error' ? <p role="alert">{rows.error.message}</p> : page && <>
       <label>選擇 Active Search Profile
-        <select value={choice} disabled={busy || !current} onChange={e => setChoice(e.target.value)}>
+        <select value={selectedId} disabled={busy || !current} onChange={e => setChoice(e.target.value)}>
           <option value="">請選擇</option>
           {page.items.filter(p => p.kind === 'profile' && p.state === 'active' && p.activeRevisionId !== null && p.activeRevisionId > 0).map(p =>
             <option key={p.id} value={String(p.id)}>{p.name} · Revision {p.activeRevisionId}</option>)}
