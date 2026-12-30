@@ -72,6 +72,7 @@ function mapResource(raw: unknown): CoreResource {
     ...(typeof r.credential_ref === 'string' && r.credential_ref.length > 0 ? { credentialRef: r.credential_ref } : r.credential_ref === null ? { credentialRef: null } : {}),
     ...(typeof r.workflow_contract === 'string' && r.workflow_contract.length > 0 ? { workflowContract: r.workflow_contract } : {}),
     archivedAt: optionalString(r.archived_at),
+    ...(r.paused === undefined ? {} : { paused: bool(r.paused) }),
     createdAt: optionalString(r.created_at),
     updatedAt: optionalString(r.updated_at),
   });
@@ -294,6 +295,12 @@ export function createLiveCoreRegistryAPI(http: WritableJsonClient & Partial<Pic
       const activated = mapResource(await http.post(`/core/v1/resources/${id}/activation`, input, context));
       if (activated.id !== id || activated.state !== 'active' || activated.activeRevisionId !== input.revision_id) return invalidResponse();
       return activated;
+    },
+    async setPaused(id, input, context) {
+      const updated = mapResource(await http.post(`/core/v1/resources/${id}/pause-state`, input, context));
+      if (updated.id !== id || updated.paused !== input.paused ||
+          (updated.generation !== input.generation + 1 && updated.generation !== input.generation)) return invalidResponse();
+      return updated;
     },
     async archiveResource(id, input, context) {
       return mapResource(await http.post(`/core/v1/resources/${id}/archive`, input, context));

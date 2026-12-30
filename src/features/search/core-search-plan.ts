@@ -13,7 +13,7 @@ function options(value: unknown): Record<string, unknown> | null {
 }
 
 export function isActiveSearchProfile(row: CoreResource): row is CoreResource & { activeRevisionId: number } {
-  return row.kind === 'profile' && row.state === 'active' && row.workflowContract === 'search' &&
+  return row.kind === 'profile' && !row.paused && row.state === 'active' && row.workflowContract === 'search' &&
     positive(row.id) && positive(row.activeRevisionId);
 }
 
@@ -27,6 +27,7 @@ export type SearchPlan = Readonly<{
   revision: number;
   representation: CoreSearchRepresentation;
   text: boolean;
+  image: boolean;
   topK: number;
   rerank: 'disabled' | 'optional' | 'required';
   candidates: number;
@@ -60,6 +61,7 @@ export function searchPlan(row: CoreResource, rev: CoreRevisionDetail, limit: nu
       (rank.enabled === true && !roles.has('rerank'))) return null;
   return {
     resource: row.id, revision: rev.id, representation, topK,
+    image: modalities === undefined || modalities.includes('image'),
     text: modalities === undefined || modalities.includes('text'),
     rerank: rank.enabled === true ? policy : 'disabled', candidates, returns: Math.min(candidates, returns),
   };
@@ -74,6 +76,7 @@ export type SearchDraft = Readonly<{
   candidates: string;
   returns: string;
   policy: 'required' | 'optional';
+  imageApproved: boolean;
   textApproved: boolean;
   rerankApproved: boolean;
 }>;
@@ -83,12 +86,12 @@ export function initialSearchDraft(plan: SearchPlan): SearchDraft {
     mode: plan.text ? 'text_query' : 'stored_vector', query: '', post: '', topK: String(plan.topK),
     rerank: plan.rerank !== 'disabled', policy: plan.rerank === 'required' ? 'required' : 'optional',
     candidates: String(plan.candidates), returns: String(Math.min(plan.returns, plan.topK)),
-    textApproved: false, rerankApproved: false,
+    textApproved: false, imageApproved: false, rerankApproved: false,
   };
 }
 
-export function editSearchDraft(draft: SearchDraft, change: Partial<Omit<SearchDraft, 'textApproved' | 'rerankApproved'>>): SearchDraft {
-  return { ...draft, ...change, textApproved: false, rerankApproved: false };
+export function editSearchDraft(draft: SearchDraft, change: Partial<Omit<SearchDraft, 'textApproved' | 'imageApproved' | 'rerankApproved'>>): SearchDraft {
+  return { ...draft, ...change, textApproved: false, imageApproved: false, rerankApproved: false };
 }
 
 function count(input: string, max: number) {
@@ -98,7 +101,6 @@ function count(input: string, max: number) {
 export function searchRequest(plan: SearchPlan, draft: SearchDraft): CoreSearchRequest | string {
   const topK = count(draft.topK, 100);
   if (!topK) return 'Top K 請輸入 1 到 100 的整數。';
-  if (draft.mode === 'image_query') return '目前尚未支援圖片重新推論。';
   if ((!draft.rerank && plan.rerank === 'required') || (draft.rerank && plan.rerank === 'disabled') ||
       (plan.rerank === 'required' && draft.policy !== 'required')) return '重排設定與目前的 Profile 不符。';
   const base = { profile_resource_id: plan.resource, profile_revision_id: plan.revision,
@@ -119,6 +121,10 @@ export function searchRequest(plan: SearchPlan, draft: SearchDraft): CoreSearchR
     return { ...base, rerank, mode: 'text_query', query_text: query };
   }
   const post = count(draft.post.trim(), Number.MAX_SAFE_INTEGER);
+  if (draft.mode === 'image_query' && post) {
+    if (!plan.image || draft.imageApproved !== true) return '請選擇支援圖片的 Profile 並確認本次圖片外傳。';
+    return { ...base, rerank, mode: 'image_query', query_post_id: post };
+  }
   if (draft.mode !== 'stored_vector' || !post) return '請輸入有效的 Core Post ID。';
   return { ...base, rerank, mode: 'stored_vector', post_id: post };
 }

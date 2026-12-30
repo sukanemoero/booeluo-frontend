@@ -93,7 +93,7 @@ function SearchForm({ coreRegistry, plan }: { coreRegistry: CoreRegistryAPI; pla
   const pending = useRef<AbortController | null>(null);
   useEffect(() => () => { pending.current?.abort(); pending.current = null; }, [coreRegistry]);
 
-  function edit(change: Partial<Omit<SearchDraft, 'textApproved' | 'rerankApproved'>>) {
+  function edit(change: Partial<Omit<SearchDraft, 'textApproved' | 'imageApproved' | 'rerankApproved'>>) {
     setDraft(prev => editSearchDraft(prev, change));
     setResult(null);
     setError(null);
@@ -120,16 +120,16 @@ function SearchForm({ coreRegistry, plan }: { coreRegistry: CoreRegistryAPI; pla
   }
 
   const returnMax = Math.max(1, Math.min(plan.returns, Number(draft.topK) || 1, Number(draft.candidates) || 1));
-  const approvalPending = (draft.mode === 'text_query' && !draft.textApproved) || (draft.rerank && !draft.rerankApproved);
+  const approvalPending = (draft.mode === 'image_query' && !draft.imageApproved) || (draft.mode === 'text_query' && !draft.textApproved) || (draft.rerank && !draft.rerankApproved);
   return <>
     <form onSubmit={e => { e.preventDefault(); void runSearch(); }}>
       <p className="muted small">向量表示 <code>{plan.representation}</code> · 僅顯示此帳號有權讀取的圖片。</p>
       <div className="search-fields">
         <label>檢索方式
-          <select value={draft.mode} disabled={busy} onChange={e => edit({ mode: e.target.value === 'text_query' ? 'text_query' : 'stored_vector' })}>
+          <select value={draft.mode} disabled={busy} onChange={e => edit({ mode: e.target.value === 'text_query' ? 'text_query' : e.target.value === 'image_query' ? 'image_query' : 'stored_vector' })}>
             <option value="text_query" disabled={!plan.text}>文字語意搜尋{!plan.text && '（此版本未開放）'}</option>
             <option value="stored_vector">依已儲存向量搜尋</option>
-            <option value="image_query" disabled>圖片重新推論（後端尚未支援）</option>
+            <option value="image_query" disabled={!plan.image}>圖片重新推論{!plan.image && '（此版本未開放）'}</option>
           </select>
         </label>
         <label>Top K（1–100）
@@ -172,6 +172,10 @@ function SearchForm({ coreRegistry, plan }: { coreRegistry: CoreRegistryAPI; pla
           </label>
         </>}
       </div>
+      {draft.mode === 'image_query' && <label className="checkbox-label">
+        <input type="checkbox" disabled={busy} checked={draft.imageApproved} onChange={e => setDraft({ ...draft, imageApproved: e.target.checked })} />
+        同意本次將圖片縮圖傳送給向量模型重新推論，可能產生費用。限本人已在圖片詳情連結並授權外傳的 JPEG 或 PNG，模型須支援圖片輸入。
+      </label>}
       {draft.mode === 'text_query' && <label className="checkbox-label">
         <input type="checkbox" disabled={busy} checked={draft.textApproved} onChange={e => setDraft({ ...draft, textApproved: e.target.checked })} />
         同意本次將查詢文字傳送給向量模型服務，可能產生費用。

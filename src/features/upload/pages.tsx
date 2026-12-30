@@ -1,3 +1,5 @@
+import { CoreAnalysisPanel } from './CoreAnalysisPanel.tsx';
+import type { CoreAnalysisBatch } from './core-analysis.ts';
 import { useQueueListMotion } from './list-motion.ts';
 import { MotionImage } from '../../shared/ui/MotionImage.tsx';
 import { useThumbnailSource } from '../../shared/ui/ThumbnailImage.tsx';
@@ -41,7 +43,7 @@ const planNames: Readonly<Record<UploadPlan, string>> = { 'p1-storage-v2': '僅�
 const cancelReason = (queue: UploadQueuePort, item: QueueItem): string | null => queue.cancellationReason ? queue.cancellationReason(item.id) : '取消功能尚未提供。';
 const retryable = (item: QueueItem) => !item.cancellation && ['blocked','transfer_failed'].includes(item.transfer);
 const cancelLabels: Record<string,string> = { receipt_pending:'查證受理中',receipt_unknown:'受理結果仍未知',job_waiting:'等待取消工作',job_sending:'提出取消中',job_pending:'已提出取消，等待後端',job_unknown:'取消結果未知',job_blocked:'工作取消受阻',confirmed:'已確認取消',finished:'工作已結束',rejected:'取消請求被拒絕' };
-export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = null, readReceiptJob, readImage=null, ratingDisplay='show', deletion=null }: { api: UploadAPI; queue: UploadQueuePort; config: UploadConfig; analysisEnabled: boolean; planCatalog?: UploadPlanCatalog | null; readReceiptJob?: ReadReceiptJob; readImage?: ReadAssetViewer|null|undefined; ratingDisplay?:ViewerRatingMode; deletion?:DeletionController|null }) {
+export function UploadPage({ analysisBatch, queue, api, config, analysisEnabled, planCatalog = null, readReceiptJob, readImage=null, ratingDisplay='show', deletion=null }: { analysisBatch?: CoreAnalysisBatch | null; api: UploadAPI; queue: UploadQueuePort; config: UploadConfig; analysisEnabled: boolean; planCatalog?: UploadPlanCatalog | null; readReceiptJob?: ReadReceiptJob; readImage?: ReadAssetViewer|null|undefined; ratingDisplay?:ViewerRatingMode; deletion?:DeletionController|null }) {
   const snapshot = useSyncExternalStore(queue.subscribe, queue.getSnapshot);
   const [tags, setTags] = useState(''); const [source, setSource] = useState('');
   const [analyze, setAnalyze] = useState(false); // Offline metadata only.
@@ -82,6 +84,7 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
     }
     setApproval(null);
     setNotice('已確認送出 ' + result.confirmed + ' 個項目。');
+    return result.confirmed === draftIds.length;
   }
   function add(files: FileList | null) {
     if (!files || disabled) return;
@@ -132,8 +135,8 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
           <select id="upload-processing-plan" value={storagePlan} disabled>
             <option value={storagePlan}>Core · 僅安全儲存</option>
           </select>
-          <p className="muted small" role="status">目前 Core 直連上傳只會驗證並發佈圖片，不會建立 AI 工作。Profile 已啟用不代表已套用。<Link href="/ai-providers">管理 AI Profiles</Link></p>
-          <p className="muted small">不會將本批圖片送往 AI Provider；安全掃描及解碼仍由 Core 執行。</p>
+          <p className="muted small" role="status">預設只會驗證並發佈圖片。{analysisBatch && '如需分析，請在下方選擇「上傳後套用 Profile」。'}<Link href="/ai-providers">管理 AI Profiles</Link></p>
+          <p className="muted small">僅儲存不會將圖片送往 AI Provider。安全掃描及解碼由 Core 執行。</p>
         </> : live ? <>
           <label htmlFor="upload-processing-plan">處理方案</label><select id="upload-processing-plan" value={plan} onChange={(e) => { if (isUploadPlan(e.target.value)) { setSelectedPlan(e.target.value); setApproval(null); } }}>
             {uploadPlanVersions.filter((v) => !usesAI(v) || analysisEnabled || v === plan).map((v) => <option key={v} value={v} disabled={!planSelectable(planCatalog, v, analysisEnabled)}>{planNames[v]}{planSelectable(planCatalog, v, analysisEnabled) ? '' : ' · 不可用'}</option>)}
@@ -149,6 +152,9 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
         </> : analysisEnabled && <label className="checkbox-label"><input type="checkbox" checked={analyze} onChange={(e) => setAnalyze(e.target.checked)} />{t.aiOption}</label>}
       </section>
     </div>
+      {live && coreStorageOnly && analysisBatch && <CoreAnalysisPanel batch={analysisBatch} drafts={draftIds}
+        canUpload={canStart} confirmUpload={() => confirm() === true}
+        published={snapshot.items.flatMap(i => i.post?.instanceId === 'core' && i.ingestion === 'stored' ? [i.post.postId] : [])} />}
       {live && <section className="upload-submit-bar" aria-label="本批確認送出">
         <div className="upload-submit-summary">
           <strong>本批待確認 <span>{draftIds.length}</span> 張</strong>
@@ -162,7 +168,7 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
               <small>已逐張確認圖片及其衍生資料可送往已核准的 AI 上游；每批與方案變更均須重新確認。</small>
             </span>
           </label>}
-          <button type="button" className="button primary upload-submit-button" disabled={!canStart} onClick={confirm}><Icon name="upload" />確認送出</button>
+          <button type="button" className="button primary upload-submit-button" disabled={!canStart} onClick={confirm}><Icon name="upload" />{coreStorageOnly && analysisBatch ? '僅上傳儲存' : '確認送出'}</button>
         </div>
         <p className="upload-submit-notice small" aria-live="polite">{notice}</p>
       </section>}

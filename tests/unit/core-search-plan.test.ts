@@ -5,7 +5,7 @@ import {
   createLiveCoreRegistryAPI, serializeCoreSearchRequest, type CoreResource, type CoreRevisionDetail,
 } from '../../src/features/core-registry/index.ts';
 import {
-  editSearchDraft, initialSearchDraft, pinnedSearchProfile, searchPlan, searchRequest,
+  editSearchDraft, initialSearchDraft, isActiveSearchProfile, pinnedSearchProfile, searchPlan, searchRequest,
 } from '../../src/features/search/core-search-plan.ts';
 
 const row: CoreResource = {
@@ -89,6 +89,16 @@ test('stored vectors omit text and disable optional rerank explicitly when decli
   const plan = searchPlan(row, { ...revision, settings: { ...revision.settings, search_config: config } }, 25)!;
   const draft = { ...initialSearchDraft(plan), post: '88', query: 'omitted', rerank: false };
   assert.equal(draft.mode, 'stored_vector');
+  const image = { ...draft, mode: 'image_query' as const, imageApproved: true };
+  assert.equal(typeof searchRequest(plan, editSearchDraft(image, { post: '89' })), 'string');
+  assert.equal(typeof searchRequest({ ...plan, image: false }, image), 'string');
+  assert.equal(isActiveSearchProfile({ ...row, paused: true }), false);
+  const fresh = searchRequest(plan, image);
+  if (typeof fresh === 'string') assert.fail(fresh);
+  assert.deepEqual(serializeCoreSearchRequest(fresh), {
+    profile_resource_id: 21, profile_revision_id: 42, representation: 'semantic',
+    mode: 'image_query', query_post_id: 88, top_k: 2, rerank: { enabled: false },
+  });
   const request = searchRequest(plan, draft);
   if (typeof request === 'string') assert.fail(request);
   assert.deepEqual(serializeCoreSearchRequest(request), {

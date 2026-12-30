@@ -7,7 +7,7 @@ import { RecoveryProvider,ProcessingWorkspace } from '../features/image-recovery
 import { InformationDensityProvider } from '../shared/ui/Information.tsx';
 import { browserStorage, readTheme, resetTheme, writeTheme, type Theme } from '../infrastructure/preferences/theme.ts';
 import { UploadPanel } from '../features/upload/ui.ts';
-import { AuthStatusBar } from '../features/auth/ui.ts';
+import { AuthStatusBar, AccountWorkspace } from '../features/auth/ui.ts';
 const CoreRegistryPanel = lazy(() => import('../features/core-registry/ui.ts').then((m) => ({ default: m.CoreRegistryPanel })));
 const AIProvidersWorkspace = lazy(() => import('../features/ai-providers/ui.ts').then((m) => ({ default: m.AIProvidersWorkspace })));
 import { deletionVisibility,emptyDeletionRecords,type ContentRatingDisplay } from '../features/library/index.ts';
@@ -110,7 +110,7 @@ export function App({ scope }: { scope: AppScope }) {
       case 'pool': return <PoolDetailPage key={route.id} id={route.id} api={scope.library} initialSize={config.modules.library.thumbnailSize} {...ratingDisplayProps} deletion={scope.deletion}/>;
       case 'asset': return scope.liveAnalysis ? <AssetDetailPage key={location} library={scope.library} readImage={scope.assetViewer} api={scope.liveAnalysis} id={route.id} revision={route.revision} deletion={scope.deletion} ratingDisplay={ratingDisplay} corrections={scope.corrections}/> : <DisabledPage/>;
       case 'history': return <HistoryPage api={scope.library} limit={config.modules.library.pageSize} />;
-      case 'upload': return config.modules.upload.enabled ? <UploadPage queue={scope.queue} api={scope.upload} config={config.modules.upload} analysisEnabled={config.modules.analysis.enabled} planCatalog={health.uploadPlans ?? null} readReceiptJob={scope.jobs.getJob} readImage={scope.uploadViewer} ratingDisplay={ratingDisplay} deletion={scope.deletion} /> : <DisabledPage />;
+      case 'upload': return config.modules.upload.enabled ? <UploadPage analysisBatch={personalSession ? scope.analysisBatch : null} queue={scope.queue} api={scope.upload} config={config.modules.upload} analysisEnabled={config.modules.analysis.enabled} planCatalog={health.uploadPlans ?? null} readReceiptJob={scope.jobs.getJob} readImage={scope.uploadViewer} ratingDisplay={ratingDisplay} deletion={scope.deletion} /> : <DisabledPage />;
       case 'search': return scope.liveSearch ? <LiveSearchPage key={`${personalSession ?? 'anon'}:${location}`} api={scope.liveSearch} coreRegistry={scope.coreRegistry} personalSession={personalSession} library={scope.library} limit={config.modules.search.pageSize} location={location} assetViewer={scope.assetViewer} ratingDisplay={ratingDisplay} deletion={scope.deletion} /> : scope.search ? <SearchPage api={scope.search} /> : <DisabledPage />;
       case 'jobs': return config.modules.jobs.enabled ? <JobsPage renderJob={renderJob} api={scope.jobs} limit={config.modules.jobs.pageSize} assetViewer={scope.assetViewer} ratingDisplay={ratingDisplay} deletion={scope.deletion} /> : <DisabledPage />;
       case 'processing': return config.modules.jobs.enabled?<ProcessingWorkspace key={location} assetId={route.assetId} revision={route.revision} back={<ViewerBackLink fallbackHref='/jobs' returnLabel='返回圖片檢視'>返回 Processing</ViewerBackLink>} renderJob={renderJob} readImage={scope.assetViewer} ratingDisplay={ratingDisplay} locallyBlocked={deletionVisibility(deletionRecords,null,route.assetId)!=='visible'} {...(scope.liveAnalysis?{renderAdvanced:(onBusyChange:(busy:boolean)=>void,onChanged:()=>void)=><Suspense fallback={<Loading/>}><ProcessingAdvancedControls api={scope.liveAnalysis!} id={route.assetId} revision={route.revision} onBusyChange={onBusyChange} onChanged={onChanged}/></Suspense>}: {})}/>:<DisabledPage/>;
@@ -132,7 +132,11 @@ export function App({ scope }: { scope: AppScope }) {
       />;
       case 'system': return <SystemPage status={scope.status} operations={scope.operations} maintenance={scope.operationsMaintenance} managedAI={scope.managedAI} capabilityCatalog={scope.capabilities} coreRegistryPanel={scope.coreRegistry ? <Suspense fallback={<Loading />}><CoreRegistryPanel api={scope.coreRegistry} /></Suspense> : null} />;
       case 'connection': return <ConnectionPage api={scope.connection} getApplyBlock={scope.connectionApplyBlock} health={health.state} checking={health.checking} checkedAt={health.checkedAt} />;
-      case 'settings': return <SettingsPage coreRegistry={scope.coreRegistry} personalSession={personalSession} config={config} theme={theme} onTheme={changeTheme} {...ratingDisplayProps} onReset={() => { resetTheme(browserStorage()); setTheme(config.app.theme); }} />;
+      case 'settings': return <SettingsPage accountPanel={personalSession && scope.accounts && authSession.audiences.core.available &&
+        authSession.audiences.core.scopes.includes('core.library.read') ? <AccountWorkspace
+          key={JSON.stringify([personalSession, authSession.audiences.core.scopes])} api={scope.accounts}
+          adminScope={authSession.audiences.core.scopes.includes('core.accounts.admin')}
+          stepUp={scope.auth.loginHref('/settings') + '&step_up=1'} /> : null} coreRegistry={scope.coreRegistry} personalSession={personalSession} config={config} theme={theme} onTheme={changeTheme} {...ratingDisplayProps} onReset={() => { resetTheme(browserStorage()); setTheme(config.app.theme); }} />;
       case 'not-found': return <NotFound />;
     }
   }

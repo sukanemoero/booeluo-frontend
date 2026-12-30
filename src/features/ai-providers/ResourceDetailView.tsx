@@ -67,7 +67,7 @@ export function ResourceDetailView({
   const [loading, setLoading] = useState(!isNew);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [canEdit, setCanEdit] = useState(true);
-  const [canRevokeCred, setCanRevokeCred] = useState(false);
+  const [canManage, setCanManage] = useState(false);
 
   const [nameDraft, setNameDraft] = useState('');
   const [baseName, setBaseName] = useState('');
@@ -190,6 +190,7 @@ export function ResourceDetailView({
 
   const loadExistingResource = useCallback(async (id: number, signal?: AbortSignal) => {
     setLoading(true);
+    setCanManage(false);
     setLoadError(null);
     setSaveError(null);
     try {
@@ -207,9 +208,10 @@ export function ResourceDetailView({
       // Check effective permissions for edit/manage hint
       try {
         const eff = await api.getEffectivePermissions(res.id, undefined, signal ? { signal } : undefined);
+        if (signal?.aborted) return;
         const editable = res.state !== 'archived' && (eff.isOwner || eff.effectivePermissions.includes('edit') || eff.effectivePermissions.includes('manage'));
         setCanEdit(editable);
-        setCanRevokeCred(eff.isOwner || eff.effectivePermissions.includes('manage'));
+        setCanManage(eff.isOwner || eff.effectivePermissions.includes('manage'));
       } catch {
         // Keep optimistic edit until server rejects.
       }
@@ -399,7 +401,7 @@ export function ResourceDetailView({
     }
   };
 
-  const mayApply = !isNew && canEdit && resource && resource.state !== 'archived' && dirtyConfig &&
+  const mayApply = !isNew && canEdit && resource && !resource.paused && resource.state !== 'archived' && dirtyConfig &&
     !dirtySecret && staged.stage === 'idle';
   const handleSave = async (apply = false) => {
     if (savingRef.current || activateBusy || !canEdit || (apply && !mayApply)) return;
@@ -676,7 +678,8 @@ export function ResourceDetailView({
     }
   };
 
-  const busy = saving || activateBusy || staged.stage === 'creating' || staged.stage === 'uploading' || staged.stage === 'finalizing';
+  const [pauseBusy, setPauseBusy] = useState(false);
+  const busy = pauseBusy || saving || activateBusy || staged.stage === 'creating' || staged.stage === 'uploading' || staged.stage === 'finalizing';
   const busyLabel =
     staged.stage === 'creating' ? '建立草稿中…'
       : staged.stage === 'uploading' ? '安全上傳憑證中…'
@@ -684,7 +687,23 @@ export function ResourceDetailView({
           : activateBusy ? '啟用中…' : saving ? '儲存中…' : null;
 
   const displayName = nameDraft.trim() || (isNew ? `新增 ${meta.label}` : (resource?.name ?? meta.label));
-  const targetRevForActivate = activationTarget(resource, loadedRevisionId);
+  const targetRevForActivate = resource?.paused ? null : activationTarget(resource, loadedRevisionId);
+  async function togglePause() {
+    if (!resource || resource.paused === undefined || !api.setPaused || busy || dirty || !canManage || staged.stage !== 'idle') return;
+    const paused = !resource.paused;
+    if (!window.confirm(paused
+      ? `暫停「${resource.name}」及依賴它的新執行請求？已送出的請求無法收回。`
+      : `恢復「${resource.name}」的使用權限檢查？不會自動重送已失敗的工作。`)) return;
+    setPauseBusy(true);
+    setSaveError(null);
+    try {
+      setResource(await api.setPaused(resource.id, { generation: resource.generation, paused }));
+    } catch {
+      setSaveError('無法確認執行狀態，請重新整理後再操作。');
+    } finally {
+      setPauseBusy(false);
+    }
+  }
 
   if (loading) {
     return (
@@ -810,6 +829,12 @@ export function ResourceDetailView({
             </button>
           ) : (
             <>
+              {resource?.paused && <strong role="status">已暫停執行</strong>}
+              {resource && resource.state !== 'archived' && resource.paused !== undefined && canManage && api.setPaused && (
+                <button type="button" className="button" disabled={dirty || busy || revokeBusy || staged.stage !== 'idle'} onClick={() => void togglePause()}>
+                  {pauseBusy ? '更新中…' : resource.paused ? '恢復執行' : '暫停執行'}
+                </button>
+              )}
               {resource && resource.state !== 'archived' && canEdit && targetRevForActivate !== null && (
                 <button
                   type="button"
@@ -901,7 +926,7 @@ export function ResourceDetailView({
               <button type="button" className="button small-button primary" onClick={() => void handleSave()}>
                 重試最終化修訂
               </button>
-              {canRevokeCred && (
+              {canManage && (
                 <button
                   type="button"
                   className="button small-button ai-btn-danger"
@@ -986,7 +1011,7 @@ export function ResourceDetailView({
                     metadata={credMeta}
                     metadataState={credMetaState}
                     canEdit={canEdit && !busy}
-                    canRevoke={canRevokeCred}
+                    canRevoke={canManage}
                     revokeBusy={revokeBusy}
                     onRevokeVersion={v => void handleRevokeCredentialVersion(v)}
                   />
@@ -1017,7 +1042,7 @@ export function ResourceDetailView({
                 metadata={credMeta}
                 metadataState={credMetaState}
                 canEdit={canEdit && !busy}
-                canRevoke={canRevokeCred}
+                canRevoke={canManage}
                 revokeBusy={revokeBusy}
                 onRevokeVersion={v => void handleRevokeCredentialVersion(v)}
               />

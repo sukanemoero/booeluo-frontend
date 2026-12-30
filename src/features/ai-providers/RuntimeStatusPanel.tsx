@@ -28,8 +28,8 @@ export function RuntimeStatusPanel({ api, resource, compact = false }: { api: Co
   const row = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(!compact);
   const revision = resource.activeRevisionId;
-  const target = useMemo(() => resource.state === 'active' && revision !== null
-    ? { kind: resource.kind, id: resource.id, revision } : null, [resource.state, resource.kind, resource.id, revision]);
+  const target = useMemo(() => !resource.paused && resource.state === 'active' && revision !== null
+    ? { kind: resource.kind, id: resource.id, revision } : null, [resource.paused, resource.state, resource.kind, resource.id, revision]);
   useEffect(() => {
     if (!compact || !row.current || typeof IntersectionObserver === 'undefined') return;
     const observer = new IntersectionObserver(entries => setVisible(entries.at(-1)?.isIntersecting === true));
@@ -103,6 +103,7 @@ export function RuntimeStatusPanel({ api, resource, compact = false }: { api: Co
     return () => ac.abort();
   }, [compact, accountId, api, target]);
 
+  if (resource.paused) return <span className="small">已暫停執行</span>;
   if (!target) return <span className="small muted">尚無啟用版本</span>;
   if (!monitor) return <span className="small muted">未提供執行狀態查詢</span>;
 

@@ -16,9 +16,9 @@ export function PersonalAnalysisProfilePanel({api}:{api:CoreRegistryAPI}){
   // Reflect the pinned preference only if this page contains the same active revision.
   const pinned = current?.state === 'ready' ? current.profile : null;
   const saved = pinned && page?.items.find(p => p.id === pinned.resourceId &&
-    p.state === 'active' && p.kind === 'profile' && p.activeRevisionId === pinned.revisionId);
+    !p.paused && p.state === 'active' && p.kind === 'profile' && p.activeRevisionId === pinned.revisionId);
   const selectedId = choice || (saved ? String(saved.id) : '');
-  const resource=page?.items.find(p=>String(p.id)===selectedId&&p.kind==='profile'&&p.state==='active'&&p.activeRevisionId!==null&&p.activeRevisionId>0);
+  const resource=page?.items.find(p=>String(p.id)===selectedId&&p.kind==='profile'&&!p.paused&&p.state==='active'&&p.activeRevisionId!==null&&p.activeRevisionId>0);
   useEffect(()=>()=>{inflight.current?.abort();inflight.current=null;},[api]);
   async function save(selected:PersonalProfileSelection|null){
     if(inflight.current||!current||!api.setPersonalAnalysisProfile)return;
@@ -46,7 +46,7 @@ export function PersonalAnalysisProfilePanel({api}:{api:CoreRegistryAPI}){
       <label>選擇 Active Profile
         <select value={selectedId} disabled={busy||!current} onChange={e=>setChoice(e.target.value)}>
           <option value="">請選擇</option>
-          {page.items.filter(p=>p.kind==='profile'&&p.state==='active'&&p.activeRevisionId!==null&&p.activeRevisionId>0).map(p=>
+          {page.items.filter(p=>p.kind==='profile'&&!p.paused&&p.state==='active'&&p.activeRevisionId!==null&&p.activeRevisionId>0).map(p=>
             <option key={p.id} value={String(p.id)}>{p.name} · Revision {p.activeRevisionId}</option>)}
         </select>
       </label>
