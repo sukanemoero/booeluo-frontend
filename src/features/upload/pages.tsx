@@ -60,6 +60,7 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
   const [retryTargets, setRetryTargets] = useState<readonly string[] | null>(null);
   const [dragging, setDragging] = useState(false); const input = useRef<HTMLInputElement>(null);
   const coreStorageOnly = api.admission === 'core-storage-only';
+  const disabled = coreStorageOnly && api.admissionDisabled?.() === true;
   // The legacy Backend plan catalog is not authoritative for Core ingestion.
   const effectiveCatalog = coreStorageOnly ? null : planCatalog;
   const effectiveAnalysis = analysisEnabled && !coreStorageOnly;
@@ -71,6 +72,7 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
   const approved = !!draftKey && approval?.plan === plan && approval.draftKey === draftKey && planAllowed;
   useEffect(() => { setApproval(null); }, [draftKey, plan, planAllowed]);
   function confirm() {
+    if (disabled) return;
     if (!live) { queue.start(); return; }
     const result = queue.confirm?.(draftIds, { tags: '', source: '', analyze: needsApproval, plan, externalTransferApproved: approved, writebackOptOut: !coreStorageOnly && writebackOptOut }, effectiveCatalog, effectiveAnalysis);
     if (!result || result.reason) {
@@ -82,7 +84,7 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
     setNotice('已確認送出 ' + result.confirmed + ' 個項目。');
   }
   function add(files: FileList | null) {
-    if (!files) return;
+    if (!files || disabled) return;
     const descriptors: FileDescriptor[] = [];
     const count = Math.min(files.length, config.maxFilesPerBatch);
     for (let index = 0; index < count; index++) { const file = files.item(index); if (file) descriptors.push(live ? file : { name: file.name, size: file.size, type: file.type, lastModified: file.lastModified }); }
@@ -97,7 +99,7 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
   }), []);
   const cancelRow = useCallback((id: string) => setCancelTargets([id]), []);
   const retryRow = useCallback((id: string) => setRetryTargets([id]), []);
-  const canStart = live ? draftIds.length > 0 && !!queue.confirm && planAllowed : !snapshot.paused && snapshot.items.some((item) => ['local_queued','blocked'].includes(item.transfer));
+  const canStart = live ? !disabled && draftIds.length > 0 && !!queue.confirm && planAllowed : !snapshot.paused && snapshot.items.some((item) => ['local_queued','blocked'].includes(item.transfer));
   const cancelableItems = snapshot.items.filter(item => cancelReason(queue, item) === null);
   const selectedCancelable = cancelableItems.filter(item => selected.has(item.id));
   const retryItems = snapshot.items.filter(retryable);
@@ -114,12 +116,12 @@ export function UploadPage({ queue, api, config, analysisEnabled, planCatalog = 
   return <>
     <PageHeader eyebrow="LIBRARY / UPLOAD" title={t.upload} description={t.uploadDescription} action={<Badge tone={live ? 'neutral' : 'offline'}>{live ? 'LIVE / 本機' : t.offline}</Badge>} />
     <section className="panel upload-operation"><div className="upload-top upload-top-compact">
-      <div className={`dropzone${dragging ? ' is-dragging' : ''}`} onDragEnter={(event) => { event.preventDefault(); setDragging(true); }} onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; }} onDragLeave={(event) => { if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setDragging(false); }} onDrop={(event) => { event.preventDefault(); setDragging(false); add(event.dataTransfer.files); }}>
+      <div className={`dropzone${dragging ? ' is-dragging' : ''}`} onDragEnter={(event) => { event.preventDefault(); setDragging(true); }} onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = disabled ? 'none' : 'copy'; }} onDragLeave={(event) => { if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setDragging(false); }} onDrop={(event) => { event.preventDefault(); setDragging(false); add(event.dataTransfer.files); }}>
         <h2><Icon name="upload" /> {t.drop}</h2>
-        <p>{live ? '確認前不傳送；未經安全檢查不顯示縮圖。' : t.dropHelp}</p>
-        <button className="button primary" onClick={() => input.current?.click()}>{t.selectFiles}</button>
+        <p role="status">{disabled ? '此部署已關閉 Core 直接上傳，仍可查閱既有收據。' : live ? '確認前不傳送；未經安全檢查不顯示縮圖。' : t.dropHelp}</p>
+        <button className="button primary" disabled={disabled} onClick={() => input.current?.click()}>{t.selectFiles}</button>
         <small>PNG / JPEG · {formatBytes(live ? Math.min(config.maxFileBytes, coreStorageOnly ? 67108864 : 16777216) : config.maxFileBytes)} / file · {config.maxFilesPerBatch} / batch</small>
-        <input ref={input} className="sr-only" tabIndex={-1} type="file" aria-label={t.selectFiles} accept={config.allowedExtensions.join(',')} multiple onChange={(event) => { add(event.target.files); event.target.value = ''; }} />
+        <input ref={input} disabled={disabled} className="sr-only" tabIndex={-1} type="file" aria-label={t.selectFiles} accept={config.allowedExtensions.join(',')} multiple onChange={(event) => { add(event.target.files); event.target.value = ''; }} />
       </div>
       <section className="upload-options">
         <p className="eyebrow">{live?'UPLOAD PLAN':'METADATA'}</p>

@@ -13,6 +13,7 @@ const descriptions: Record<string, string> = {
   readiness_observed: 'API 可正常接收支援的工作。', read_observed: '已確認圖庫讀取 API 可用。',
   workers_ready: '所有必要角色均有正常實例。', required_roles_missing: '至少一個必要角色缺少就緒實例。請展開查看。', workers_degraded: '部分必要角色回報異常。',
   core_ingestion_ready: 'Core 上傳管線已就緒，未實測掃描結果或病毒碼時效。',
+  core_ingestion_disabled: '此部署已關閉 Core 直接上傳，無法提交新圖片。',
   core_ingestion_not_ready: 'Core 上傳管線未就緒，請確認上傳設定及掃描、解碼服務。',
   core_ingestion_unobserved: '未取得 Core 上傳就緒狀態。',
   scanner_ready: '最新有效的 ingestion 心跳回報掃描服務正常。', scanner_unobserved: '未取得有效的掃描健康檢查；不能判定掃描安全。', scanner_unavailable: '後端無法連接掃描器；新圖不得繞過安全閘門。', signatures_stale: '病毒庫過期；圖片入庫受限。', signatures_unknown: '病毒庫資訊未知；圖片入庫受限。',

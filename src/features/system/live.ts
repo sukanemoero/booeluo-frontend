@@ -106,7 +106,7 @@ function readMultiServiceReadiness(value: unknown): readonly ServiceHealth[] {
       { label: 'Resource Registry', value: coreCaps.resource_registry === true ? 'enabled' : 'disabled' },
       { label: 'Registry Snapshots', value: coreCaps.registry_snapshots === true ? 'enabled' : 'disabled' },
       { label: 'Service Delegation', value: coreCaps.service_delegation === true ? 'enabled' : 'disabled' },
-      { label: 'Ingestion', value: coreCaps.ingestion === true ? 'enabled' : 'disabled' },
+      { label: 'Ingestion capability', value: coreCaps.ingestion === true ? 'available' : 'unavailable' },
     ] : []),
   ];
   return [
@@ -149,7 +149,16 @@ export function createLiveSystemAPI(http: HttpClient, timeoutMs = 3000, deployme
       probe('/v1/system/ai').then(readAI),
       probe('/v1/frontend/diagnostics').then((v) => { const r = record(v); const endpoint = typeof r.backend_endpoint === 'string' ? r.backend_endpoint : ''; return endpoint && validEndpoint(endpoint) ? endpoint : '—'; }),
       probe('/v1/system/messaging').then(mapMessagingOverview),
-      core ? probe('/core/v1/readiness').then(v => bool(record(v).ingestion)) : null,
+      core ? probe('/core/v1/readiness').then(v => {
+        const body = record(v);
+        const available = bool(body.ingestion);
+        // A legacy false only means not ready. Never hide an outage behind an inferred opt-out.
+        if (body.ingestion_enabled !== undefined && !bool(body.ingestion_enabled)) {
+          if (available) return invalidResponse();
+          return 'disabled' as const;
+        }
+        return available;
+      }) : null,
     ]);
     const peerServices = bffReadiness.status === 'fulfilled' ? bffReadiness.value : [];
     const anyPeerAlive = peerServices.some((s) => s.state === 'online' || s.state === 'degraded');
@@ -166,8 +175,8 @@ export function createLiveSystemAPI(http: HttpClient, timeoutMs = 3000, deployme
     // Core readiness covers its configured workers and sockets, not signature freshness.
     const gate = ingestion.status === 'fulfilled' ? ingestion.value : null;
     const nativeIngestion: ServiceHealth = {
-      id: 'scanner', state: gate === true ? 'online' : gate === false ? 'degraded' : 'unknown',
-      reason: gate === true ? 'core_ingestion_ready' : gate === false ? 'core_ingestion_not_ready' : 'core_ingestion_unobserved',
+      id: 'scanner', state: gate === 'disabled' ? 'disabled' : gate === true ? 'online' : gate === false ? 'degraded' : 'unknown',
+      reason: gate === 'disabled' ? 'core_ingestion_disabled' : gate === true ? 'core_ingestion_ready' : gate === false ? 'core_ingestion_not_ready' : 'core_ingestion_unobserved',
       details: details('/core/v1/readiness', [{ label: 'Source', value: 'Core ingestion readiness · not a file scan' }]),
     };
     const services: ServiceHealth[] = [

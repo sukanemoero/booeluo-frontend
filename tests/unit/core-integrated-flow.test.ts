@@ -155,11 +155,12 @@ test('session reset aborts active dispatch, drops paused files and ignores late 
 test('integrated status reads Core and honors configured roles, including real outages', async () => {
   const backendRoles = ['api', 'coordinator', 'outbox', 'worker-vision'];
   let ready = true;
+  let ingestion: Record<string, unknown> = { ingestion: true };
   const calls = new Set<string>();
   const api = createLiveSystemAPI({ async get(path) {
     calls.add(path);
     if (path === '/core/v1/posts') return { items: [] };
-    if (path === '/core/v1/readiness') return { ingestion: ready };
+    if (path === '/core/v1/readiness') return { registry: true, ...ingestion };
     if (path === '/health/live') return { status: 'ok' };
     if (path === '/health/ready') return { status: 'ready' };
     if (path === '/v1/system/ai') return { enabled: false, capabilities: [], plans: [] };
@@ -173,11 +174,44 @@ test('integrated status reads Core and honors configured roles, including real o
   } }, 1000, { coreConfigured: true, backendRoles });
   assert.equal((await api.readHealth()).state, 'online');
   assert.ok(!calls.has('/v1/booru/posts'));
+  ingestion = { ingestion: false, ingestion_enabled: false };
+  const disabled = await api.readHealth();
+  assert.equal(disabled.state, 'online');
+  assert.equal(disabled.services.find(s => s.id === 'scanner')?.state, 'disabled');
+  ready = false;
+  assert.equal((await api.readHealth()).state, 'degraded');
+  ready = true;
+  for (const sample of [{ ingestion: true, ingestion_enabled: false }, { ingestion: false, ingestion_enabled: '0' }]) {
+    ingestion = sample;
+    const inconsistent = await api.readHealth();
+    assert.equal(inconsistent.services.find(s => s.id === 'scanner')?.state, 'unknown');
+    assert.equal(inconsistent.state, 'degraded');
+  }
+  ingestion = { ingestion: false };
+  assert.equal((await api.readHealth()).state, 'degraded');
+  ingestion = { ingestion: false, ingestion_enabled: true };
+  assert.equal((await api.readHealth()).state, 'degraded');
   ready = false;
   const degraded = await api.readHealth();
   assert.equal(degraded.state, 'degraded');
   assert.equal(degraded.services.find(s => s.id === 'scanner')?.state, 'degraded');
   assert.equal(degraded.services.find(s => s.id === 'workers')?.reason, 'required_roles_missing');
+});
+
+test('explicit opt-out stops queued file transmission without disabling receipt reads', async t => {
+  const sent = t.mock.method(globalThis, 'fetch', async () => { throw Error('unexpected transmission'); });
+  let disabled = false;
+  const api = createCoreUploadAPI({ async get() { return { items: [published] }; } }, {}, () => disabled);
+  const queue = new LiveUploadQueue(config, api);
+  t.after(() => queue.dispose());
+  queue.setPaused(true);
+  add(queue);
+  disabled = true;
+  queue.setPaused(false);
+  await tick();
+  assert.equal(sent.mock.callCount(), 0);
+  assert.equal(queue.getSnapshot().items[0]?.acceptance, 'not_accepted');
+  assert.equal((await api.listReceipts({ limit: 50 })).items[0]?.resolvedAssetId, '19');
 });
 
 test('receipt paging is bounded and cannot be mixed with exact key reconciliation', async () => {

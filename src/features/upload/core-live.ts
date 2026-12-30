@@ -33,10 +33,12 @@ function mapIngestionReceipt(raw: unknown): UploadReceipt {
 }
 
 /** Integrated Core direct-ingestion upload adapter targeting /core/v1/ingestions. */
-export function createCoreUploadAPI(http: HttpClient, auth: AuthTransportOptions = {}): UploadAPI {
+export function createCoreUploadAPI(http: HttpClient, auth: AuthTransportOptions = {}, admissionDisabled = () => false): UploadAPI {
   return {
     admission: 'core-storage-only',
+    admissionDisabled,
     async submit(intent, onProgress, context) {
+      if (admissionDisabled()) throw new AppError('unsupported', '此部署已關閉 Core 直接上傳，檔案未送出。');
       // Never silently accept an AI plan as a storage-only upload.
       if (intent.plan !== storagePlan || intent.externalTransferApproved || intent.writebackOptOut) {
         throw new AppError('unsupported', 'Core 直連上傳尚未提供 AI 工作建立；請重新選擇僅儲存方案。');

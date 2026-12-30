@@ -34,7 +34,8 @@ export function createScope(config: RuntimeConfig) {
   const credentials = http && config.dataSource.coreConfigured === true ? createCredentialsAPI(authOptions) : null;
   const status = new StatusController(http ? createLiveSystemAPI(http, config.modules.system.checkTimeoutMs, config.dataSource) : createOfflineSystemAPI(), config.modules.system.checkTimeoutMs, config.dataSource.mode);
   const upload = http
-    ? (config.dataSource.coreConfigured === true ? createCoreUploadAPI(http, authOptions) : createLiveUploadAPI(http, createUploadTransport(authOptions)))
+    ? (config.dataSource.coreConfigured === true ? createCoreUploadAPI(http, authOptions,
+      () => status.getSnapshot().services.some(s => s.id === 'scanner' && s.reason === 'core_ingestion_disabled')) : createLiveUploadAPI(http, createUploadTransport(authOptions)))
     : createOfflineUploadAPI();
   const jobs = http ? createLiveJobsAPI(http) : createOfflineJobsAPI();
   const deferred = createDeferredPorts(http);

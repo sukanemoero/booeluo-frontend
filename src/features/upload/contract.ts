@@ -43,6 +43,8 @@ export type UploadIntent = Readonly<{
 export interface UploadAPI {
   /** Direct Core ingestion currently publishes media only, not AI jobs. */
   readonly admission?: 'core-storage-only';
+  /** Explicit deployment opt-out only. Receipt and reconciliation reads stay available. */
+  admissionDisabled?(): boolean;
   submit(intent: UploadIntent, onProgress: (bytes: { sent: number; total: number | null }) => void, context?: RequestContext): Promise<UploadReceipt>;
   lookupReceipt(key: string, context?: RequestContext): Promise<UploadReceipt | null>;
   listReceipts(query: PageRequest, context?: RequestContext): Promise<Page<UploadReceipt>>;
