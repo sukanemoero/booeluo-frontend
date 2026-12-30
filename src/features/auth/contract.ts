@@ -158,6 +158,12 @@ export class AuthController {
     this.publish({ ...this.value, checking: true, error: null });
     try {
       const result = await this.api.logout();
+      if (!result.loggedOut) {
+        if (!this.disposed && gen === this.generation) {
+          this.publish({ ...this.value, checking: false, error: '尚未確認登出，請重新確認工作階段。' });
+        }
+        return result;
+      }
       if (!this.disposed && gen === this.generation) {
         this.publish({
           ...unconfiguredAuthSession(),

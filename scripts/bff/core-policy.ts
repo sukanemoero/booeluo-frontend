@@ -134,8 +134,15 @@ export function validateCoreQuery(route: CoreRoute, query: string): boolean {
     if (params.getAll(key).length !== 1) return false;
   }
   if (route.operation === 'list-ingestions') {
-    return [...params.keys()].every(k => k === 'idempotency_key') &&
-      /^[a-zA-Z0-9._:-]{1,128}$/.test(params.get('idempotency_key') ?? '');
+    if (params.has('idempotency_key')) {
+      return params.size === 1 && /^[a-zA-Z0-9._:-]{1,128}$/.test(params.get('idempotency_key')!);
+    }
+    for (const [key, value] of params.entries()) {
+      if (key === 'before' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(value)) continue;
+      if (key === 'limit' && /^(?:[1-9]|[1-4][0-9]|50)$/.test(value)) continue;
+      return false;
+    }
+    return true;
   }
   if (route.operation === 'list-resources') {
     for (const [key, value] of params.entries()) {

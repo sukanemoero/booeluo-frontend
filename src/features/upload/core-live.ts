@@ -70,9 +70,16 @@ export function createCoreUploadAPI(http: HttpClient, auth: AuthTransportOptions
       const matched = mapIngestionReceipt(rows[0]);
       return matched?.state === 'published' && matched.resolvedAssetId !== null ? matched : null;
     },
-    async listReceipts(_query, context) {
-      const raw = record(await http.get('/core/v1/ingestions', undefined, context));
-      return { items: array(raw.items).map(mapIngestionReceipt), nextCursor: null, total: null };
+    async listReceipts(query, context) {
+      const limit = Math.min(Math.max(query.limit, 1), 50);
+      // Keep the default request compatible with older gateways.
+      const params = query.cursor || limit !== 50 ? { limit, before: query.cursor } : undefined;
+      const raw = record(await http.get('/core/v1/ingestions', params, context));
+      const nextCursor = raw.next == null ? null : string(raw.next);
+      if (nextCursor && (nextCursor === query.cursor || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(nextCursor))) {
+        throw new AppError('unavailable', '收據分頁資料無效，請重新整理。');
+      }
+      return { items: array(raw.items).map(mapIngestionReceipt), nextCursor, total: null };
     },
   };
 }

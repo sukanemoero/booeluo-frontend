@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { AuthController, createCoreAccountNameReader, mapAuthSession } from '../../src/features/auth/index.ts';
 import { classifyCoreRoute, validateCoreQuery } from '../../scripts/bff/core-policy.ts';
 import { createCoreLibraryAPI, createCoreUploadViewer } from '../../src/features/library/core-live.ts';
 import { postCursors } from '../../src/features/library/post-cursors.ts';
@@ -177,4 +178,49 @@ test('integrated status reads Core and honors configured roles, including real o
   assert.equal(degraded.state, 'degraded');
   assert.equal(degraded.services.find(s => s.id === 'scanner')?.state, 'degraded');
   assert.equal(degraded.services.find(s => s.id === 'workers')?.reason, 'required_roles_missing');
+});
+
+test('receipt paging is bounded and cannot be mixed with exact key reconciliation', async () => {
+  const cursor = 'e0d72056-f11e-4606-a187-4d2ede6e2f1a';
+  const route = classifyCoreRoute('GET', '/core/v1/ingestions');
+  assert.equal(route.kind, 'allow');
+  if (route.kind !== 'allow') return;
+  assert.ok(validateCoreQuery(route.route, 'before=' + cursor + '&limit=50'));
+  for (const query of ['limit=51', 'limit=0', 'before=x', 'before=' + cursor + '&idempotency_key=a', 'limit=1&limit=2']) {
+    assert.equal(validateCoreQuery(route.route, query), false);
+  }
+  const api = createCoreUploadAPI({
+    async get(_path, query) {
+      if (!query) return { items: [published], next: cursor };
+      assert.deepEqual(query, { before: cursor, limit: 50 });
+      return { items: [], next: null };
+    },
+  });
+  const page = await api.listReceipts({ limit: 50 });
+  assert.equal(page.nextCursor, cursor);
+  assert.equal((await api.listReceipts({ limit: 50, cursor: page.nextCursor! })).nextCursor, null);
+});
+
+test('the account name is scoped to /me and a negative logout receipt cannot claim success', async () => {
+  const readName = createCoreAccountNameReader({
+    async get(path) { assert.equal(path, '/core/v1/me'); return { name: 'Library User', level: 20 }; },
+    async post() { throw Error('no mutation'); },
+  });
+  assert.equal(await readName(new AbortController().signal), 'Library User');
+  const audience = { configured: true, available: true, scopes: ['core.library.read'] };
+  const session = mapAuthSession({
+    auth_configured: true, authenticated: true, security_state: 'ready', user: { sub: 'fixture' },
+    audiences: { core: audience, backend: audience },
+  });
+  const auth = new AuthController({
+    async readSession() { return session; },
+    async refresh() { return session; },
+    async logout() { return { loggedOut: false, endSessionUrl: null }; },
+  }, true);
+  try {
+    await auth.check();
+    await auth.logout();
+    assert.equal(auth.getSnapshot().authenticated, true);
+    assert.ok(auth.getSnapshot().error);
+  } finally { auth.dispose(); }
 });
