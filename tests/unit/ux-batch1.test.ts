@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { concealContentRating, concealReason } from '../../src/features/library/content-rating.ts';
-import { createCoreLibraryAPI } from '../../src/features/library/core-live.ts';
+import { createCoreLibraryAPI, createCoreUploadViewer } from '../../src/features/library/core-live.ts';
 import { validateCoreTags } from '../../src/features/library/live.ts';
 import { createLiveReviewAPI } from '../../src/features/review/live.ts';
 import { viewerConcealed } from '../../src/features/image-viewer/index.ts';
@@ -40,6 +40,20 @@ test('A01: concealContentRating and viewerConcealed honor native rating when AI 
   assert.match(concealReason({ rating: 'questionable', analysisState: 'succeeded', detailState: 'skipped', schemaVersion: 1 }, 'safe'), /AI 分級/);
   assert.equal(viewerConcealed({ rating: null, nativeRating: 'explicit' }, 'conceal_high'), true);
   assert.equal(viewerConcealed({ rating: null, nativeRating: 'safe' }, 'conceal_unrated'), false);
+});
+
+test('Core upload history checks the native rating before offering a thumbnail', async () => {
+  for (const [rating, blocked] of [['s', false], ['q', true], ['e', true]] as const) {
+    const read = createCoreUploadViewer(createCoreLibraryAPI(fakeHttp((method, path) => {
+      assert.equal(method, 'GET');
+      assert.equal(path, '/core/v1/posts/45');
+      return sampleCorePost({ rating });
+    })));
+    const image = await read('45', 1, 'receipt', new AbortController().signal);
+    assert.equal(viewerConcealed(image, 'conceal_high'), blocked);
+    assert.equal(viewerConcealed(image, 'conceal_unrated'), blocked);
+    assert.equal(image.original, undefined);
+  }
 });
 
 test('A02: Core post maps tag_digest and updateMetadata sends only new tags with idempotency key', async () => {

@@ -13,6 +13,12 @@ import { Notice, PageHeader } from '../shared/ui/common.tsx';
 import { useInformationDensity } from '../shared/ui/Information.tsx';
 import { parseInformationDensity } from '../shared/ui/information-state.ts';
 
+declare const __BOOELUO_REVISION__: string | null;
+const frontendBuild: BuildInfo = {
+  component: 'frontend', version: null, channel: null, builtAt: null,
+  commit: typeof __BOOELUO_REVISION__ === 'string' ? __BOOELUO_REVISION__ : null,
+};
+
 function BuildVersionCard({
   coreRegistry,
   backend,
@@ -50,14 +56,14 @@ function BuildVersionCard({
       <div className="settings-versions">
         {(
           [
-            ['前端', null],
+            ['前端', frontendBuild],
             ['Core', core],
             ['Backend', worker],
           ] as const
         ).map(([name, info]) => (
           <div key={name}>
             <h3>{name}</h3>
-            <p>{info?.version ?? '未知'}</p>
+            <p>{info?.version ?? (info?.commit ? '建置 ' + info.commit.slice(0, 12) : '未知')}</p>
             {info?.commit && (
               <p>
                 Commit <code>{info.commit}</code>

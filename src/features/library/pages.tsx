@@ -67,15 +67,16 @@ export function PostsPage({ api, memory,features={},canWrite=false,renderBatch, 
   const [draft, setDraft] = useState(tags);
   const [sort, setSort] = useState<PostSort>(previous?.sort??'newest');
   const [searchError,setSearchError]=useState('');
+  const [composing,setComposing]=useState(false);
   const [suggestions,setSuggestions]=useState<readonly Tag[]>([]);
   const term=draft.split(/\s+/).at(-1) ?? '';
   useEffect(()=>{
     setSuggestions([]); const prefix=term.replace(/^[-~]/,'');
-    if(favorites || !prefix || /[:*?]/.test(prefix) || new TextEncoder().encode(prefix).length>100) return;
+    if(composing || favorites || !prefix || /[:*?]/.test(prefix) || new TextEncoder().encode(prefix).length>100) return;
     const ctrl=new AbortController();
     const timer=setTimeout(()=>{void api.listTags({search:prefix,limit:8},{signal:ctrl.signal}).then(r=>{if(!ctrl.signal.aborted)setSuggestions(r.items);},()=>{});},250);
     return ()=>{clearTimeout(timer);ctrl.abort();};
-  },[api,term,favorites]);
+  },[api,term,favorites,composing]);
   const [view, setView] = useState<'grid' | 'list'>(previous?.view??'grid');
   const [size,setSize]=useState<GallerySize>(previous?.size??initialSize);
   const [nativeRating, setNativeRating] = useState<'' | 's' | 'q' | 'e'>(previous?.rating??'');
@@ -105,7 +106,7 @@ export function PostsPage({ api, memory,features={},canWrite=false,renderBatch, 
       return {items:next.items.map(post=>postViewerEntry(api,post)),previous:target.previous,next:next.nextCursor};
     }})
   }:null;
-  function submit(event: FormEvent) { event.preventDefault(); try { const q=api.corePosts?validateCoreTags(draft):validateNativeTags(draft);setSearchError('');setHistory([]);
+  function submit(event: FormEvent) { event.preventDefault(); if(composing)return; try { const q=api.corePosts?validateCoreTags(draft):validateNativeTags(draft);setSearchError('');setHistory([]);
     const nextPosition=JSON.stringify([favorites,q,limit]);
     if(q!==tags)memory?.set(nextPosition,{sort,view,size,rating:nativeRating,history:[],anchor:'',filters});
     navigate(`${favorites ? '/favorites' : '/posts'}${q ? `?tags=${encodeURIComponent(q)}` : ''}`); } catch(e){setSearchError(safeError(e).message);} }
@@ -120,7 +121,10 @@ export function PostsPage({ api, memory,features={},canWrite=false,renderBatch, 
       <label className="search-field">
         <Icon name="search" />
         <span className="sr-only">{t.nativeSearch}</span>
-        <input aria-label={t.nativeSearch} maxLength={api.corePosts ? 256 : 1024} placeholder={api.corePosts ? 'landscape sunset' : t.searchPlaceholder} value={draft} onChange={(e) => { setDraft(e.target.value); if (searchError) setSearchError(''); }} />
+        <input aria-label={t.nativeSearch}
+          onCompositionStart={()=>setComposing(true)}
+          onCompositionEnd={event=>{setDraft(event.currentTarget.value);setComposing(false);}}
+          maxLength={api.corePosts ? 256 : 1024} placeholder={api.corePosts ? 'landscape sunset' : t.searchPlaceholder} value={draft} onChange={(e) => { setDraft(e.target.value); if (searchError) setSearchError(''); }} />
       </label>
       <button className="button" type="submit">{t.submitSearch}</button>
       <label className="sr-only" htmlFor="post-order">Sort</label>
@@ -154,7 +158,7 @@ export function PostsPage({ api, memory,features={},canWrite=false,renderBatch, 
       {exclude&&<span>已排除 {exclude}</span>}
     </div>}
     {searchError&&<p role="alert">{searchError}</p>}
-    {suggestions.length>0&&<div className="button-row" aria-label="標籤建議">{suggestions.map(tag=><button key={tag.name} type="button" className="button small-button" onClick={()=>{const prefix=/^[-~]/.exec(term)?.[0]??'';setDraft(draft.slice(0,draft.length-term.length)+prefix+tag.name+' ');setSuggestions([]);}}>{tag.name} · {tagNames[tag.kind]??tag.kind} {tag.aliases?.join(' / ')} ({tag.postCount??'—'})</button>)}</div>}
+    {!composing&&suggestions.length>0&&<div className="button-row" aria-label="標籤建議">{suggestions.map(tag=><button key={tag.name} type="button" className="button small-button" onClick={()=>{const prefix=/^[-~]/.exec(term)?.[0]??'';setDraft(draft.slice(0,draft.length-term.length)+prefix+tag.name+' ');setSuggestions([]);}}>{tag.name} · {tagNames[tag.kind]??('類別 '+tag.kind)} {tag.aliases?.join(' / ')} ({tag.postCount??'—'})</button>)}</div>}
     <p className="muted small">{api.corePosts ? `Core 依圖片編號排序，最多六個標籤，使用${match==='exact'?'精準比對':'部分文字比對'}（剩餘 ${Math.max(0, 6 - coreTermCount)} 個詞，${draft.trim().length}/256 字元）。` : '支援原生標籤、-排除、萬用字元與合法 metatags；排序與分頁使用獨立控制。隨機排序不保證跨頁順序。'}</p>
     <div className="section-meta">
       <span>{favorites ? '我的收藏' : '全部圖片'}{tags ? ` · # ${tags}` : ''}{nativeRating ? ` · 原圖 ${nativeRating.toUpperCase()}` : ''}</span>

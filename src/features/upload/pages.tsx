@@ -386,7 +386,9 @@ function UploadRowView({ item, live, receipt = false, selection, controls, actio
   const jobLink = item.jobId ? <Link className="button small-button" href={'/jobs/' + encodeURIComponent(item.jobId)}>工作詳細</Link> : null;
   const existingImageHref = item.exactReused && item.resolvedAssetId && item.resolvedRevision
     ? `/asset/${item.resolvedAssetId}?revision=${item.resolvedRevision}` : null;
-  const storedImageHref = item.post && item.ingestion === 'stored'
+  const verifiedPost = item.post?.instanceId !== 'core' ||
+    (image?.post?.instanceId === 'core' && image.post.postId === item.post.postId);
+  const storedImageHref = item.post && !blocked && verifiedPost && item.ingestion === 'stored'
     ? `/posts/${encodeURIComponent(item.post.instanceId)}/${encodeURIComponent(item.post.postId)}` : null;
   const primaryImageHref = existingImageHref ?? storedImageHref;
   const primaryImageLabel = existingImageHref ? '查看既有圖片' : '查看圖片';
@@ -443,8 +445,11 @@ export function UploadPanel({ queue }: { queue: UploadQueuePort }) {
   return <Link className="global-upload" href="/upload"><span className="global-upload-icon"><Icon name="upload" /></span><span><strong>{t.queue}<span className="count-chip">{snapshot.items.length}</span></strong><small>{queue.mode === 'live' ? `${snapshot.items.filter((i) => i.transfer === 'transferring').length} 傳輸中 · ${snapshot.items.filter((i) => i.ingestion === 'stored').length} 已儲存` : t.notAccepted + ' · ' + t.notStored}</small></span><Icon name="chevron" /></Link>;
 }
 function ReceiptHistory({ api, items, readJob, filter, readImage, ratingDisplay, deletion }: { api: UploadAPI; items: readonly QueueItem[]; readJob: ReadReceiptJob | undefined; filter: QueueFilter; readImage?:ReadAssetViewer|null|undefined; ratingDisplay:ViewerRatingMode; deletion:DeletionController|null }) {
-  const [cursor, setCursor] = useState<string | null>(null);
+  const [pages, setPages] = useState<readonly string[]>([]);
+  const cursor = pages.at(-1) ?? null;
   const result = useRequest(useCallback((signal: AbortSignal) => api.listReceipts({ limit: 50, ...(cursor ? { cursor } : {}) }, { signal }), [api, cursor]));
+  const next = result.data?.nextCursor;
+  const canAdvance = !!next && !pages.includes(next);
   const receipts = result.phase === 'success' ? result.data.items : null;
   const [observation, setObservation] = useState<{ receipts: readonly UploadReceipt[]; items: ReadonlyMap<string, UploadDisplayItem> } | null>(null);
   const localItems = useRef(items);
@@ -487,7 +492,13 @@ function ReceiptHistory({ api, items, readJob, filter, readImage, ratingDisplay,
     {result.phase==='loading'?<li><Loading/></li>:result.phase==='error'?<li><OfflineState error={result.error} retry={result.refresh} compact/></li>:<>
       {rows.length===0&&<li className="upload-source-note muted small">本頁沒有其他符合篩選的收據。</li>}
       {rows.map(item=><UploadRowView key={'receipt:'+item.idempotencyKey} item={item} live receipt readImage={readImage} ratingDisplay={ratingDisplay} deletion={deletion}/>)}
-      <li className="panel-footer button-row"><button type="button" className="button small-button" disabled={!cursor} onClick={()=>setCursor(null)}>第一頁</button><button type="button" className="button small-button" disabled={!result.data.nextCursor} onClick={()=>setCursor(result.data.nextCursor)}>下一頁</button><span className="small muted">本頁 {result.data.items.length} 筆收據 · 顯示 {rows.length} 筆其他項目</span></li>
     </>}
+    {result.phase !== 'loading' && <li className="panel-footer button-row" aria-label="收據分頁">
+      <button type="button" className="button small-button" disabled={!cursor} onClick={()=>setPages(p=>p.slice(0,-1))}>上一頁</button>
+      <button type="button" className="button small-button" disabled={!cursor} onClick={()=>setPages([])}>第一頁</button>
+      <span>第 {pages.length+1} 頁</span>
+      <button type="button" className="button small-button" disabled={!canAdvance} onClick={()=>{if(canAdvance)setPages([...pages,next]);}}>下一頁</button>
+      {receipts && <span className="small muted">本頁 {receipts.length} 筆收據 · 顯示 {rows.length} 筆其他項目</span>}
+    </li>}
   </>;
 }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from '../../shared/navigation.tsx';
-import { useRequest } from '../../shared/use-request.ts';
+import { useRefreshingRequest } from '../../shared/use-request.ts';
 import { safeError } from '../../core/errors.ts';
 import { createUuidV4 } from '../../core/uuid.ts';
 import { PostPreview } from './ContentRating.tsx';
@@ -8,6 +8,9 @@ import { partitionSuggestedTags, buildAdoptionDelta } from './tag-adoption.ts';
 import { concealContentRating } from './content-rating.ts';
 import type { LibraryAPI, Post, ContentRatingDisplay } from './contract.ts';
 import './library-tools.css';
+
+// Periodic authorization reads are independent of motion and never fetch media.
+const comparisonCheckMs = 15_000;
 
 export function CheckedPreview({
   api,
@@ -28,7 +31,7 @@ export function CheckedPreview({
   compare?: boolean;
   onReady?: (ready: boolean) => void;
 }) {
-  const post = useRequest(
+  const post = useRefreshingRequest(
     useCallback(
       (signal: AbortSignal) => api.getPost({ instanceId: 'core', postId: id }, { signal }),
       [api, id],
@@ -38,13 +41,19 @@ export function CheckedPreview({
   const data = post.phase === 'success' ? post.data : null;
   const visible =
     !!data &&
+    data.ref.instanceId === 'core' &&
     data.ref.postId === id &&
     data.status !== 'deleted' &&
     !concealContentRating(data.nsfw, mode, data.rating);
   useEffect(() => {
-    onReady?.(visible);
+    if (!compare || !visible || failed || post.checking) return;
+    const timer = window.setTimeout(post.refresh, comparisonCheckMs);
+    return () => window.clearTimeout(timer);
+  }, [compare, visible, failed, post.checking, post.refresh]);
+  useEffect(() => {
+    onReady?.(visible && !failed);
     return () => onReady?.(false);
-  }, [visible, onReady]);
+  }, [visible, failed, onReady]);
   if (post.phase === 'loading') return <span>查證中…</span>;
   if (!visible || failed) return <span>圖片目前不可讀或已遮蔽</span>;
   const src = compare ? (data.media?.original ?? data.media?.preview) : data.media?.preview;
@@ -81,10 +90,16 @@ export function Compare({
     [y, panY] = useState(50),
     [side, setSide] = useState(0);
   const [epoch, bump] = useState(0);
+  const [hidden, setHidden] = useState(() => document.hidden);
   useEffect(() => {
     const refresh = () => bump((n) => n + 1);
+    const visibility = () => setHidden(document.hidden);
     window.addEventListener('focus', refresh);
-    return () => window.removeEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', visibility);
+    return () => {
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', visibility);
+    };
   }, []);
   return (
     <section className="panel panel-body" aria-label="同步比較">
@@ -121,7 +136,7 @@ export function Compare({
               {i ? 'B' : 'A'} · #{id}
             </figcaption>
             <div>
-              <CheckedPreview api={api} id={id} mode={mode} compare zoom={zoom} x={x} y={y} />
+              {!hidden && <CheckedPreview api={api} id={id} mode={mode} compare zoom={zoom} x={x} y={y} />}
             </div>
           </figure>
         ))}

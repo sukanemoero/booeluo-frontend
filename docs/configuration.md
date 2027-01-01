@@ -446,6 +446,15 @@ The native launcher also accepts the Compose deployment keys in the table above,
 
 The validated public schema keeps `schemaVersion`, `app` (name, zh-TW locale, theme, initial route), `dataSource.mode` (`offline` or `live`), and the existing library, upload, search, analysis, jobs and mandatory system module bounds. See `src/features/*/config.ts` for exact validators. No module flag implies authorization. Only theme may be persisted in browser storage. Configuration is frozen; changing it requires restart, not a browser preference override.
 
+## Build identity
+
+The published frontend embeds the full checkout revision passed as
+`BOOELUO_BUILD_COMMIT` during the image build. Only a 64-character lowercase
+hexadecimal revision is accepted. The interface page lists this revision and
+the separate authenticated Core and Backend responses. Missing information
+stays unknown. A revision identifies the build source and does not certify
+which image a host is running.
+
 ## Frontend motion
 
 Motion is a source-level interface configuration, not a YAML, JSON or

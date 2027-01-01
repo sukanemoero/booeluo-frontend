@@ -39,6 +39,8 @@ const caps = {
 };
 const scopes = ['core.library.read', 'core.library.write', 'core.registry.read', 'core.registry.use'];
 const backend = ['backend.jobs.read', 'backend.jobs.write'];
+let pageHistory = false, revokeSecond = false;
+const suggestions = [];
 let user = 'A',
   rejectSave = false;
 const profiles = new Map(
@@ -87,7 +89,7 @@ try {
     const json = (value, status = 200) =>
       route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(value) });
     if (p === '/runtime-config.json')
-      return json({ ...config, dataSource: { mode: 'live', bffAuth: true, coreConfigured: true } });
+      return json({ ...config, modules: { ...config.modules, library: { ...config.modules.library, pageSize: 50 } }, dataSource: { mode: 'live', bffAuth: true, coreConfigured: true } });
     if (method !== 'GET') writes.push(p);
     if (p === '/auth/session')
       return json({
@@ -162,11 +164,27 @@ try {
         items: [{ asset_id: id(1), revision: 1, job_count: 5, reasons: ['uncertain'], post_id: 1 }],
         next: null,
       });
+    if (p === '/core/v1/tags') {
+      const q = url.searchParams.get('q');
+      suggestions.push(q);
+      return json({items:[
+        {name:'night_artist',tag_type:1,aliases:['夜空'],post_count:3},
+        {name:'night_cast',tag_type:4,aliases:['夜空の人'],post_count:1},
+      ], next:null});
+    }
+    if (p === '/core/v1/ingestions' && pageHistory) {
+      const before = url.searchParams.get('before');
+      const start = before === id(50) ? 51 : 1;
+      const items = Array.from({length: start===1 ? 50 : 1}, (_, i) => ({
+        ingestion_id:id(start+i), post_id:start+i, status:'published', created_at:'2026-12-30T00:00:00Z',
+      }));
+      return json({items, next: start===1 ? id(50) : null});
+    }
     if(p==='/core/v1/ingestions')return json({items:[1,61,62].map(n=>({ingestion_id:id(n),post_id:n===62?null:n,status:n===62?'pending':'published',created_at:'2026-12-30T00:00:00Z'})),next:null});
     const detail = /^\/core\/v1\/posts\/(\d+)(?:\/(favorite|preview|original))?$/.exec(p);
     if (detail) {
       const n = Number(detail[1]);
-      if(n===61)return json({error:{code:'forbidden'}},403);
+      if(n===61 || (n===2 && revokeSecond))return json({error:{code:'forbidden'}},403);
       if (!detail[2]) return json(post(n));
       if (detail[2] === 'favorite') {
         const mark = req.postDataJSON().favorite;
@@ -249,6 +267,24 @@ try {
   assert.equal(await page.getByRole('link',{name:/開啟圖片 #61/}).count(),0);
   assert.equal(await page.locator('.data-list li').count(),3);
   assert.equal(media.length,0);
+  pageHistory = true;
+  for (const path of ['/history','/upload']) {
+    await goto(path);
+    const links = page.locator('main a[href^="/posts/core/"]');
+    await page.locator('main a[href="/posts/core/50"]').first().waitFor();
+    await page.waitForFunction(() => new Set([...document.querySelectorAll('main a[href^="/posts/core/"]')].map(a=>a.href)).size === 50);
+    await button('下一頁').click();
+    await page.locator('main a[href="/posts/core/51"]').first().waitFor();
+    assert.equal(await links.count(),1);
+    assert.equal(await button('下一頁').isDisabled(),true);
+    await button('上一頁').click();
+    await page.locator('main a[href="/posts/core/50"]').first().waitFor();
+    assert.equal(await page.locator('main a[href="/posts/core/51"]').count(),0);
+    assert.equal(await button('上一頁').isDisabled(),true);
+  }
+  assert.ok(!media.includes(13), 'Upload receipts must not fetch native E previews');
+  pageHistory = false;
+  console.log('51 synthetic receipts paginated from both history and upload.');
   await goto('/posts');
   const checkbox = (n) => page.getByLabel('選取 #' + n, { exact: true });
   await checkbox(1).waitFor();
@@ -263,6 +299,20 @@ try {
     assert.ok(fits, 'Search and submit must stay separate at ' + width);
   }
   assert.ok(!(await page.locator('#header-search').getAttribute('placeholder')).includes('-duplicate'));
+  const tagInput = page.locator('.search-field input');
+  await tagInput.focus();
+  const lookups = suggestions.length;
+  await tagInput.dispatchEvent('compositionstart');
+  await tagInput.fill('よ');
+  await page.waitForTimeout(390);
+  assert.equal(suggestions.length,lookups);
+  await tagInput.fill('夜空');
+  await tagInput.dispatchEvent('compositionend',{data:'夜空'});
+  await page.getByRole('button',{name:/night_artist · 作者/}).waitFor();
+  assert.equal(suggestions.at(-1),'夜空');
+  await page.getByRole('button',{name:/night_cast · 角色/}).click();
+  assert.equal(await tagInput.inputValue(),'night_cast ');
+  await tagInput.fill('');
   await page.getByLabel('比對方式').selectOption('exact');
   await page.getByLabel('排除標籤').fill('dog');
   await Promise.all([page.waitForResponse((r) => r.url().includes('exclude=dog')), button('套用排除').click()]);
@@ -273,6 +323,12 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   await button('切換至 B').click();
   await page.getByAltText('比較圖片 #2', { exact: true }).waitFor();
+  revokeSecond=true;
+  await page.getByText('圖片目前不可讀或已遮蔽',{exact:true}).waitFor({timeout:22000});
+  assert.equal(await page.getByAltText('比較圖片 #2',{exact:true}).count(),0);
+  await button('切換至 A').click();
+  assert.ok(await page.getByAltText('比較圖片 #1',{exact:true}).isVisible());
+  revokeSecond=false;
   await button('結束比較').click();
   await page.setViewportSize({ width: 768, height: 940 });
   for (let n = 3; n <= 12; n++) await checkbox(n).check();

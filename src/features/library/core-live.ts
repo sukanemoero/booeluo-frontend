@@ -234,7 +234,7 @@ export function createCoreUploadViewer(library: LibraryAPI): ReadAssetViewer {
     if (post.ref.instanceId !== 'core' || post.ref.postId !== id || post.status === 'deleted') return invalidResponse();
     return {
       key, title: '#' + id, preview: post.media?.preview ?? null, sample: null,
-      rating: post.nsfw ?? null, post: post.ref, asset: null, details: [], tags: post.tags, caption: null,
+      rating: post.nsfw ?? null, nativeRating: post.rating, post: post.ref, asset: null, details: [], tags: post.tags, caption: null,
     };
   };
 }
