@@ -26,13 +26,14 @@ function Consent({ count, upload, onStart }: { count: number; upload: boolean; o
   </>;
 }
 
-export function CoreAnalysisPanel({ batch, drafts, published, canUpload, confirmUpload }: {
+export function CoreAnalysisPanel({ batch, drafts, published, canUpload, confirmUpload, gallery=false }: {
+  gallery?:boolean;
   batch: CoreAnalysisBatch; drafts: readonly string[]; published: readonly string[];
   canUpload: boolean; confirmUpload: () => boolean;
 }) {
   const snapshot = useSyncExternalStore(batch.subscribe, batch.getSnapshot);
-  const [mode, setMode] = useState<'closed' | 'drafts' | 'posts'>('closed');
-  const [raw, setRaw] = useState('');
+  const [mode, setMode] = useState<'closed' | 'drafts' | 'posts'>(gallery?'posts':'closed');
+  const [raw, setRaw] = useState(gallery?published.join(', '):'');
   const [after, setAfter] = useState<string>();
   const [selected, setSelected] = useState('personal');
   const [target, setTarget] = useState('');
@@ -63,7 +64,7 @@ export function CoreAnalysisPanel({ batch, drafts, published, canUpload, confirm
         {r.job && <Link href={`/jobs/${r.job}`}>查看工作</Link>}
       </li>)}</ul>
     </div>}
-    {!snapshot.running && <div className="button-row">
+    {!gallery && !snapshot.running && <div className="button-row">
       <button type="button" className="button" aria-pressed={upload} onClick={() => setMode('drafts')}>上傳後套用 Profile（{drafts.length} 張）</button>
       <button type="button" className="button" aria-pressed={mode === 'posts'} onClick={() => setMode('posts')}>分析已發佈圖片</button>
       {open && <button type="button" className="button" onClick={() => setMode('closed')}>收合</button>}
@@ -71,10 +72,10 @@ export function CoreAnalysisPanel({ batch, drafts, published, canUpload, confirm
     {open && <>
       {upload ? <p>僅處理本次待確認的檔案，通過安全掃描並取得發佈收據後才分析。新圖片可選畫面描述、內容分級或整張圖片向量。</p> : <>
         <label>Core Post ID（最多 100 張，以空白或逗號分隔）
-          <textarea rows={2} maxLength={2000} value={raw} onChange={e => setRaw(e.target.value)} />
+          <textarea readOnly={gallery} rows={2} maxLength={2000} value={raw} onChange={e => setRaw(e.target.value)} />
         </label>
         {raw && !posts.length && <p role="alert">請確認編號為正整數、沒有重複且未超過 100 張。</p>}
-        {published.length > 0 && <button type="button" className="button" disabled={published.length > 100}
+        {!gallery && published.length > 0 && <button type="button" className="button" disabled={published.length > 100}
           onClick={() => setRaw([...new Set(published)].join(', '))}>填入本機佇列已發佈的編號</button>}
         <p className="small">語意、氛圍、主體與增強向量需要已有分析結果。</p>
       </>}
@@ -94,7 +95,7 @@ export function CoreAnalysisPanel({ batch, drafts, published, canUpload, confirm
         targets.some(([id]) => id === target) && <Consent key={JSON.stringify([input, profile, target])} count={count} upload={upload}
           onStart={() => {
             const started = batch.start({ input, profile, capability: target, transfer: true, run: true }, upload ? confirmUpload : undefined);
-            if (started) { setMode('closed'); setTarget(''); setRaw(''); }
+            if (started) { setMode(gallery?'posts':'closed'); setTarget(''); setRaw(''); }
             return started;
           }} />}
     </>}

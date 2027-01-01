@@ -1,3 +1,4 @@
+import { classifyUploadEligibility, uploadEligibilityLabel } from './eligibility.ts';
 import { CoreAnalysisPanel } from './CoreAnalysisPanel.tsx';
 import type { CoreAnalysisBatch } from './core-analysis.ts';
 import { useQueueListMotion } from './list-motion.ts';
@@ -104,8 +105,12 @@ export function UploadPage({ analysisBatch, queue, api, config, analysisEnabled,
   const retryRow = useCallback((id: string) => setRetryTargets([id]), []);
   const canStart = live ? !disabled && draftIds.length > 0 && !!queue.confirm && planAllowed : !snapshot.paused && snapshot.items.some((item) => ['local_queued','blocked'].includes(item.transfer));
   const cancelableItems = snapshot.items.filter(item => cancelReason(queue, item) === null);
+  const visibleIds = new Set(snapshot.items.filter(item => matchesQueueFilter(item, deferredFilter)).map(item => item.id));
+  const visibleSelectedCancelable = cancelableItems.filter(item => selected.has(item.id) && visibleIds.has(item.id));
+  const hiddenSelectedCancelable = cancelableItems.filter(item => selected.has(item.id) && !visibleIds.has(item.id));
   const selectedCancelable = cancelableItems.filter(item => selected.has(item.id));
   const retryItems = snapshot.items.filter(retryable);
+  const visibleRetryItems = retryItems.filter(item => visibleIds.has(item.id));
   function executeCancel() {
     if (!cancelTargets) return;
     const ids = cancelTargets;
@@ -174,12 +179,19 @@ export function UploadPage({ analysisBatch, queue, api, config, analysisEnabled,
       </section>}
     </section>
     <section className="panel queue-panel upload-unified-queue">
-      <div className="panel-header"><div className="section-title"><h2>{t.queue}</h2><span className="count-chip" title="本機項目數">{snapshot.items.length} 本機</span>{snapshot.items.length > 0 && <span className="upload-selection-count" aria-live="polite">已選取 {selectedCancelable.length} 項</span>}</div>
+      {live&&coreStorageOnly&&draftIds.length>0&&<section className="panel-body" aria-label="上傳資格">
+        <strong>上傳前檢查</strong><p>僅檢查大小。儲存後仍需通過掃描、授權與分析資格查證。</p>
+        <ul>{snapshot.items.filter(i=>i.transfer==='awaiting_confirmation').map(i=><li key={i.id}>
+          {i.name} · {i.size==null?'大小待查證':uploadEligibilityLabel(classifyUploadEligibility(i.size,Math.min(config.maxFileBytes,67108864)))}
+        </li>)}</ul></section>}
+      <div className="panel-header"><div className="section-title"><h2>{t.queue}</h2><span className="count-chip" title="本機項目數">{snapshot.items.length} 本機</span>{snapshot.items.length > 0 && <span className="upload-selection-count" aria-live="polite">目前可見已選 {visibleSelectedCancelable.length} 項{hiddenSelectedCancelable.length > 0 ? `（另有 ${hiddenSelectedCancelable.length} 項不在目前篩選）` : ''}</span>}</div>
         <CompactToolbar label="本機佇列操作">
           <button className="button small-button" disabled={snapshot.items.length === 0} onClick={() => queue.setPaused(!snapshot.paused)}>{snapshot.paused ? t.resume : t.pause}</button>
-          <button className="button small-button" disabled={!selectedCancelable.length} onClick={()=>setCancelTargets(selectedCancelable.map(item=>item.id))}>取消選取</button>
+          <button className="button small-button" disabled={selected.size === 0} onClick={() => setSelected(new Set())}>清除勾選</button>
+          <button className="button small-button" disabled={!visibleSelectedCancelable.length} onClick={()=>setCancelTargets(visibleSelectedCancelable.map(item=>item.id))}>取消選取的上傳</button>
+          {hiddenSelectedCancelable.length > 0 && <button className="button small-button" onClick={()=>setCancelTargets(selectedCancelable.map(item=>item.id))}>連同隱藏共取消 {selectedCancelable.length} 項</button>}
           <button className="button small-button" disabled={!cancelableItems.length} onClick={()=>setCancelTargets(cancelableItems.map(item=>item.id))}>取消全部</button>
-          <button className="button small-button" disabled={snapshot.paused || !retryItems.length} onClick={()=>setRetryTargets(retryItems.map(item=>item.id))}>重試傳輸失敗</button>
+          <button className="button small-button" disabled={snapshot.paused || !visibleRetryItems.length} onClick={()=>setRetryTargets(visibleRetryItems.map(item=>item.id))}>重試目前篩選結果</button>
           <button className="button small-button" disabled={!snapshot.items.some(canClearQueueItem)} onClick={() => queue.clearInactive()}>清除已結束／失敗項目</button>
           {!live && <button className="button primary small-button" disabled={!canStart} onClick={confirm}>{t.start}</button>}
         </CompactToolbar>
@@ -370,11 +382,13 @@ function UploadRowView({ item, live, receipt = false, selection, controls, actio
   const jobLabel = item.jobState ? label(item.jobState) : null;
   const transferLabel = item.acceptance === 'acceptance_unknown' ? label(item.acceptance)
     : item.transfer === 'transfer_failed' && item.acceptance === 'not_accepted' ? '傳輸失敗' : label(item.transfer);
-  const storageLabel = item.exactReused ? '圖片已存在' : label(item.ingestion);
+  const storageLabel = item.exactReused ? '圖片已存在' : item.post?.instanceId==='core'&&item.ingestion==='stored'?'圖片已儲存，分析狀態待查證':label(item.ingestion);
   const jobLink = item.jobId ? <Link className="button small-button" href={'/jobs/' + encodeURIComponent(item.jobId)}>工作詳細</Link> : null;
   const existingImageHref = item.exactReused && item.resolvedAssetId && item.resolvedRevision
     ? `/asset/${item.resolvedAssetId}?revision=${item.resolvedRevision}` : null;
-  const storedImageHref = item.post && item.ingestion === 'stored'
+  const verifiedPost = item.post?.instanceId !== 'core' ||
+    (image?.post?.instanceId === 'core' && image.post.postId === item.post.postId);
+  const storedImageHref = item.post && !blocked && verifiedPost && item.ingestion === 'stored'
     ? `/posts/${encodeURIComponent(item.post.instanceId)}/${encodeURIComponent(item.post.postId)}` : null;
   const primaryImageHref = existingImageHref ?? storedImageHref;
   const primaryImageLabel = existingImageHref ? '查看既有圖片' : '查看圖片';
@@ -431,8 +445,11 @@ export function UploadPanel({ queue }: { queue: UploadQueuePort }) {
   return <Link className="global-upload" href="/upload"><span className="global-upload-icon"><Icon name="upload" /></span><span><strong>{t.queue}<span className="count-chip">{snapshot.items.length}</span></strong><small>{queue.mode === 'live' ? `${snapshot.items.filter((i) => i.transfer === 'transferring').length} 傳輸中 · ${snapshot.items.filter((i) => i.ingestion === 'stored').length} 已儲存` : t.notAccepted + ' · ' + t.notStored}</small></span><Icon name="chevron" /></Link>;
 }
 function ReceiptHistory({ api, items, readJob, filter, readImage, ratingDisplay, deletion }: { api: UploadAPI; items: readonly QueueItem[]; readJob: ReadReceiptJob | undefined; filter: QueueFilter; readImage?:ReadAssetViewer|null|undefined; ratingDisplay:ViewerRatingMode; deletion:DeletionController|null }) {
-  const [cursor, setCursor] = useState<string | null>(null);
+  const [pages, setPages] = useState<readonly string[]>([]);
+  const cursor = pages.at(-1) ?? null;
   const result = useRequest(useCallback((signal: AbortSignal) => api.listReceipts({ limit: 50, ...(cursor ? { cursor } : {}) }, { signal }), [api, cursor]));
+  const next = result.data?.nextCursor;
+  const canAdvance = !!next && !pages.includes(next);
   const receipts = result.phase === 'success' ? result.data.items : null;
   const [observation, setObservation] = useState<{ receipts: readonly UploadReceipt[]; items: ReadonlyMap<string, UploadDisplayItem> } | null>(null);
   const localItems = useRef(items);
@@ -475,7 +492,13 @@ function ReceiptHistory({ api, items, readJob, filter, readImage, ratingDisplay,
     {result.phase==='loading'?<li><Loading/></li>:result.phase==='error'?<li><OfflineState error={result.error} retry={result.refresh} compact/></li>:<>
       {rows.length===0&&<li className="upload-source-note muted small">本頁沒有其他符合篩選的收據。</li>}
       {rows.map(item=><UploadRowView key={'receipt:'+item.idempotencyKey} item={item} live receipt readImage={readImage} ratingDisplay={ratingDisplay} deletion={deletion}/>)}
-      <li className="panel-footer button-row"><button type="button" className="button small-button" disabled={!cursor} onClick={()=>setCursor(null)}>第一頁</button><button type="button" className="button small-button" disabled={!result.data.nextCursor} onClick={()=>setCursor(result.data.nextCursor)}>下一頁</button><span className="small muted">本頁 {result.data.items.length} 筆收據 · 顯示 {rows.length} 筆其他項目</span></li>
     </>}
+    {result.phase !== 'loading' && <li className="panel-footer button-row" aria-label="收據分頁">
+      <button type="button" className="button small-button" disabled={!cursor} onClick={()=>setPages(p=>p.slice(0,-1))}>上一頁</button>
+      <button type="button" className="button small-button" disabled={!cursor} onClick={()=>setPages([])}>第一頁</button>
+      <span>第 {pages.length+1} 頁</span>
+      <button type="button" className="button small-button" disabled={!canAdvance} onClick={()=>{if(canAdvance)setPages([...pages,next]);}}>下一頁</button>
+      {receipts && <span className="small muted">本頁 {receipts.length} 筆收據 · 顯示 {rows.length} 筆其他項目</span>}
+    </li>}
   </>;
 }

@@ -72,7 +72,7 @@ export function createLocalGateway(port: number, root: string, env: NodeJS.Proce
     const pathname = raw.split('?')[0] ?? '';
     const route = classifyGatewayRoute(req.method ?? '', pathname);
     if (!route) { fail(res, 404, 'gateway_route_not_allowed'); return true; }
-    if ((route.access === 'admin' || route.operation === 'post-soft-delete' || route.operation === 'deletion-intent') && req.method !== 'GET' && req.method !== 'HEAD' && (!adminWrites || !isTrustedGatewayPeer(req))) { fail(res,403,'admin_writes_disabled'); return true; }
+    if ((route.access === 'admin' || route.operation === 'resolve-duplicate' || route.operation === 'post-soft-delete' || route.operation === 'deletion-intent') && req.method !== 'GET' && req.method !== 'HEAD' && (!adminWrites || !isTrustedGatewayPeer(req))) { fail(res,403,'admin_writes_disabled'); return true; }
     const body = bodyPolicy(route, req.headers, raw.includes('?') ? raw.slice(raw.indexOf('?') + 1) : '');
     if (!body.ok) { fail(res, body.status, body.code); return true; }
     const token = route.access === 'admin' ? admin : route.access === 'client' ? client : null;

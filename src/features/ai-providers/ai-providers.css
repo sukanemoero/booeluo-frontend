@@ -1,6 +1,15 @@
 /* AI Providers product UI redesign (approved v3 layout + restrained motion).
  * Uses existing Booeluo design tokens so both dark and light themes work cleanly.
  */
+.ai-workspace :is(.ai-backlink, .ai-tab, .ai-stat, .ai-mode button, .ai-table tbody tr) {
+  transition-delay: var(--motion-controls-delay);
+}
+.ai-workspace :is(.ai-backlink, .ai-tab, .ai-stat, .ai-mode button, .ai-table tbody tr):is(:focus-visible, :active) {
+  transition-delay: var(--motion-none);
+}
+.ai-workspace :is(.ai-backlink, .ai-tab, .ai-stat, .ai-mode button):active {
+  transition-duration: var(--motion-controls-press);
+}
 .ai-workspace {
   max-width: 1320px;
   margin: 0 auto;
@@ -39,7 +48,7 @@
   font-size: 12px;
   color: var(--muted);
   margin-bottom: 14px;
-  transition: color var(--motion-controls-duration, 120ms) var(--motion-easing-ease-out, ease-out);
+  transition: color var(--motion-controls-duration) var(--motion-easing-ease-out);
 }
 .ai-backlink:hover {
   color: var(--text);
@@ -57,6 +66,12 @@
   gap: 16px;
   margin-bottom: 24px;
   flex-wrap: wrap;
+}
+.ai-heading-left > div {
+  min-width: 0;
+}
+.ai-dialog-body, .ai-breadcrumbs {
+  overflow-wrap: anywhere;
 }
 .ai-heading-left {
   display: flex;
@@ -112,24 +127,25 @@
 
 .ai-tabs {
   display: flex;
-  gap: 24px;
+  flex-wrap: wrap;
+  gap: 0 calc(2 * var(--information-gap));
   border-bottom: 1px solid var(--border);
-  margin-bottom: 24px;
-  overflow-x: auto;
-  scrollbar-width: none;
+  margin-bottom: var(--information-inset);
 }
 .ai-tab {
   position: relative;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 0 2px 12px;
+  padding: 8px 2px;
+  min-height: 40px;
+  font-weight: 550;
   font-size: 13px;
   color: var(--muted);
   white-space: nowrap;
   border: 0;
   background: transparent;
-  transition: color var(--motion-controls-duration, 120ms) var(--motion-easing-ease-out, ease-out);
+  transition: color var(--motion-controls-duration) var(--motion-easing-ease-out);
 }
 .ai-tab:hover {
   color: var(--text);
@@ -137,7 +153,6 @@
 .ai-tab[aria-selected="true"],
 .ai-tab.active {
   color: var(--text);
-  font-weight: 600;
 }
 .ai-tab::after {
   content: "";
@@ -150,7 +165,7 @@
   background: var(--focus-marker);
   transform: scaleX(0);
   transform-origin: center;
-  transition: transform 160ms cubic-bezier(.2,.7,.2,1);
+  transition: transform var(--motion-tabs-duration) var(--motion-easing-standard) var(--motion-tabs-delay);
 }
 .ai-tab[aria-selected="true"]::after,
 .ai-tab.active::after {
@@ -229,7 +244,7 @@
   padding: 20px;
   text-align: left;
   width: 100%;
-  transition: border-color 140ms ease-out, background-color 140ms ease-out;
+  transition: border-color var(--motion-controls-duration) var(--motion-easing-ease-out), background-color var(--motion-controls-duration) var(--motion-easing-ease-out);
 }
 .ai-stat:hover {
   border-color: var(--focus-marker);
@@ -332,7 +347,7 @@
   padding: 7px 11px;
   font-size: 13px;
   min-width: 0;
-  transition: border-color 120ms ease-out, box-shadow 120ms ease-out;
+  transition: border-color var(--motion-controls-duration) var(--motion-easing-ease-out);
 }
 .ai-input:focus,
 .ai-select:focus,
@@ -340,6 +355,13 @@
   border-color: var(--focus-marker);
   outline: 2px solid color-mix(in srgb, var(--focus-marker) 25%, transparent);
   outline-offset: 0;
+}
+.ai-field-error {
+  color: var(--status-error);
+  font-size: 12px;
+}
+.ai-input[aria-invalid="true"] {
+  border-color: var(--status-error);
 }
 .ai-input[readonly] {
   color: var(--muted);
@@ -386,7 +408,7 @@
 }
 .ai-table tbody tr {
   cursor: pointer;
-  transition: background-color 110ms ease-out;
+  transition: background-color var(--motion-controls-duration) var(--motion-easing-ease-out);
 }
 .ai-table tbody tr:hover {
   background: color-mix(in srgb, var(--focus-tint) 38%, transparent);
@@ -396,6 +418,16 @@
   align-items: center;
   gap: 11px;
   min-width: 0;
+}
+.ai-table-name > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ai-runtime-compact {
+  display: flex;
+  align-items: center;
+  gap: var(--information-gap);
+  flex-wrap: wrap;
 }
 .ai-table-name strong {
   display: block;
@@ -529,7 +561,7 @@
   color: var(--muted);
   border: 0;
   background: transparent;
-  transition: background-color 120ms ease-out, color 120ms ease-out;
+  transition: background-color var(--motion-controls-duration) var(--motion-easing-ease-out), color var(--motion-controls-duration) var(--motion-easing-ease-out);
 }
 .ai-mode button[aria-pressed="true"] {
   background: var(--focus-tint);
@@ -564,7 +596,7 @@
 .ai-tls-caret {
   color: var(--muted);
   display: inline-block;
-  transition: transform 160ms ease-out;
+  transition: transform var(--motion-disclosure-icon) var(--motion-easing-ease-out) var(--motion-disclosure-delay);
 }
 .ai-tls-disclosure[open] .ai-tls-caret {
   transform: rotate(90deg);
@@ -791,6 +823,24 @@
   flex-direction: column;
   gap: 14px;
 }
+.ai-dialog-foot:has([aria-label="封存影響"]) {
+  flex-wrap: wrap;
+  align-items: center;
+}
+.ai-dialog-foot [aria-label="封存影響"] {
+  flex: 1 1 100%;
+  order: -1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ai-dialog-foot [aria-label="封存影響"] ul {
+  margin: 12px 0;
+  display: grid;
+  gap: 6px;
+  max-height: 28vh;
+  overflow: auto;
+  padding-inline-start: 1.5em;
+}
 .ai-dialog-foot {
   padding: 14px 22px;
   border-top: 1px solid var(--border);
@@ -835,18 +885,22 @@
   border-radius: 9px;
   padding: 11px 16px;
   color: var(--text);
-  max-width: 380px;
+  max-width: min(380px, 100% - 44px);
+  overflow-wrap: anywhere;
   z-index: 40;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
   font-size: 13px;
-  animation: ai-pop-enter 180ms cubic-bezier(.2,.7,.2,1) both;
+  animation: ai-pop-enter var(--motion-list-duration) var(--motion-easing-standard) var(--motion-list-delay) backwards;
 }
 
 .ai-skeleton {
   height: 16px;
   border-radius: 4px;
   background: var(--soft);
-  animation: ai-pulse 1.4s ease-in-out infinite;
+  max-width: 100%;
+}
+:root[data-motion-loading="true"] .ai-skeleton {
+  animation: ai-pulse var(--motion-loading-skeleton) var(--motion-easing-ease-in-out) var(--motion-loading-delay) infinite;
 }
 .ai-skeleton-row {
   padding: 16px 18px;
@@ -869,10 +923,6 @@
 }
 
 /* Subtle semantic motion (never triggered by typing or polling). */
-@keyframes ai-enter {
-  from { opacity: 0.86; transform: translateY(6px); }
-  to { opacity: 1; transform: translateY(0); }
-}
 @keyframes ai-panel-enter {
   from { opacity: 0.8; transform: translateY(3px); }
   to { opacity: 1; transform: translateY(0); }
@@ -885,15 +935,19 @@
   0%, 100% { opacity: 0.65; }
   50% { opacity: 1; }
 }
-.ai-route-enter {
-  animation: ai-enter 130ms cubic-bezier(.2,.7,.2,1) both;
+/* One entrance for the mounted panel. Never transform a settled containing
+ * block, which would trap fixed notices and move nested forms twice. */
+:root[data-motion-tabs="true"] .ai-panel-enter:not(.ai-panel-enter .ai-panel-enter) {
+  animation: ai-panel-enter var(--motion-tabs-duration) var(--motion-easing-standard) var(--motion-tabs-delay) backwards;
 }
-.ai-panel-enter {
-  animation: ai-panel-enter 110ms cubic-bezier(.2,.7,.2,1) both;
-}
+/* Native TLS details use disclosure timing, independently of generic lists. */
 .ai-tls-disclosure[open] > .ai-tls-body {
-  animation: ai-panel-enter 130ms cubic-bezier(.2,.7,.2,1) both;
+  animation: none;
 }
+:root[data-motion-disclosure="true"] .ai-tls-disclosure[open] > .ai-tls-body {
+  animation: ai-panel-enter var(--motion-disclosure-reveal) var(--motion-easing-standard) var(--motion-disclosure-reveal-delay) backwards;
+}
+:root[data-motion-list="false"] .ai-toast { animation: none; }
 
 /* Responsive breakpoints: 1050px and 730px */
 @media (max-width: 1050px) {
@@ -907,6 +961,15 @@
 }
 
 @media (max-width: 730px) {
+  .ai-tabs {
+    column-gap: var(--information-gap);
+  }
+  .ai-tab {
+    min-height: 44px;
+  }
+  .ai-mode button, .ai-row-actions .button, .ai-runtime-compact .button {
+    min-height: 36px;
+  }
   .ai-stats {
     grid-template-columns: 1fr;
   }
@@ -943,6 +1006,26 @@
     padding: 4px 0;
     border: 0;
   }
+  .ai-table td[data-label] {
+    display: grid;
+    grid-template-columns: 5em minmax(0, 1fr);
+    gap: 4px var(--information-gap);
+    align-items: center;
+    overflow-wrap: anywhere;
+    justify-items: start;
+  }
+  .ai-table td[data-label]::before {
+    content: attr(data-label);
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .ai-table td[data-label] > p {
+    grid-column: 2;
+  }
+  .ai-table .ai-row-actions {
+    padding-top: var(--information-gap);
+    border-top: 1px solid var(--border);
+  }
   .ai-row-actions {
     justify-content: flex-start;
     margin-top: 6px;
@@ -950,32 +1033,5 @@
   .ai-search {
     max-width: none;
     width: 100%;
-  }
-}
-
-:root[data-motion-enabled="false"] :is(.ai-route-enter, .ai-panel-enter, .ai-toast, .ai-skeleton, .ai-tls-body),
-:root[data-motion-enabled="false"] :is(.ai-tab, .ai-tab::after, .ai-tls-caret, .ai-stat, .ai-mode button) {
-  animation: none !important;
-  transition: none !important;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .ai-route-enter,
-  .ai-panel-enter,
-  .ai-toast,
-  .ai-skeleton,
-  .ai-tls-disclosure[open] > .ai-tls-body {
-    animation: none !important;
-  }
-  .ai-tab,
-  .ai-tab::after,
-  .ai-tls-caret,
-  .ai-stat,
-  .ai-mode button,
-  .ai-input,
-  .ai-select,
-  .ai-textarea,
-  .ai-table tbody tr {
-    transition: none !important;
   }
 }

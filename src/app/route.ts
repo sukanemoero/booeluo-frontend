@@ -14,7 +14,7 @@ export type Route = {
   instanceId: string;
   postId: string;
 } | {
-  page: 'tags' | 'pools' | 'history' | 'upload' | 'search' | 'jobs' | 'system' | 'connection' | 'settings' | 'atlas' | 'review' | 'not-found' | 'home';
+  page: 'tags' | 'pools' | 'history' | 'upload' | 'search' | 'jobs' | 'system' | 'connection' | 'settings' | 'settings-interface' | 'settings-account' | 'atlas' | 'review' | 'not-found' | 'home';
 } | {
   page: 'ai-providers';
   view: 'overview';
@@ -109,6 +109,8 @@ export function parseRoute(location: string): Route {
         return { page };
     }
     if (page === 'system' && parts.length === 2 && parts[1] === 'connection') return { page: 'connection' };
+    if (page === 'settings' && parts.length === 2 && parts[1] === 'interface') return { page: 'settings-interface' };
+    if (page === 'settings' && parts.length === 2 && parts[1] === 'account') return { page: 'settings-account' };
     if (page === 'posts' && parts.length === 3 && parts[1] && parts[2])
       return { page: 'post', instanceId: parts[1], postId: parts[2] };
     if (page === 'pools' && parts.length === 2 && parts[1] && /^[1-9][0-9]{0,15}$/.test(parts[1]) && Number.isSafeInteger(Number(parts[1]))) return {page:'pool',id:parts[1]};
@@ -135,7 +137,7 @@ export function parseRoute(location: string): Route {
  * motion; revision changes do represent a different image workspace. */
 export function routePresentation(location:string):{identity:string;variant:'relay'|'monogram'}{
   const route=parseRoute(location);
-  const compact=route.page==='post'||route.page==='asset'||route.page==='pool'||route.page==='job'||route.page==='processing'||route.page==='connection'||route.page==='settings'||route.page==='not-found'||(route.page==='ai-providers'&&(route.view==='new'||route.view==='detail'));
+  const compact=route.page==='post'||route.page==='asset'||route.page==='pool'||route.page==='job'||route.page==='processing'||route.page==='connection'||route.page==='settings'||route.page==='settings-interface'||route.page==='settings-account'||route.page==='not-found'||(route.page==='ai-providers'&&(route.view==='new'||route.view==='detail'));
   const identity=route.page==='ai-providers'?'/ai-providers':location.split(/[?#]/,1)[0]??location;
   return {identity:route.page==='asset'||route.page==='processing'?identity+':'+(route.revision??'current'):identity,variant:compact?'monogram':'relay'};
 }

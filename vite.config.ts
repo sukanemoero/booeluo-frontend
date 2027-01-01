@@ -5,7 +5,10 @@ import { runtimeConfigPlugin } from './scripts/runtime-plugin.ts';
 export function frontendConfig(command: 'serve' | 'build', live = false): UserConfig {
   const launch = command === 'serve' ? loadLaunch() : null;
   const selected = launch ? readLaunchConfig(launch, ROOT, process.env, live) : null;
+  // Only a complete public revision may enter the SPA, never the build environment.
+  const commit = command === 'build' ? process.env.BOOELUO_BUILD_COMMIT : undefined;
   return {
+    define: { __BOOELUO_REVISION__: JSON.stringify(commit && /^[a-f0-9]{64}$/.test(commit) ? commit : null) },
     root: ROOT, envDir: false, envPrefix: [],
     plugins: launch && selected ? [runtimeConfigPlugin(selected.config, Number(launch.BOOELUO_WEB_DEV_PORT), selected.gatewayEnv)] : [{
       name: 'project-license',

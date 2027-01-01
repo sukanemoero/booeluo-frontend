@@ -63,7 +63,7 @@ jobs:
           )
           : > "$RUNNER_TEMP/publish-images"
           image=ghcr.io/sukanemoero/booeluo-frontend-frontend
-          podman build --format oci "${labels[@]}" -f deploy/frontend/Containerfile -t "$image:$tag" .
+          podman build --format oci "${labels[@]}" -f deploy/frontend/Containerfile --build-arg "BOOELUO_BUILD_COMMIT=$GITHUB_SHA" -t "$image:$tag" .
           echo "$image" > "$RUNNER_TEMP/publish-images"
       - name: Push images and record digests
         id: publish

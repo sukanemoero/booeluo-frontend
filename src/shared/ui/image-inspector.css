@@ -235,7 +235,7 @@
 .image-workspace[data-full-image=true] .image-detail-layout{grid-template-columns:minmax(0,1fr) 0px minmax(0,0px)}
 .image-workspace[data-full-image=true] .image-inspector-slot{opacity:0;visibility:hidden;pointer-events:none}
 .image-workspace[data-workspace-moving=true] .image-detail-layout{transition:grid-template-columns var(--motion-workspace-duration) var(--motion-easing-standard) var(--motion-workspace-delay),grid-template-rows var(--motion-workspace-duration) var(--motion-easing-standard) var(--motion-workspace-delay)}
-.image-workspace[data-workspace-moving=true] .image-inspector-slot{transition:opacity var(--motion-workspace-panel) var(--motion-easing-ease-out) var(--motion-workspace-delay),visibility 0s linear}
+.image-workspace[data-workspace-moving=true] .image-inspector-slot{transition:opacity var(--motion-workspace-panel) var(--motion-easing-ease-out) var(--motion-workspace-delay),visibility var(--motion-none) var(--motion-easing-linear)}
 .image-workspace[data-workspace-moving=true][data-full-image=true] .image-inspector-slot{visibility:visible}
 .image-workspace:is([data-workspace-moving=true],[data-resizing=true]) .media-viewport-stage{transition:none}
 .image-focus-toggle{position:absolute;z-index:4;top:18px;left:18px;width:36px;height:36px;border:0;border-radius:6px;display:grid;place-items:center;background:transparent;color:#fff;filter:drop-shadow(0 1px 2px #111);opacity:0;cursor:pointer;transition:opacity var(--motion-overlay-control-duration) var(--motion-easing-ease-out),background-color var(--motion-overlay-control-duration) var(--motion-easing-ease-out)}

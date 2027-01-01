@@ -27,6 +27,20 @@ export function validateNativeTags(tags: string): string {
     throw new AppError('validation', '搜尋最多 32 個詞、1024 bytes；請使用排序與分頁控制，不使用 limit:、order: 或 md5:。');
   return tags.trim();
 }
+export function validateCoreTags(raw: string): string {
+  if (/[\u0000-\u001f\u007f]/.test(raw))
+    throw new AppError('validation', '請使用空格分隔標籤，不可包含換行或控制字元。');
+  const words = raw.trim().split(/\s+/u).filter(Boolean);
+  const tags = words.join(' ');
+  if (words.length > 6)
+    throw new AppError('validation', `Core 最多支援六個標籤（目前 ${words.length} 個），請移除多餘詞彙。`);
+  if (tags.length > 256)
+    throw new AppError('validation', `搜尋條件超過 256 字元（目前 ${tags.length} 字元），請縮短標籤查詢。`);
+  const invalid = words.find(w => !/^[\p{L}\p{M}\p{N}_():-]{1,80}$/u.test(w) || /^[-~]|^(?:limit|order|md5):/i.test(w));
+  if (invalid)
+    throw new AppError('validation', `標籤「${invalid}」不合法：這個來源不支援排除（-）、萬用字元或特殊語法。`);
+  return tags;
+}
 function editOperations(value: unknown): Readonly<Record<string, EditOperation>> {
   if (value == null) return {};
   const raw = record(value);
@@ -36,7 +50,7 @@ function editOperations(value: unknown): Readonly<Record<string, EditOperation>>
   }));
 }
 export function metadataPayload(intent: MetadataEdit) {
-  if (!Number.isSafeInteger(intent.expectedChange) || intent.expectedChange < 0) throw new AppError('validation','缺少有效的圖片修改版本。');
+  if (intent.expectedChange == null || !Number.isSafeInteger(intent.expectedChange) || intent.expectedChange < 0) throw new AppError('validation','缺少有效的圖片修改版本。');
   const tagPattern = /^[a-z0-9_()!?'.][a-z0-9_()!?'.-]{0,99}$/;
   const add = [...new Set(intent.addTags)], remove = [...new Set(intent.removeTags)];
   if (add.length > 64 || remove.length > 64 || [...add,...remove].some(t => !tagPattern.test(t)) || add.some(t => remove.includes(t))) throw new AppError('validation','標籤修改須為普通標籤，每組最多 64 個，且不可同時新增及移除。');

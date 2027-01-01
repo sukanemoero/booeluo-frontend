@@ -446,6 +446,15 @@ The native launcher also accepts the Compose deployment keys in the table above,
 
 The validated public schema keeps `schemaVersion`, `app` (name, zh-TW locale, theme, initial route), `dataSource.mode` (`offline` or `live`), and the existing library, upload, search, analysis, jobs and mandatory system module bounds. See `src/features/*/config.ts` for exact validators. No module flag implies authorization. Only theme may be persisted in browser storage. Configuration is frozen; changing it requires restart, not a browser preference override.
 
+## Build identity
+
+The published frontend embeds the full checkout revision passed as
+`BOOELUO_BUILD_COMMIT` during the image build. Only a 64-character lowercase
+hexadecimal revision is accepted. The interface page lists this revision and
+the separate authenticated Core and Backend responses. Missing information
+stays unknown. A revision identifies the build source and does not certify
+which image a host is running.
+
 ## Frontend motion
 
 Motion is a source-level interface configuration, not a YAML, JSON or
@@ -465,12 +474,16 @@ vi src/core/motion.ts
 | `motionFlags.effects` | Enable/disable individual effects independently. |
 | `motionTiming` | Delays, durations, local guard windows and effect-specific timing (milliseconds). The inspector slide distance is in pixels. |
 | `motionEasing` | Shared easing curves. |
+| `motionTiming.loading.skeleton` | Provider placeholder pulse period. Disabling `loading` leaves a static placeholder. |
+| `noticeTiming.toast` | Message reading time. This stays unchanged when motion is disabled. |
 | `motionLimits` | Queue list reflow bounds (rows and pixels). |
 | `motionPolicy` | Documents the implemented guarded/visual-only classification; not a runtime policy selector. |
 
 For example, set `motionFlags.enabled` to `false` to disable all motion,
 or set only `motionFlags.effects.tabs` to `false` for the shared wrapping
-tab indicators. The inspector's content slide is separately controlled by
+tab indicators and AI Provider tab transitions. Provider inputs and sidebar
+rotation follow `controls`, TLS expansion follows `disclosure`, and notification
+entry follows `list`. The inspector's content slide is separately controlled by
 `inspectorTab`. Similarly, ordinary page entry uses `page`, whereas the
 retained viewer route uses `viewer`. Keep every other field unchanged when
 testing a single switch.

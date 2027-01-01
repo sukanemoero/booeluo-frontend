@@ -1,0 +1,62 @@
+.settings-workspace {
+  display: grid;
+  gap: var(--information-inset);
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.settings-workspace .settings-panel {
+  margin: 0;
+  display: grid;
+  gap: var(--information-gap);
+  min-width: 0;
+}
+.settings-workspace .page-header {
+  margin-bottom: 0;
+}
+.settings-workspace nav .button {
+  min-height: 36px;
+}
+.settings-profile fieldset,
+.settings-versions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+  gap: var(--information-inset);
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.settings-profile fieldset {
+  max-width: 45rem;
+}
+.settings-profile label {
+  display: grid;
+  gap: 0.45rem;
+  min-width: 0;
+}
+.settings-profile input {
+  min-width: 0;
+  width: 100%;
+}
+.settings-profile .button-row,
+.settings-profile [role='alert'] {
+  grid-column: 1/-1;
+}
+.settings-profile img {
+  border-radius: 50%;
+  object-fit: cover;
+}
+.settings-versions > div {
+  padding: var(--information-inset);
+  border-radius: 0.6rem;
+  border: 1px solid var(--border);
+  display: grid;
+  gap: 0.4rem;
+  overflow-wrap: anywhere;
+}
+.settings-versions h3 {
+  font-size: 0.9rem;
+}
+.settings-versions p {
+  font-size: 1rem;
+}

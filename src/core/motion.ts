@@ -42,16 +42,18 @@ export const motionTiming = {
   inspectorCrop: { delay: 20, duration: 200 },
   annotation: { settle: 150, shade: 120, enter: 100, stagger: 60, maxStagger: 240, exit: 120, restore: 180, dim: 90, dimDelay: 40 },
   mediaViewport: { delay: 20, transform: 220, reveal: 160 },
-  loading: { delay: 60, duration: 750, fadeIn: 70, fadeOut: 100, relay: 800, monogram: 800, focus: 850 },
+  loading: { delay: 60, duration: 750, skeleton: 1400, fadeIn: 70, fadeOut: 100, relay: 800, monogram: 800, focus: 850 },
   workspace: { delay: 20, duration: 280, panel: 180, cooldown: 320 },
   reveal: { settle: 80, maxWait: 300, delay: 20, duration: 180 },
   resize: { delay: 20, duration: 240 },
   scrollbar: { idle: 600, enter: 120, exit: 180 },
   overlayControl: { duration: 150 },
 } as const satisfies Record<MotionEffect, Readonly<Record<string, number>>>;
-/** Avoid layout animation of long/offscreen jumps or unbounded lists. */
 /** Static presentation values stay in force even when animation is disabled. */
 export const galleryAppearance = { imageInset: 5, ratingOpacity: 0.1, colors: { unknown: '#808080', general: '#86c96c', sensitive: '#238b57', questionable: '#eab308', explicit: '#ef4444' } } as const;
+/** Reading time is independent of animation and reduced-motion preferences. */
+export const noticeTiming = { toast: 4200 } as const;
+/** Avoid layout animation of long/offscreen jumps or unbounded lists. */
 export const motionLimits = { listRows: 48, listDistance: 320 } as const;
 export const motionEasing = {
   standard: 'cubic-bezier(.2,.65,.35,1)',

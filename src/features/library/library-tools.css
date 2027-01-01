@@ -1,0 +1,133 @@
+.ux-tile {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.ux-tile .post-card {
+  flex: 1;
+}
+.ux-actions {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 0.45rem 0;
+}
+.ux-actions label {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.ux-actions input[type='checkbox'] {
+  width: auto;
+}
+.ux-preview {
+  display: grid;
+  gap: 0.3rem;
+  max-width: 10rem;
+  overflow: hidden;
+}
+.ux-preview img {
+  width: 100%;
+  height: 7rem;
+  object-fit: contain;
+}
+.ux-compare {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+.ux-compare figure {
+  margin: 0;
+}
+.ux-compare figure > div {
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  height: 55vh;
+  background: #15171d;
+  color: #eee;
+}
+.ux-compare img {
+  height: 100%;
+  width: 100%;
+  object-fit: contain;
+  min-height: 0;
+}
+.ux-swap.button {
+  display: none;
+}
+@media (max-width: 680px) {
+  .ux-compare {
+    grid-template-columns: 1fr;
+  }
+  .ux-compare figure[data-current='false'] {
+    display: none;
+  }
+  .ux-swap.button {
+    display: inline-flex;
+  }
+}
+
+.ux-folders .button[aria-pressed='true'] {
+  background: var(--focus-tint);
+  border-color: var(--focus-marker);
+}
+.toolbar.ux-folders,
+.ux-selection,
+.ux-attention {
+  margin-bottom: var(--information-inset);
+}
+.ux-selection,
+.ux-attention,
+.ux-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--information-gap);
+}
+.ux-fields {
+  border: 0;
+  padding: 0;
+  margin: var(--information-gap) 0 0;
+  max-width: 48rem;
+}
+.ux-fields label {
+  display: grid;
+  gap: 6px;
+}
+.ux-fields label:has(input[type='checkbox']) {
+  display: flex;
+  align-items: center;
+}
+.ux-fields .toolbar {
+  align-items: end;
+}
+.ux-fields .button {
+  justify-self: start;
+}
+.ux-fields :is(input:not([type='checkbox']), textarea, select) {
+  width: 100%;
+}
+.ux-filters {
+  margin-block: var(--information-gap);
+}
+.ux-filters label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.ux-actions label {
+  min-height: 36px;
+  cursor: pointer;
+}
+.ux-actions input[type='checkbox'] {
+  inline-size: 16px;
+  block-size: 16px;
+  accent-color: var(--focus-marker);
+}
+@media (max-width: 680px) {
+  .ux-attention .toolbar > h2 {
+    flex-basis: 100%;
+  }
+}

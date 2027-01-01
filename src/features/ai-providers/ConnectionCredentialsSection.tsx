@@ -64,7 +64,7 @@ export function ConnectionCredentialsSection({
   const statusText = (() => {
     if (isHttp) return 'HTTP 模式不使用憑證或 TLS。';
     if (metadataState === 'loading') return '正在查詢憑證版本資訊…';
-    if (metadataState === 'denied') return '目前帳號無權查詢此連線的憑證版本中繼資料（403）。';
+    if (metadataState === 'denied') return '無法查詢憑證版本。請確認登入狀態和連線管理權限。';
     if (metadataState === 'unavailable') return '憑證服務目前無法連線（無法確認現有版本）。';
     if (metadataState === 'unknown') return '尚未能確認現有憑證狀態。';
     if (metadataState === 'missing') return '尚未上傳任何憑證版本。儲存時會透過寫入專用通道送至 OpenBao。';

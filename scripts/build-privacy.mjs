@@ -24,7 +24,7 @@ try {
   writeFileSync(path.join(temp, '.vault/frontend.sqlite3'), sentinel, { mode: 0o600 });
   writeFileSync(path.join(temp, '.vault/keyring.json'), sentinel, { mode: 0o600 });
   const result = spawnSync(process.execPath, [path.join(root, 'node_modules/vite/bin/vite.js'), 'build'], {
-    cwd: temp, stdio: 'inherit', env: { ...process.env, VITE_ADMIN_TOKEN: sentinel, BACKEND_PASSWORD: sentinel, BOOELUO_WEB_CONFIG_FILE: 'missing-on-purpose.json' },
+    cwd: temp, stdio: 'inherit', env: { ...process.env, BOOELUO_BUILD_COMMIT: sentinel, VITE_ADMIN_TOKEN: sentinel, BACKEND_PASSWORD: sentinel, BOOELUO_WEB_CONFIG_FILE: 'missing-on-purpose.json' },
   });
   if (result.status !== 0) throw new Error('Isolated Vite privacy build failed.');
   const walk = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => entry.isDirectory() ? walk(path.join(dir, entry.name)) : [path.join(dir, entry.name)]);

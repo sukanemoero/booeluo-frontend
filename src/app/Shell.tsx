@@ -154,7 +154,11 @@ export function Shell({
     else if (e.key === 'End') { e.preventDefault(); updateSidebar({ width: MAX_SIDEBAR_WIDTH, collapsed: false }); }
   }
 
-  function search(event: FormEvent) { event.preventDefault(); navigate(`/posts${query ? `?tags=${encodeURIComponent(query.slice(0, 1024))}` : ''}`); }
+  function search(event: FormEvent) {
+    event.preventDefault();
+    const target = pathname === '/favorites' ? '/favorites' : '/posts';
+    navigate(`${target}${query ? `?tags=${encodeURIComponent(query.slice(0, coreRegistry ? 256 : 1024))}` : ''}`);
+  }
 
   const pathname = location.split('?')[0] ?? location;
   const inAIProviders = pathname === '/ai-providers' || pathname.startsWith('/ai-providers/');
@@ -273,7 +277,7 @@ export function Shell({
     <div className="main-shell">
       <header className="topbar">
         <button ref={menuButton} className="icon-button menu-button" aria-label={t.menu} aria-expanded={mobile} onClick={() => setMobile(true)}><Icon name="menu" /></button>
-        <form className="header-search" onSubmit={search}><Icon name="search" /><label className="sr-only" htmlFor="header-search">{t.nativeSearch}</label><input id="header-search" type="search" maxLength={1024} value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t.searchPlaceholder} /><button className="icon-button" aria-label={t.submitSearch}><Icon name="arrow" /></button></form>
+        <form className="header-search" onSubmit={search}><Icon name="search" /><label className="sr-only" htmlFor="header-search">{t.nativeSearch}</label><input id="header-search" type="search" maxLength={coreRegistry?256:1024} value={query} onChange={(event) => setQuery(event.target.value)} placeholder={pathname==='/favorites'?'搜尋我的收藏，例如 night':coreRegistry?'搜尋圖庫標籤，例如 landscape sunset':t.searchPlaceholder} /><button className="icon-button" aria-label={t.submitSearch}><Icon name="arrow" /></button></form>
         <Link className="header-status-link" href="/system"><ServerStatus status={status} compact /></Link>
       </header>
       {banner && <div className={`offline-banner connection-banner banner-${offlineMode ? 'offline' : snapshot.state}`}><Icon name={offlineMode || snapshot.state === 'offline' ? 'offline' : 'server'} /><span role="status">{banner}</span>{!offlineMode && !authSlot && routePage !== 'connection' && <Link className="button small-button connection-banner-action" href="/system/connection"><Icon name="gear" />連線設定<Icon name="arrow" /></Link>}</div>}

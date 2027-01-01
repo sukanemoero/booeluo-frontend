@@ -10,6 +10,7 @@ import {
   serializeOperatorBudgetPutRequest,
 } from './wire.ts';
 import type {
+  BuildInfo,
   CoreCapabilities,
   CoreGraphResponse,
   CoreRuntimeStatus,
@@ -17,6 +18,10 @@ import type {
   OperatorBudgetPutRequest,
   PersonalAnalysisProfile,
   PersonalProfileSelection,
+  ResourceImpact,
+  ResourceImpactAction,
+  ResourceImpactItem,
+  UserPreferences,
   CoreDependencyPermission,
   CoreEffectivePermissions,
   CoreGrantEntry,
@@ -100,6 +105,14 @@ function mapRevisionDetail(raw: unknown): CoreRevisionDetail {
     bindings: Object.freeze(Array.isArray(r.bindings) ? r.bindings.map(b => Object.freeze({ ...record(b) })) : []),
   });
 }
+export function mapUxFeatures(raw: unknown): Readonly<Record<string, boolean>> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return Object.freeze({});
+  const out: Record<string, boolean> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof value === 'boolean') out[key] = value;
+  }
+  return Object.freeze(out);
+}
 export function mapCoreCapabilities(raw: unknown): CoreCapabilities {
   const c = record(raw);
   if (c.version !== '1') return invalidResponse();
@@ -116,7 +129,53 @@ export function mapCoreCapabilities(raw: unknown): CoreCapabilities {
     ...(typeof c.execution_authz_check === 'boolean' ? { executionAuthzCheck: c.execution_authz_check } : {}),
     ...(typeof c.personal_analysis_profile === 'boolean' ? { personalAnalysisProfile: c.personal_analysis_profile } : {}),
     ...(typeof c.personal_search_profile === 'boolean' ? { personalSearchProfile: c.personal_search_profile } : {}),
+    ...(c.ux_features !== undefined ? { uxFeatures: mapUxFeatures(c.ux_features) } : {}),
   });
+}
+export function mapUserPreferences(raw: unknown): UserPreferences {
+  const r = record(raw);
+  const generation = integer(r.generation);
+  if (generation < 0) return invalidResponse();
+  const displayName = r.display_name == null ? null : string(r.display_name);
+  const avatarPostId = r.avatar_post_id == null ? null : integer(r.avatar_post_id);
+  const theme = enumValue(r.theme, ['system', 'light', 'dark']);
+  const density = enumValue(r.density, ['normal', 'compact', 'technical']);
+  const ratingDisplay = enumValue(r.rating_display, ['show', 'conceal_high', 'conceal_unrated']);
+  return Object.freeze({ generation, displayName, avatarPostId, theme, density, ratingDisplay });
+}
+export function mapBuildInfo(raw: unknown): BuildInfo {
+  const r = record(raw);
+  const nullableText = (v: unknown) => typeof v === 'string' && v.trim().length > 0 ? v.trim() : null;
+  return Object.freeze({
+    component: string(r.component),
+    version: nullableText(r.version),
+    commit: nullableText(r.commit),
+    channel: nullableText(r.channel),
+    builtAt: nullableText(r.built_at),
+  });
+}
+export function mapResourceImpact(raw: unknown): ResourceImpact {
+  const r = record(raw);
+  const resourceId = integer(r.resource_id);
+  const generation = integer(r.generation);
+  const complete = bool(r.complete);
+  const blocked = bool(r.blocked);
+  const seen = new Set<number>();
+  const affected: ResourceImpactItem[] = [];
+  for (const entry of array(r.affected)) {
+    const a = record(entry);
+    const id = integer(a.resource_id);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    affected.push(Object.freeze({
+      resourceId: id,
+      revisionId: integer(a.revision_id),
+      kind: parseKind(a.kind),
+      name: string(a.name),
+      depth: integer(a.depth),
+    }));
+  }
+  return Object.freeze({ resourceId, generation, complete, blocked, affected: Object.freeze(affected) });
 }
 
 export function mapPersonalAnalysisProfile(raw:unknown):PersonalAnalysisProfile {
@@ -195,6 +254,20 @@ export function createLiveCoreRegistryAPI(http: WritableJsonClient & Partial<Pic
     },
     async getPersonalSearchProfile(context) {
       return mapPersonalAnalysisProfile(await http.get('/core/v1/me/search-profile',undefined,context));
+    },
+    async getPreferences(context) {
+      return mapUserPreferences(await http.get('/core/v1/me/preferences', undefined, context));
+    },
+    async updatePreferences(generation, changes, context) {
+      if (!Number.isSafeInteger(generation) || generation < 0) return invalidResponse();
+      return mapUserPreferences(await http.post('/core/v1/me/preferences', { generation, changes }, context));
+    },
+    async getBuildInfo(context) {
+      return mapBuildInfo(await http.get('/core/v1/build-info', undefined, context));
+    },
+    async getResourceImpact(id, action: ResourceImpactAction, revisionId, context) {
+      const q: Query = { action, ...(revisionId !== undefined ? { revision_id: String(revisionId) } : {}) };
+      return mapResourceImpact(await http.get(`/core/v1/resources/${id}/impact`, q, context));
     },
     async setPersonalSearchProfile(generation,profile,context) {
       if(!Number.isSafeInteger(generation)||generation<0||

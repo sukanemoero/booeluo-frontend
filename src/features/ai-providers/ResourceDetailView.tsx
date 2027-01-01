@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { noticeTiming } from '../../core/motion.ts';
+import { inspectImpact, matchesImpact, impactSummary } from './impact.ts';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Link, useNavigate } from '../../shared/navigation.tsx';
 import { Icon } from '../../shared/ui/Icon.tsx';
 import { configFingerprint as serializeSnapshot, createDraftState, switchEditorMode, type ConfigDraftState, type EditorMode } from '../../shared/config-editor/state.ts';
@@ -9,7 +11,7 @@ import { GeneralForm, ModeSegmentedControl, type DependencyOption } from './Gene
 import { AdvancedForm } from './AdvancedForm.tsx';
 import { PermissionsTab } from './PermissionsTab.tsx';
 import { RevisionsTab } from './RevisionsTab.tsx';
-import { StateChip } from './ResourceListView.tsx';
+import { StateChip, stateLabel } from './ResourceListView.tsx';
 import { RuntimeStatusPanel } from './RuntimeStatusPanel.tsx';
 import {
   KIND_META,
@@ -40,8 +42,9 @@ export function ResourceDetailView({
   section,
   resourceId,
   initialTab = 'general',
-  onCountsChanged,
+  onCountsChanged, writable=false,
 }: {
+  writable?:boolean;
   api: CoreRegistryAPI;
   credentials: CredentialsAPI | null;
   section: AIProvidersSection;
@@ -61,13 +64,17 @@ export function ResourceDetailView({
     return t;
   }, [isNew, kind]);
 
+  const tabsId = useId();
+  const [focusedTab, setFocusedTab] = useState<AIProvidersDetailTab | null>(null);
   const [tab, setTab] = useState<AIProvidersDetailTab>(() => sanitizeTab(initialTab));
   const normalTabRef = useRef<'general' | 'advanced'>(initialTab === 'advanced' ? 'advanced' : 'general');
   const [resource, setResource] = useState<CoreResource | null>(null);
   const [loading, setLoading] = useState(!isNew);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [canEdit, setCanEdit] = useState(true);
-  const [canManage, setCanManage] = useState(false);
+  const [editableByAcl, setCanEdit] = useState(true);
+  const [manageableByAcl, setCanManage] = useState(false);
+  const canEdit=writable&&editableByAcl;
+  const canManage=writable&&manageableByAcl;
 
   const [nameDraft, setNameDraft] = useState('');
   const [baseName, setBaseName] = useState('');
@@ -110,7 +117,7 @@ export function ResourceDetailView({
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 4200);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), noticeTiming.toast);
   }, []);
 
   const clearSecrets = useCallback(() => {
@@ -678,6 +685,8 @@ export function ResourceDetailView({
     }
   };
 
+  const pauseGuard = useRef<AbortController|null>(null);
+  useEffect(()=>{const ctrl=new AbortController();pauseGuard.current=ctrl;return ()=>{ctrl.abort();pauseGuard.current=null;};},[resource?.id,resource?.generation]);
   const [pauseBusy, setPauseBusy] = useState(false);
   const busy = pauseBusy || saving || activateBusy || staged.stage === 'creating' || staged.stage === 'uploading' || staged.stage === 'finalizing';
   const busyLabel =
@@ -691,12 +700,22 @@ export function ResourceDetailView({
   async function togglePause() {
     if (!resource || resource.paused === undefined || !api.setPaused || busy || dirty || !canManage || staged.stage !== 'idle') return;
     const paused = !resource.paused;
-    if (!window.confirm(paused
-      ? `暫停「${resource.name}」及依賴它的新執行請求？已送出的請求無法收回。`
-      : `恢復「${resource.name}」的使用權限檢查？不會自動重送已失敗的工作。`)) return;
+    const guard=pauseGuard.current;
+    if(!guard)return;
     setPauseBusy(true);
     setSaveError(null);
     try {
+      const action=paused?'pause':'resume';
+      const impact=await inspectImpact(api,resource,action,guard.signal);
+      if(guard.signal.aborted)return;
+      if(!impact||!matchesImpact(resource,impact,action)){
+        setSaveError('無法完整確認影響範圍或權限。請重新載入資源後再操作。');
+        return;
+      }
+      const rows=impact.affected.slice(0,8).map(row=>row.name+' · '+(row.depth===1?'直接使用':'間接使用'));
+      if(impact.affected.length>8)rows.push('另有 '+(impact.affected.length-8)+' 項');
+      if(!window.confirm([paused?'暫停「'+resource.name+'」及相依的新工作？':'恢復「'+resource.name+'」的執行檢查？',
+        impactSummary(impact),...rows,'保留已啟用版本。已送出的工作不會取消，失敗的工作也不會重送。'].join('\n')))return;
       setResource(await api.setPaused(resource.id, { generation: resource.generation, paused }));
     } catch {
       setSaveError('無法確認執行狀態，請重新整理後再操作。');
@@ -755,16 +774,18 @@ export function ResourceDetailView({
     : [
       { key: 'general', label: 'General' },
       { key: 'advanced', label: 'Advanced' },
-      ...(kind !== 'strategy' ? [{ key: 'status' as const, label: 'Status' }] : []),
+      ...(kind !== 'strategy' ? [{ key: 'status' as const, label: '執行狀態' }] : []),
       ...(kind === 'connection' ? [{ key: 'credentials' as const, label: 'Credentials' }] : []),
       { key: 'permissions', label: 'Permissions' },
       { key: 'revisions', label: 'Revisions' },
     ];
 
+  const visibleTabs = tabs.filter(t => draft.mode === 'normal' || t.key !== 'advanced');
+  const focusKey = visibleTabs.some(t => t.key === focusedTab) ? focusedTab : tab;
   const sectionHeading =
     tab === 'general' ? (draft.mode === 'normal' ? { title: 'General settings', desc: '編輯資源的主要設定。' } : { title: 'Complete configuration', desc: '完整設定（包含 General 與 Advanced）；相依修訂及憑證獨立管理。' })
       : tab === 'advanced' ? { title: 'Advanced settings', desc: '不常使用的進階參數與唯讀診斷資訊。' }
-        : tab === 'status' ? { title: 'Runtime status & budget', desc: '主動查詢目前啟用修訂的相依圖、憑證版本、預算帳戶與傳輸探測。' }
+        : tab === 'status' ? { title: '執行狀態與預算', desc: '主動查詢目前啟用修訂的相依圖、憑證版本、預算帳戶與傳輸探測。' }
           : tab === 'credentials' ? { title: 'Credentials & TLS', desc: 'Write-only 上傳 API Key、自訂 CA 與 mTLS 金鑰，或管理歷史憑證版本。' }
             : tab === 'permissions' ? { title: 'Access management', desc: '管理共享對象、有效權限與相依檢查。' }
               : { title: 'Revision history', desc: '檢視歷史修訂、執行啟用或回滾。' };
@@ -813,8 +834,9 @@ export function ResourceDetailView({
             <p className="ai-sub">
               {isNew
                 ? '填寫基本設定後建立草稿（進入本頁不會送出任何建立請求）'
-                : `${meta.label} · #${resource?.id ?? ''} · g${resource?.generation ?? 0}${resource?.activeRevisionId ? ` · Active #${resource.activeRevisionId}` : ' · 尚未啟用'}`}
+                : `${meta.label} · #${resource?.id ?? ''} · g${resource?.generation ?? 0}${resource?.activeRevisionId ? ` · 已啟用 #${resource.activeRevisionId}` : ' · 尚未啟用'}`}
               {loadedRevisionId !== null && ' · 編輯版本 #' + loadedRevisionId}
+              {draftRevisionId!==null&&draftRevisionId!==resource?.activeRevisionId&&' · 草稿 #'+draftRevisionId+' 尚未啟用'}
             </p>
           </div>
         </div>
@@ -843,7 +865,7 @@ export function ResourceDetailView({
                   title={dirty ? '請先儲存或取消變更，再啟用指定修訂。' : undefined}
                   onClick={() => void handleActivateTarget()}
                 >
-                  {activateBusy ? '啟用中…' : `啟用修訂 #${targetRevForActivate}`}
+                  {activateBusy ? '啟用中…' : '啟用'}
                 </button>
               )}
             </>
@@ -851,12 +873,34 @@ export function ResourceDetailView({
         </div>
       </div>
 
-      <nav className="ai-tabs" role="tablist" aria-label="資源設定分頁">
-        {tabs.filter(t => draft.mode === 'normal' || t.key !== 'advanced').map(t => (
+      <nav className="ai-tabs" role="tablist" aria-label="資源設定分頁"
+        onBlur={event => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setFocusedTab(null);
+        }}
+        onKeyDown={event => {
+          // Manual activation keeps permission and runtime reads out of arrow navigation.
+          if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
+          const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+          const index = buttons.findIndex(button => button === event.target);
+          if (index < 0) return;
+          const last = buttons.length - 1;
+          const next = event.key === 'ArrowRight' ? (index === last ? 0 : index + 1)
+            : event.key === 'ArrowLeft' ? (index === 0 ? last : index - 1)
+            : event.key === 'Home' ? 0 : event.key === 'End' ? last : null;
+          if (next === null) return;
+          event.preventDefault();
+          buttons[next]?.focus();
+        }}
+      >
+        {visibleTabs.map(t => (
           <button
             key={t.key}
             type="button"
             role="tab"
+            id={tabsId + '-' + t.key}
+            tabIndex={focusKey === t.key ? 0 : -1}
+            onFocus={() => setFocusedTab(t.key)}
+            aria-controls={tab === t.key ? tabsId + '-panel' : undefined}
             aria-selected={tab === t.key}
             className={`ai-tab ${tab === t.key ? 'active' : ''}`}
             onClick={() => handleTabChange(t.key)}
@@ -970,7 +1014,8 @@ export function ResourceDetailView({
         </div>
       )}
 
-      <div className="ai-detail-grid ai-panel-enter" key={tab}>
+      <div className="ai-detail-grid ai-panel-enter" key={tab}
+        id={tabsId + '-panel'} role="tabpanel" aria-labelledby={tabsId + '-' + tab} tabIndex={0}>
         <div className="ai-card">
           <div className="ai-card-pad ai-section-header" style={{ paddingBottom: 0, marginBottom: 0 }}>
             <div>
@@ -1048,7 +1093,8 @@ export function ResourceDetailView({
               />
             )}
 
-            {tab === 'permissions' && resource && (
+            {tab==='permissions'&&!writable&&<p>目前只有檢視權限，無法管理分享設定。</p>}
+            {tab === 'permissions' && resource && writable && (
               <PermissionsTab
                 api={api}
                 resource={resource}
@@ -1064,7 +1110,7 @@ export function ResourceDetailView({
                 activeSettings={activeSettings}
                 currentDraftSettings={draft.canonical}
                 dirty={dirty}
-                blocked={busy || staged.stage !== 'idle'}
+                blocked={!writable || busy || staged.stage !== 'idle'}
                 onLoadRevision={revId => {
                   void loadRevisionIntoEditor(resource, revId, revId === resource.activeRevisionId).then(() => {
                     setTab('general');
@@ -1134,30 +1180,30 @@ export function ResourceDetailView({
 
         <aside className="ai-aside">
           <div className="ai-card">
-            <div className="ai-aside-title">Resource summary</div>
+            <div className="ai-aside-title">資源摘要</div>
             <div className="ai-aside-body">
               <div className="ai-kv">
-                <span>狀態</span>
-                <span>{isNew ? '未建立' : resource?.state ?? '—'}</span>
+                <span>設定狀態</span>
+                <span>{isNew ? '未建立' : resource ? stateLabel(resource.state) : '—'}</span>
               </div>
               <div className="ai-kv">
-                <span>Generation</span>
+                <span>變更序號</span>
                 <span>{isNew ? '—' : `g${resource?.generation ?? 0}`}</span>
               </div>
               <div className="ai-kv">
-                <span>Active revision</span>
+                <span>啟用版本</span>
                 <span>{resource?.activeRevisionId ? `#${resource.activeRevisionId}` : '—'}</span>
               </div>
               {draftRevisionId !== null && draftRevisionId !== resource?.activeRevisionId && (
                 <div className="ai-kv">
-                  <span>Draft revision</span>
+                  <span>草稿版本</span>
                   <span>#{draftRevisionId}</span>
                 </div>
               )}
               {kind === 'connection' && (
                 <>
                   <div className="ai-kv">
-                    <span>Credential</span>
+                    <span>憑證版本</span>
                     <span>
                       {credMeta?.currentVersion
                         ? `v${credMeta.currentVersion}`

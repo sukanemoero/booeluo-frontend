@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { disclosureGuardMs, motionCssTokens, motionEnabled, motionFlags, motionPolicy, motionTiming, uploadRowGuardMs, workspaceGuardMs, revealWaitMs, minimumLoadingWaitMs, loadingPresencePhase, galleryStaggerWaitMs, galleryAppearance, type MotionEffect } from '../../src/core/motion.ts';
+import { noticeTiming, disclosureGuardMs, motionCssTokens, motionEnabled, motionFlags, motionPolicy, motionTiming, uploadRowGuardMs, workspaceGuardMs, revealWaitMs, minimumLoadingWaitMs, loadingPresencePhase, galleryStaggerWaitMs, galleryAppearance, type MotionEffect } from '../../src/core/motion.ts';
 
 const effects=Object.keys(motionFlags.effects) as MotionEffect[];
 
@@ -56,6 +56,11 @@ test('CSS motion token references resolve from the single source',()=>{
       if(entry.isDirectory())walk(path);
       else if(entry.name.endsWith('.css')){
         const source=readFileSync(path,'utf8');
+        const rules=source.replace(/\/\*[\s\S]*?\*\//g,'');
+        for(const [,value] of rules.matchAll(/(?:^|[;{\s])(?:animation|transition)(?:-[\w-]+)?\s*:\s*([^;}]+)/gi)){
+          const local=value!.replace(/var\(--motion-[\w-]+\)/g,'');
+          assert.doesNotMatch(local,/(?:\d|\.)+(?:ms|s)\b|cubic-bezier\(|\b(?:linear|ease(?:-in-out|-in|-out)?)\b/i,path+': '+value);
+        }
         for(const match of source.matchAll(/var\((--motion-[\w-]+)/g)){
           assert.ok(Object.hasOwn(css,match[1]!),path+': '+match[1]);
         }
@@ -63,6 +68,14 @@ test('CSS motion token references resolve from the single source',()=>{
     }
   }
   walk(root);
+});
+
+test('skeleton motion and message reading time are independent of other effects',()=>{
+  const disabled=motionCssTokens({...motionFlags,effects:{...motionFlags.effects,loading:false}});
+  assert.equal(disabled['--motion-loading-skeleton'],'0ms');
+  assert.equal(disabled['--motion-tabs-duration'],motionTiming.tabs.duration+'ms');
+  assert.equal(motionCssTokens()['--motion-loading-skeleton'],motionTiming.loading.skeleton+'ms');
+  assert.ok(noticeTiming.toast>motionTiming.list.duration);
 });
 
 test('workspace guard covers both grid and panel transitions',()=>{

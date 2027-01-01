@@ -17,6 +17,47 @@ export type CoreCapabilities = Readonly<{
   executionAuthzCheck?: boolean;
   personalAnalysisProfile?: boolean;
   personalSearchProfile?: boolean;
+  uxFeatures?: Readonly<Record<string, boolean>>;
+}>;
+export type PreferenceTheme = 'system' | 'light' | 'dark';
+export type PreferenceDensity = 'normal' | 'compact' | 'technical';
+export type PreferenceRatingDisplay = 'show' | 'conceal_high' | 'conceal_unrated';
+export type UserPreferences = Readonly<{
+  generation: number;
+  displayName: string | null;
+  avatarPostId: number | null;
+  theme: PreferenceTheme;
+  density: PreferenceDensity;
+  ratingDisplay: PreferenceRatingDisplay;
+}>;
+export type UserPreferenceChanges = Partial<Readonly<{
+  display_name: string | null;
+  avatar_post_id: number | null;
+  theme: PreferenceTheme;
+  density: PreferenceDensity;
+  rating_display: PreferenceRatingDisplay;
+}>>;
+export type BuildInfo = Readonly<{
+  component: string;
+  version: string | null;
+  commit: string | null;
+  channel: string | null;
+  builtAt: string | null;
+}>;
+export type ResourceImpactAction = 'archive' | 'pause' | 'resume' | 'activate';
+export type ResourceImpactItem = Readonly<{
+  resourceId: number;
+  revisionId: number;
+  kind: CoreResourceKind;
+  name: string;
+  depth: number;
+}>;
+export type ResourceImpact = Readonly<{
+  resourceId: number;
+  generation: number;
+  complete: boolean;
+  blocked: boolean;
+  affected: readonly ResourceImpactItem[];
 }>;
 export type CoreResource = Readonly<{
   id: number;
@@ -237,6 +278,10 @@ export interface CoreRegistryAPI {
   setPersonalAnalysisProfile?(generation:number,profile:PersonalProfileSelection|null,context?:RequestContext):Promise<PersonalAnalysisProfile>;
   getPersonalSearchProfile?(context?:RequestContext):Promise<PersonalAnalysisProfile>;
   setPersonalSearchProfile?(generation:number,profile:PersonalProfileSelection|null,context?:RequestContext):Promise<PersonalAnalysisProfile>;
+  getPreferences?(context?:RequestContext):Promise<UserPreferences>;
+  updatePreferences?(generation:number,changes:UserPreferenceChanges,context?:RequestContext):Promise<UserPreferences>;
+  getBuildInfo?(context?:RequestContext):Promise<BuildInfo>;
+  getResourceImpact?(id:number,action:ResourceImpactAction,revisionId?:number,context?:RequestContext):Promise<ResourceImpact>;
   runCoreSearch?(input: CoreSearchRequest, context?: RequestContext): Promise<CoreSearchResponse>;
   runCoreGraph?(input: CoreGraphRequest, context?: RequestContext): Promise<CoreGraphResponse>;
   listOperatorBudgets?(context?: RequestContext): Promise<readonly OperatorBudgetAccount[]>;

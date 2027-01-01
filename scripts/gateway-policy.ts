@@ -7,7 +7,7 @@ export type GatewayRoute = Readonly<{
   access: 'public' | 'client' | 'admin';
   response: 'json' | 'media' | 'events';
   body: 'none' | 'json' | 'upload';
-  operation?: 'post-soft-delete' | 'deletion-intent' | 'metadata' | 'search' | 'refresh' | 'admin-write' | 'transfer' | 'provider-usage' | 'proposal-list' | 'incident-list' | 'ops-read' | 'reprocess' | 'profile-apply' | 'native-media-link' | 'native-similar' | 'core-search' | 'core-graph' | 'core-runtime-status' | 'core-runtime-probe' | 'budget-admin-read' | 'budget-admin-write' | 'cred-write' | 'step-retry' | 'graph-read' | 'review-read' | 'writeback-export' | 'snapshot-rebuild';
+  operation?: 'post-soft-delete' | 'deletion-intent' | 'metadata' | 'search' | 'refresh' | 'admin-write' | 'transfer' | 'provider-usage' | 'proposal-list' | 'incident-list' | 'ops-read' | 'reprocess' | 'profile-apply' | 'native-media-link' | 'native-similar' | 'core-search' | 'core-graph' | 'core-runtime-status' | 'core-runtime-probe' | 'budget-admin-read' | 'budget-admin-write' | 'cred-write' | 'step-retry' | 'graph-read' | 'review-read' | 'review-item' | 'duplicates' | 'resolve-duplicate' | 'job-attention' | 'characters' | 'character-detail' | 'build-info' | 'writeback-export' | 'snapshot-rebuild';
 }>;
 const post = '[1-9][0-9]{0,15}';
 const uuid = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
@@ -32,6 +32,9 @@ const runtimeStatus = new RegExp('^/v1/core/resources/'+post+'/revisions/'+post+
 const runtimeProbe = new RegExp('^/v1/core/resources/'+post+'/revisions/'+post+'/runtime-probe$');
 const graphRead = new RegExp('^/v1/graph/nodes/' + uuid + '/neighborhood$');
 const atlasRead = new RegExp('^/v1/atlas/projections/' + uuid + '$');
+const reviewItem = new RegExp('^/v1/review/items/' + uuid + '$');
+const duplicateResolution = new RegExp('^/v1/duplicate-groups/' + uuid + '/resolution$');
+const characterDetail = new RegExp('^/v1/characters/' + uuid + '$');
 const reviewDecision = new RegExp('^/v1/review/items/' + uuid + '/(?:approve|reject)$');
 const storageReconcile = new RegExp('^/v1/jobs/' + uuid + '/storage/reconcile$');
 const metadataRefresh = new RegExp('^/v1/jobs/' + uuid + '/metadata/refresh$');
@@ -47,6 +50,17 @@ const credWrite = /^\/v1\/credentials\/[a-zA-Z0-9_-]{1,96}(?:\/revoke)?$/;
 const budgetAccount = /^\/v1\/admin\/budgets\/[a-zA-Z0-9_.:-]{1,128}$/;
 const budgetResolve = new RegExp('^/v1/admin/budgets/reservations/' + uuid + '/resolve$');
 export function classifyGatewayRoute(method: string, pathname: string): GatewayRoute | null {
+  if (method === 'GET') {
+    if (reviewItem.test(pathname)) return {access:'admin',response:'json',body:'none',operation:'review-item'};
+    const operation = pathname === '/v1/duplicate-groups' ? 'duplicates'
+      : pathname === '/v1/jobs/attention' ? 'job-attention'
+      : pathname === '/v1/characters' ? 'characters'
+      : characterDetail.test(pathname) ? 'character-detail'
+      : pathname === '/v1/build-info' ? 'build-info' : null;
+    if (operation) return {access:'client',response:'json',body:'none',operation};
+  }
+  if (method === 'POST' && duplicateResolution.test(pathname))
+    return {access:'client',response:'json',body:'json',operation:'resolve-duplicate'};
   const managedAI=managedAIRoute(method,pathname);
   if(managedAI)return {access:'admin',response:'json',body:managedAI.body,managedAI};
   if (method === 'GET' && runtimeStatus.test(pathname)) return {access:'client',response:'json',body:'none',operation:'core-runtime-status'};
@@ -160,9 +174,32 @@ export function bodyPolicy(route: GatewayRoute, headers: IncomingMessage['header
     const limit=params.get('limit'),state=params.get('state');
     if([...params.keys()].some(k=>!['format','limit','state'].includes(k)||params.getAll(k).length!==1)||params.get('format')!=='json'||!limit||! /^[1-9][0-9]{0,2}$/.test(limit)||Number(limit)>100||!state||state.split(',').some(x=>!['proposed','approved','sending','ambiguous','applied','rejected','superseded','stale','failed','blocked'].includes(x)))return reject(400,'invalid_parameter');
   }
-  if (route.operation==='graph-read' || route.operation==='review-read') {
+  if (query && (route.operation === 'review-item' || route.operation === 'resolve-duplicate' || route.operation === 'build-info'))
+    return reject(400, 'invalid_parameter');
+  if (route.operation && ['review-read','duplicates','job-attention','characters','character-detail'].includes(route.operation)) {
+    const params = new URLSearchParams(query);
+    for (const [key,value] of params) {
+      if (params.getAll(key).length !== 1) return reject(400,'invalid_parameter');
+      if (key === 'limit' && /^(?:[1-9][0-9]?|100)$/.test(value)) continue;
+      if (key === 'cursor' && /^[A-Za-z0-9_-]{1,512}$/.test(value)) continue;
+      if (route.operation === 'review-read') {
+        if (key === 'state' && ['open','approved','rejected'].includes(value)) continue;
+        if (key === 'order' && ['oldest','newest'].includes(value)) continue;
+        if (key === 'kind' && ['entity_link','entity_merge'].includes(value)) continue;
+        if (key === 'unread' && ['true','false'].includes(value)) continue;
+      }
+      if (route.operation === 'job-attention') {
+        if (key === 'reason' && ['uncertain','approval','retryable'].includes(value)) continue;
+        if (key === 'post_id' && /^[1-9][0-9]{0,15}$/.test(value) && Number.isSafeInteger(Number(value))) continue;
+      }
+      if (route.operation === 'characters' && key === 'q' && value.length <= 100 && !/[\u0000-\u001f\u007f]/.test(value)) continue;
+      if (route.operation === 'character-detail' && key === 'with' && new RegExp('^'+uuid+'$').test(value)) continue;
+      return reject(400,'invalid_parameter');
+    }
+  }
+  if (route.operation==='graph-read') {
     const params=new URLSearchParams(query);
-    const allowed=route.operation==='graph-read'?['hops','max_nodes','max_edges','relations']:['state','limit'];
+    const allowed=['hops','max_nodes','max_edges','relations'];
     if([...params.keys()].some(k=>!allowed.includes(k)||params.getAll(k).length!==1))return reject(400,'invalid_parameter');
     for(const [key,max] of [['hops',2],['max_nodes',200],['max_edges',500],['limit',50]] as const) {
       const value=params.get(key);if(value!==null&&(!/^[1-9][0-9]{0,2}$/.test(value)||Number(value)>max))return reject(400,'invalid_parameter');

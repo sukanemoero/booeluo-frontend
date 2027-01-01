@@ -99,6 +99,8 @@ const backendMessages: Readonly<Record<string, string>> = Object.freeze({
   backend_token_unavailable: '目前工作階段缺少有效的 Backend 存取憑證。',
   backend_audience_unavailable: 'Backend 專屬憑證契約尚未定案，BFF 不會將 Core 憑證轉送至 Backend。',
   core_bearer_write_not_supported: '目前 Core OpenAPI 1.1.0 尚未支援以 Bearer 憑證寫入 Registry，請參閱服務契約提案。',
+  resource_in_use: '資源仍被使用。請先改綁相依資源並啟用新版，再重新查證。',
+  stale_generation: '設定已在其他分頁更新，請重新讀取後再修改。',
   insufficient_scope: '目前工作階段缺少此操作所需的權限範圍（scope）。',
 });
 /** Only retain bounded machine codes and request UUIDs. Never render the wire message. */
@@ -118,7 +120,7 @@ export function responseError(status: number, payload?: unknown, ambiguous = fal
   } catch { /* An absent/malformed error envelope must not mask HTTP status. */ }
   const code = ambiguous ? 'acceptance_unknown' : status === 401 ? 'unauthenticated' : status === 403 ? 'forbidden' : status === 404 ? 'not_found' : status === 409 ? 'conflict' : status === 429 ? 'rate_limited' : status === 504 ? 'timeout' : status >= 500 ? 'unavailable' : 'validation';
   const known = backendCode && Object.hasOwn(backendMessages, backendCode) ? backendMessages[backendCode] : undefined;
-  const message = ambiguous ? '操作結果未知，請先確認後端狀態。' : known ?? 'API 請求未完成（HTTP ' + status + '）。';
+  const message = ambiguous ? '操作結果未知，請先確認後端狀態。' : known ?? (status===401?'請先確認登入狀態，若登入已過期請重新登入。':status===403?'服務拒絕這次操作。請檢查登入狀態與資源權限。':'API 請求未完成（HTTP ' + status + '）。');
   return new AppError(code, message + (backendCode ? ` [${backendCode}]` : '') + (requestId ? ` Request ${requestId}` : ''), !ambiguous && (status >= 500 || status === 429), backendCode, requestId);
 }
 /** The gateway/backend only emits JSON errors; read at most 8 KiB. */

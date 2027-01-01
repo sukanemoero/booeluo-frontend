@@ -11,6 +11,9 @@ export type CoreRoute = Readonly<{
     | 'set-analysis-profile'
     | 'get-search-profile'
     | 'set-search-profile'
+    | 'get-preferences'
+    | 'set-preferences'
+    | 'build-info'
     | 'list-principals'
     | 'list-resources'
     | 'get-resource'
@@ -22,6 +25,7 @@ export type CoreRoute = Readonly<{
     | 'activate-resource'
     | 'archive-resource'
     | 'pause-resource'
+    | 'get-impact'
     | 'get-dependencies'
     | 'get-resolution'
     | 'get-snapshot'
@@ -33,7 +37,19 @@ export type CoreRoute = Readonly<{
     | 'get-post-preview'
     | 'get-post-original'
     | 'add-post-tags'
+    | 'set-post-favorite'
+    | 'soft-delete-post'
     | 'list-tags'
+    | 'list-pools'
+    | 'get-pool'
+    | 'create-pool'
+    | 'update-pool'
+    | 'list-smart-collections'
+    | 'get-smart-collection'
+    | 'create-smart-collection'
+    | 'update-smart-collection'
+    | 'list-trash'
+    | 'restore-trash'
     | 'list-ingestions'
     | 'get-ingestion'
     | 'create-ingestion'
@@ -61,6 +77,7 @@ const resourcePath = new RegExp(`^/core/v1/resources/${resourceId}$`);
 const revisionsPath = new RegExp(`^/core/v1/resources/${resourceId}/revisions$`);
 const revisionDetailPath = new RegExp(`^/core/v1/resources/${resourceId}/revisions/${resourceId}$`);
 const dependenciesPath = new RegExp(`^/core/v1/resources/${resourceId}/dependencies$`);
+const impactPath = new RegExp(`^/core/v1/resources/${resourceId}/impact$`);
 const resolutionPath = new RegExp(`^/core/v1/resources/${resourceId}/resolution$`);
 const snapshotPath = new RegExp(`^/core/v1/resources/${resourceId}/snapshot$`);
 const activationPath = new RegExp(`^/core/v1/resources/${resourceId}/activation$`);
@@ -72,6 +89,11 @@ const postPath = new RegExp(`^/core/v1/posts/${resourceId}$`);
 const postPreviewPath = new RegExp(`^/core/v1/posts/${resourceId}/preview$`);
 const postOriginalPath = new RegExp(`^/core/v1/posts/${resourceId}/original$`);
 const postAddTagsPath = new RegExp(`^/core/v1/posts/${resourceId}/tags/additive$`);
+const postFavoritePath = new RegExp(`^/core/v1/posts/${resourceId}/favorite$`);
+const postSoftDeletePath = new RegExp(`^/core/v1/posts/${resourceId}/soft-delete$`);
+const poolPath = new RegExp(`^/core/v1/pools/${resourceId}$`);
+const smartCollectionPath = new RegExp(`^/core/v1/smart-collections/${resourceId}$`);
+const trashRestorePath = new RegExp(`^/core/v1/trash/${resourceId}/restore$`);
 const ingestionDetailPath = new RegExp(`^/core/v1/ingestions/${uuidPath}$`);
 const adminAccountActionPath = new RegExp(`^/core/v1/admin/accounts/${userId}/(?:suspend|reactivate)$`);
 const adminGroupMembersPath = new RegExp(`^/core/v1/admin/groups/${resourceId}/members$`);
@@ -81,6 +103,8 @@ export function classifyCoreRoute(method: string, pathname: string): CoreRouteDe
   if (method === 'GET' || method === 'HEAD') {
     if (pathname === '/core/v1/me/analysis-profile') return {kind:'allow',route:{access:'core-use',operation:'get-analysis-profile',requiredScope:'core.registry.use'}};
     if (pathname === '/core/v1/me/search-profile') return {kind:'allow',route:{access:'core-use',operation:'get-search-profile',requiredScope:'core.registry.use'}};
+    if (pathname === '/core/v1/me/preferences') return {kind:'allow',route:{access:'core-read',operation:'get-preferences',requiredScope:'core.library.read'}};
+    if (pathname === '/core/v1/build-info') return { kind: 'allow', route: { access: 'core-read', operation: 'build-info', requiredScope: 'core.library.read' } };
     if (pathname === '/core/v1/capabilities') return { kind: 'allow', route: { access: 'public', operation: 'capabilities', requiredScope: null } };
     if (pathname === '/core/v1/readiness') return { kind: 'allow', route: { access: 'public', operation: 'readiness', requiredScope: null } };
     if (pathname === '/core/v1/me') return { kind: 'allow', route: { access: 'core-read', operation: 'me', requiredScope: 'core.library.read' } };
@@ -90,6 +114,7 @@ export function classifyCoreRoute(method: string, pathname: string): CoreRouteDe
     if (revisionsPath.test(pathname)) return { kind: 'allow', route: { access: 'core-read', operation: 'list-revisions', requiredScope: 'core.registry.read' } };
     if (revisionDetailPath.test(pathname)) return { kind: 'allow', route: { access: 'core-read', operation: 'get-revision', requiredScope: 'core.registry.read' } };
     if (dependenciesPath.test(pathname)) return { kind: 'allow', route: { access: 'core-read', operation: 'get-dependencies', requiredScope: 'core.registry.read' } };
+    if (impactPath.test(pathname)) return { kind: 'allow', route: { access: 'core-read', operation: 'get-impact', requiredScope: 'core.registry.read' } };
     if (resolutionPath.test(pathname)) return { kind: 'allow', route: { access: 'core-use', operation: 'get-resolution', requiredScope: 'core.registry.use' } };
     if (snapshotPath.test(pathname)) return { kind: 'allow', route: { access: 'core-use', operation: 'get-snapshot', requiredScope: 'core.registry.use' } };
     if (permissionsPath.test(pathname)) return { kind: 'allow', route: { access: 'core-read', operation: 'get-permissions', requiredScope: 'core.registry.read' } };
@@ -99,6 +124,11 @@ export function classifyCoreRoute(method: string, pathname: string): CoreRouteDe
     if (postPreviewPath.test(pathname)) return { kind: 'allow', route: { access: 'core-read', operation: 'get-post-preview', requiredScope: 'core.library.read' } };
     if (postOriginalPath.test(pathname)) return { kind: 'allow', route: { access: 'core-read', operation: 'get-post-original', requiredScope: 'core.library.read' } };
     if (pathname === '/core/v1/tags') return { kind: 'allow', route: { access: 'core-read', operation: 'list-tags', requiredScope: 'core.library.read' } };
+    if (pathname === '/core/v1/pools') return { kind: 'allow', route: { access: 'core-read', operation: 'list-pools', requiredScope: 'core.library.read' } };
+    if (poolPath.test(pathname)) return { kind: 'allow', route: { access: 'core-read', operation: 'get-pool', requiredScope: 'core.library.read' } };
+    if (pathname === '/core/v1/smart-collections') return { kind: 'allow', route: { access: 'core-read', operation: 'list-smart-collections', requiredScope: 'core.library.read' } };
+    if (smartCollectionPath.test(pathname)) return { kind: 'allow', route: { access: 'core-read', operation: 'get-smart-collection', requiredScope: 'core.library.read' } };
+    if (pathname === '/core/v1/trash') return { kind: 'allow', route: { access: 'core-read', operation: 'list-trash', requiredScope: 'core.library.read' } };
     if (pathname === '/core/v1/ingestions') return { kind: 'allow', route: { access: 'core-read', operation: 'list-ingestions', requiredScope: 'core.library.read' } };
     if (ingestionDetailPath.test(pathname)) return { kind: 'allow', route: { access: 'core-read', operation: 'get-ingestion', requiredScope: 'core.library.read' } };
     if (pathname === '/core/v1/admin/accounts') return { kind: 'allow', route: { access: 'core-read', operation: 'admin-accounts', requiredScope: 'core.accounts.admin' } };
@@ -108,8 +138,14 @@ export function classifyCoreRoute(method: string, pathname: string): CoreRouteDe
   if (method === 'POST') {
     if (pathname === '/core/v1/me/analysis-profile') return {kind:'allow',route:{access:'core-write',operation:'set-analysis-profile',requiredScope:'core.registry.use'}};
     if (pathname === '/core/v1/me/search-profile') return {kind:'allow',route:{access:'core-write',operation:'set-search-profile',requiredScope:'core.registry.use'}};
+    if (pathname === '/core/v1/me/preferences') return {kind:'allow',route:{access:'core-write',operation:'set-preferences',requiredScope:'core.library.write'}};
     if (pathname === '/core/v1/ingestions') return { kind: 'allow', route: { access: 'core-write', operation: 'create-ingestion', requiredScope: 'core.uploads.write' } };
     if (postAddTagsPath.test(pathname)) return { kind: 'allow', route: { access: 'core-write', operation: 'add-post-tags', requiredScope: 'core.library.write' } };
+    if (postFavoritePath.test(pathname)) return { kind: 'allow', route: { access: 'core-write', operation: 'set-post-favorite', requiredScope: 'core.library.write' } };
+    if (postSoftDeletePath.test(pathname)) return { kind: 'allow', route: { access: 'core-write', operation: 'soft-delete-post', requiredScope: 'core.library.write' } };
+    if (pathname === '/core/v1/pools') return { kind: 'allow', route: { access: 'core-write', operation: 'create-pool', requiredScope: 'core.library.write' } };
+    if (pathname === '/core/v1/smart-collections') return { kind: 'allow', route: { access: 'core-write', operation: 'create-smart-collection', requiredScope: 'core.library.write' } };
+    if (trashRestorePath.test(pathname)) return { kind: 'allow', route: { access: 'core-write', operation: 'restore-trash', requiredScope: 'core.library.write' } };
     if (pathname === '/core/v1/resources') return { kind: 'allow', route: { access: 'core-write', operation: 'create-resource', requiredScope: 'core.registry.write' } };
     if (revisionsPath.test(pathname)) return { kind: 'allow', route: { access: 'core-write', operation: 'create-revision', requiredScope: 'core.registry.write' } };
     if (activationPath.test(pathname)) return { kind: 'allow', route: { access: 'core-write', operation: 'activate-resource', requiredScope: 'core.registry.write' } };
@@ -121,6 +157,12 @@ export function classifyCoreRoute(method: string, pathname: string): CoreRouteDe
   if (method === 'PATCH' && resourcePath.test(pathname)) {
     return { kind: 'allow', route: { access: 'core-write', operation: 'update-resource', requiredScope: 'core.registry.write' } };
   }
+  if (method === 'PATCH' && poolPath.test(pathname)) {
+    return { kind: 'allow', route: { access: 'core-write', operation: 'update-pool', requiredScope: 'core.library.write' } };
+  }
+  if (method === 'PATCH' && smartCollectionPath.test(pathname)) {
+    return { kind: 'allow', route: { access: 'core-write', operation: 'update-smart-collection', requiredScope: 'core.library.write' } };
+  }
   if (method === 'PATCH' && permissionsPath.test(pathname)) {
     return { kind: 'allow', route: { access: 'core-write', operation: 'patch-permissions', requiredScope: 'core.registry.write' } };
   }
@@ -131,7 +173,7 @@ export function classifyCoreRoute(method: string, pathname: string): CoreRouteDe
 }
 
 export function validateCoreQuery(route: CoreRoute, query: string): boolean {
-  if (!query) return true;
+  if (!query) return route.operation !== 'get-impact';
   const params = new URLSearchParams(query);
   for (const key of params.keys()) {
     if (params.getAll(key).length !== 1) return false;
@@ -200,6 +242,26 @@ export function validateCoreQuery(route: CoreRoute, query: string): boolean {
     }
     return true;
   }
+  if (route.operation === 'get-impact') {
+    const action = params.get('action');
+    if (action === 'activate' && !params.has('revision_id')) return false;
+    if (!action || !['archive', 'pause', 'resume', 'activate'].includes(action)) return false;
+    for (const [key, value] of params.entries()) {
+      if (key === 'action') continue;
+      if (key === 'revision_id' && /^[1-9][0-9]{0,15}$/.test(value) && Number.isSafeInteger(Number(value))) continue;
+      return false;
+    }
+    return true;
+  }
+  if (route.operation === 'list-pools' || route.operation === 'list-smart-collections' || route.operation === 'list-trash') {
+    for (const [key, value] of params.entries()) {
+      if (key === 'limit' && /^(?:[1-9]|[1-9][0-9]|100)$/.test(value)) continue;
+      if (key === 'cursor' && /^[a-zA-Z0-9._-]{1,512}$/.test(value)) continue;
+      if (key === 'q' && value.length <= 100 && !/[\u0000-\u001f\u007f]/.test(value) && route.operation !== 'list-trash') continue;
+      return false;
+    }
+    return true;
+  }
   if (route.operation === 'list-posts' || route.operation === 'list-tags') {
     for (const [key, value] of params.entries()) {
       if (key === 'limit' && !/^[1-9][0-9]{0,2}$/.test(value)) return false;
@@ -208,6 +270,9 @@ export function validateCoreQuery(route: CoreRoute, query: string): boolean {
       if ((key === 'tags' || key === 'q') && (value.length > 256 || /[\u0000-\u001f\u007f]/.test(value))) return false;
       if (route.operation === 'list-posts' && key === 'sort' && ['newest', 'oldest'].includes(value)) continue;
       if (route.operation === 'list-posts' && key === 'collection' && value === 'favorites') continue;
+      if (route.operation === 'list-posts' && key === 'match' && ['exact', 'contains'].includes(value)) continue;
+      if (route.operation === 'list-posts' && key === 'exclude' && value.length <= 256 && !/[\u0000-\u001f\u007f]/.test(value)) continue;
+      if (route.operation === 'list-posts' && (key === 'min_width' || key === 'min_height') && /^[1-9][0-9]{0,5}$/.test(value) && Number(value) <= 100000) continue;
       if (!['limit', 'after', 'rating', 'tags', 'q'].includes(key)) return false;
     }
     return true;

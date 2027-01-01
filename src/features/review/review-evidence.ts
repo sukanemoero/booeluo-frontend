@@ -30,7 +30,7 @@ export async function readReviewEvidence(item:ReviewItem,graph:GraphAPI|null,ass
 }
 export function sameReviewItem(a:ReviewItem,b:ReviewItem):boolean {
   // Keep exact review target and evidence; do not treat a stale open item as a new intent.
-  return a.id===b.id&&a.kind===b.kind&&a.state===b.state&&a.nodeA===b.nodeA&&a.nodeB===b.nodeB&&a.assetId===b.assetId&&a.revision===b.revision&&a.createdAt===b.createdAt&&JSON.stringify(a.payload)===JSON.stringify(b.payload);
+  return a.id===b.id&&a.evidenceVersion===b.evidenceVersion&&a.kind===b.kind&&a.state===b.state&&a.nodeA===b.nodeA&&a.nodeB===b.nodeB&&a.assetId===b.assetId&&a.revision===b.revision&&a.createdAt===b.createdAt&&JSON.stringify(a.payload)===JSON.stringify(b.payload);
 }
 export function validReviewNote(value:string):boolean{
   const note=value.trim();
