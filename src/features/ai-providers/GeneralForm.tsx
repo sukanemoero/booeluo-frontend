@@ -65,9 +65,19 @@ export function GeneralForm({
   children?: React.ReactNode;
 }) {
   const [exported, setExported] = useState<string | null>(null);
+  const [endpointBlurred, setEndpointBlurred] = useState(false);
   const meta = KIND_META[kind];
   const canonical = draft.canonical;
   const isHttp = canonical.protocol === 'http-json';
+  // Only normal-mode presentation changes. All diagnostics still gate saving.
+  const connectionDiagnostics = draft.diagnostics.filter(d => d.path !== '/endpoint');
+  const endpointIssue = draft.diagnostics.find(d => d.path === '/endpoint');
+  const emptyEndpoint = !canonical.endpoint;
+  const showEndpointIssue = endpointIssue && (!emptyEndpoint || endpointBlurred || readOnly);
+  const endpointMessage = emptyEndpoint ? '請填寫 Endpoint URL。'
+    : endpointIssue?.code === 'protocol_mismatch' ? '網址開頭必須與所選的傳輸設定相符。'
+    : endpointIssue?.code === 'insecure_http' ? 'HTTP 僅限政策允許的本機回送位址。'
+    : '請填寫完整的 HTTP(S) 網址，勿包含帳密、查詢參數或片段。';
 
   const handleMode = (nextMode: EditorMode) => {
     const res = switchEditorMode(draft, nextMode);
@@ -304,9 +314,13 @@ export function GeneralForm({
                   </select>
                 </div>
                 <div className="ai-field full">
-                  <label htmlFor="ai-conn-endpoint">Endpoint URL</label>
+                  <label htmlFor="ai-conn-endpoint">Endpoint URL（必填）</label>
                   <input
                     id="ai-conn-endpoint"
+                    aria-required="true"
+                    aria-invalid={Boolean(showEndpointIssue)}
+                    aria-describedby="ai-endpoint-hint"
+                    onBlur={() => setEndpointBlurred(true)}
                     className="ai-input"
                     type="url"
                     spellCheck={false}
@@ -315,7 +329,11 @@ export function GeneralForm({
                     value={typeof canonical.endpoint === 'string' ? canonical.endpoint : ''}
                     onChange={e => setField('endpoint', e.target.value || undefined)}
                   />
-                  <div className="ai-hint">{canonical.dialect === 'ollama_native' ? 'Ollama Native 請填寫伺服器基礎網址，系統自動呼叫 /api/chat 或 /api/embed。' : '請填寫完整 HTTP(S) 基礎網址，例如 https://api.openai.com/v1。'}</div>
+                  <div id="ai-endpoint-hint" aria-live="polite" className={showEndpointIssue ? 'ai-field-error' : 'ai-hint'}>
+                    {showEndpointIssue ? endpointMessage : canonical.dialect === 'ollama_native'
+                      ? 'Ollama Native 請填寫伺服器基礎網址，系統自動呼叫 /api/chat 或 /api/embed。'
+                      : '請填寫完整 HTTP(S) 基礎網址，例如 https://api.openai.com/v1。'}
+                  </div>
                 </div>
                 <div className="ai-field">
                   <label htmlFor="ai-conn-auth">驗證方式</label>
@@ -377,12 +395,12 @@ export function GeneralForm({
                   </select>
                 </div>
               </div>
-              {draft.diagnostics.length > 0 && (
+              {connectionDiagnostics.length > 0 && (
                 <div className="ai-callout error" role="alert" style={{ marginTop: 16, marginBottom: 0 }}>
                   <Icon name="alert" />
                   <div>
                     <ul style={{ listStyle: 'disc', paddingLeft: 18 }}>
-                      {draft.diagnostics.map((d, i) => (
+                      {connectionDiagnostics.map((d, i) => (
                         <li key={`${d.code}-${d.path}-${i}`} className="small">
                           <code>{d.path}</code>: {d.message}
                         </li>

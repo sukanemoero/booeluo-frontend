@@ -186,12 +186,12 @@ export function RuntimeStatusPanel({ api, resource, compact = false }: { api: Co
   }
 
   if (compact) {
-    return <div ref={row}>
+    return <div ref={row} className="ai-runtime-compact">
       {matching ? <span className="small" data-stale={snapshot?.error ? 'true' : 'false'}>
         {snapshot?.error ? '更新失敗，上次結果：' : ''}{summary(matching)}{checking ? '（更新中…）' : ''}
         <small className="muted" style={{ display: 'block' }}>{time(matching.checkedAt)}</small>
       </span> : checking ? <span className="small muted">查證中…</span> :
-        snapshot?.error ? <span className="small muted">{snapshot.error.message}</span> : null}
+        snapshot?.error ? <span className="small muted">{snapshot.error.code==='forbidden'||snapshot.error.code==='unauthenticated'?snapshot.error.message:'尚無法確認，請重試'}</span> : <span className="small muted">尚未查證</span>}
       <button type="button" className="button small-button" disabled={checking} onClick={refresh}>
         {matching ? '更新' : '查狀態'}
       </button>
@@ -304,7 +304,7 @@ export function RuntimeStatusPanel({ api, resource, compact = false }: { api: Co
     )}
     {accountId && budgetAccess === 'denied' && matching?.budget === 'missing' && (
       <p className="small muted" style={{ marginTop: 12 }}>
-        預算帳戶 <code>{accountId}</code> 尚未設定；您目前沒有 Backend 管理員權限（403），請由操作員配置。
+        預算帳戶 <code>{accountId}</code> 尚未設定；請確認登入狀態與預算管理權限，請由操作員配置。
       </p>
     )}
     {accountId && budgetAccess === 'unavailable' && (

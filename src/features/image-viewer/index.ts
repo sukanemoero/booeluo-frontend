@@ -4,7 +4,9 @@ import type { ContentRatingSummary } from '../../core/content-rating.ts';
 /** An authorized, revision-checked read projection, not a media grant. */
 export type ViewerImage = Readonly<{
   key: string; title: string; sample: string | null; preview: string | null; original?: string | null;
-  rating: ContentRatingSummary | null; post: PostRef | null; asset: AssetRef | null;
+  rating: ContentRatingSummary | null;
+  nativeRating?: 'safe' | 'questionable' | 'explicit' | 'unknown' | null;
+  post: PostRef | null; asset: AssetRef | null;
   details: readonly (readonly [string,string])[]; tags: readonly string[];
   caption: string | null; status?: string | null;
   requireRating?: boolean;
@@ -16,10 +18,15 @@ export type ViewerCollection = ViewerPage & Readonly<{
   loadPage?: (cursor: string, signal: AbortSignal) => Promise<ViewerPage>;
 }>;
 export type ViewerRatingMode = 'show' | 'conceal_high' | 'conceal_unrated';
-export function viewerConcealed(image: Pick<ViewerImage,'rating'|'requireRating'>, mode: ViewerRatingMode): boolean {
+export function viewerConcealed(image: Pick<ViewerImage,'rating'|'requireRating'|'nativeRating'>, mode: ViewerRatingMode): boolean {
   if (mode === 'show') return false;
-  if (!image.rating || image.rating.analysisState !== 'succeeded') return mode === 'conceal_unrated' || image.requireRating === true;
-  return image.rating.rating === 'questionable' || image.rating.rating === 'explicit';
+  const ai = image.rating && image.rating.analysisState === 'succeeded' ? image.rating.rating : null;
+  const signals = [image.nativeRating ?? null, ai];
+  if (signals.some(x => x === 'questionable' || x === 'explicit')) return true;
+  if (mode === 'conceal_unrated' || image.requireRating === true) {
+    return !signals.some(x => x === 'safe' || x === 'general' || x === 'sensitive');
+  }
+  return false;
 }
 /** Stable ordered union, by candidate identity rather than asset or Post ID. */
 export function extendViewerPage(existing: ViewerPage, incoming: ViewerPage, direction: -1|1): ViewerPage {

@@ -4,7 +4,9 @@ import { createUploadTransport } from '../infrastructure/http/upload.ts';
 import { createEventStreamTransport } from '../infrastructure/http/events.ts';
 import { createRecoveryAPI } from '../features/image-recovery/index.ts';
 import { createCredentialsAPI } from '../infrastructure/http/credentials.ts';
-import { createHttpClient, type AuthTransportOptions } from '../infrastructure/http/client.ts';
+import {mapUxFeatures,mapBuildInfo} from '../features/core-registry/index.ts';
+import {createBackendUxExtensionsAPI,createCoreLibraryExtensionsAPI} from '../features/library/index.ts';
+import { record, createHttpClient, type AuthTransportOptions } from '../infrastructure/http/client.ts';
 import { AuthController, createAccountAPI, createLiveAuthSessionAPI, createCoreAccountNameReader } from '../features/auth/index.ts';
 import { createLiveCoreRegistryAPI } from '../features/core-registry/index.ts';
 import { createConnectionAPI } from '../features/connection/index.ts';
@@ -65,6 +67,10 @@ export function createScope(config: RuntimeConfig) {
     },
     accounts: http && bffAuth && library.corePosts ? createAccountAPI(http) : null,
     accountName: http && bffAuth && library.corePosts ? createCoreAccountNameReader(http) : null,
+    coreExtras: http && library.corePosts ? createCoreLibraryExtensionsAPI(http) : null,
+    backendExtras: http ? createBackendUxExtensionsAPI(http) : null,
+    backendBuildInfo: http ? async(signal:AbortSignal)=>mapBuildInfo(await http.get('/v1/build-info',undefined,{signal})):null,
+    backendFeatures: http ? async(signal:AbortSignal)=>mapUxFeatures(record(await http.get('/v1/capabilities',undefined,{signal})).ux_features) : null,
     config, auth, coreRegistry, credentials, status, queue, deferred, capabilities,
     adminWrites: async () => { if(!http)return false; const v=await http.get('/v1/frontend/diagnostics'); return !!v && typeof v==='object' && 'admin_writes_enabled' in v && v.admin_writes_enabled===true; },
     recovery, analysisBatch,

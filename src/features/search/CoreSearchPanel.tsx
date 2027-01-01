@@ -10,13 +10,16 @@ import {
   searchPlan, searchRequest, type SearchDraft, type SearchPlan,
 } from './core-search-plan.ts';
 
-type SearchProps = { coreRegistry: CoreRegistryAPI; personalSession: string | null; limit: number };
+import { CheckedPreview } from '../library/ui.ts';
+import { concealContentRating, type LibraryAPI,type ContentRatingDisplay } from '../library/index.ts';
+type PreviewProps={library:LibraryAPI|undefined;ratingDisplay:ContentRatingDisplay;seed:string};
+type SearchProps = PreviewProps & { coreRegistry: CoreRegistryAPI; personalSession: string | null; limit: number };
 
 export function CoreSearchPanel(props: SearchProps) {
   return <ProfilePicker key={props.personalSession ?? 'anonymous'} {...props} />;
 }
 
-function ProfilePicker({ coreRegistry, personalSession, limit }: SearchProps) {
+function ProfilePicker({ coreRegistry, personalSession, limit,...preview }: SearchProps) {
   const [choice, setChoice] = useState<string | null>(null);
   const [trail, setTrail] = useState<readonly string[]>([]);
   const after = trail.at(-1);
@@ -80,40 +83,63 @@ function ProfilePicker({ coreRegistry, personalSession, limit }: SearchProps) {
     {pin && page && !saved && !selected && <Notice>本頁沒有與個人預設相符的版本，請換頁或重新選擇。</Notice>}
     {selected && !plan && <p role="status">{revision.checking ? '正在確認搜尋設定…' :
       '無法確認此版本的查詢設定或模型綁定，請重新整理或檢查 Profile。'}</p>}
-    {plan && <SearchForm key={plan.resource + '/' + plan.revision} coreRegistry={coreRegistry} plan={plan} />}
+    {plan && <SearchForm key={plan.resource + '/' + plan.revision} coreRegistry={coreRegistry} plan={plan} {...preview} />}
   </section>;
 }
 
 // Remount on every version or identity change. Never reuse a previous query's approval or results.
-function SearchForm({ coreRegistry, plan }: { coreRegistry: CoreRegistryAPI; plan: SearchPlan }) {
-  const [draft, setDraft] = useState(() => initialSearchDraft(plan));
+function SearchForm({ coreRegistry, plan, library, ratingDisplay, seed }: PreviewProps & { coreRegistry: CoreRegistryAPI; plan: SearchPlan }) {
+  const [draft, setDraft] = useState(() => seed?editSearchDraft(initialSearchDraft(plan),{mode:'stored_vector',post:seed}):initialSearchDraft(plan));
+  const [sourceReady,ready]=useState(false);
+  const needsSource=draft.mode!=='text_query';
+  const validSource=/^[1-9][0-9]{0,14}$/.test(draft.post.trim());
+  const [epoch,bump]=useState(0);
+  useEffect(()=>{
+    const reset=()=>{ready(false);bump(i=>i+1);setDraft(prev=>editSearchDraft(prev,{}));};
+    window.addEventListener('focus',reset);
+    return ()=>window.removeEventListener('focus',reset);
+  },[]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<CoreSearchResponse | null>(null);
+  const [lastQuerySummary, setLastQuerySummary] = useState<string | null>(null);
   const pending = useRef<AbortController | null>(null);
   useEffect(() => () => { pending.current?.abort(); pending.current = null; }, [coreRegistry]);
 
   function edit(change: Partial<Omit<SearchDraft, 'textApproved' | 'imageApproved' | 'rerankApproved'>>) {
+    if(change.post!==undefined||change.mode!==undefined){ready(false);bump(i=>i+1);}
     setDraft(prev => editSearchDraft(prev, change));
-    setResult(null);
     setError(null);
   }
 
   async function runSearch() {
     if (pending.current || !coreRegistry.runCoreSearch) return;
+    if(needsSource&&(!validSource||!sourceReady||!library))return;
     const payload = searchRequest(plan, draft);
-    setResult(null);
     if (typeof payload === 'string') { setError(payload); return; }
+    const summary = draft.mode === 'text_query'
+      ? `文字：「${draft.query.trim().slice(0, 60)}」`
+      : `${draft.mode === 'image_query' ? '以圖推論' : '已儲存向量'}：Post #${draft.post.trim()}`;
     const ctrl = new AbortController();
     pending.current = ctrl;
     setBusy(true);
     setError(null);
     setDraft(prev => editSearchDraft(prev, {}));
     try {
+      if(needsSource&&library){
+        const post=await library.getPost({instanceId:'core',postId:draft.post.trim()},{signal:ctrl.signal});
+        if(pending.current!==ctrl)return;
+        if(post.ref.postId!==draft.post.trim()||post.status==='deleted'||concealContentRating(post.nsfw,ratingDisplay,post.rating)){
+          ready(false);bump(i=>i+1);setError('來源圖片已變更，請重新選擇。');return;
+        }
+      }
       const res = await coreRegistry.runCoreSearch(payload, { signal: ctrl.signal });
-      if (pending.current === ctrl) setResult(res);
+      if (pending.current === ctrl) {
+        setResult(res);
+        setLastQuerySummary(summary);
+      }
     } catch (e) {
-      if (pending.current === ctrl) setError(safeError(e).message);
+      if (pending.current === ctrl){setError(safeError(e).message);if(needsSource){ready(false);bump(i=>i+1);}}
     } finally {
       if (pending.current === ctrl) { pending.current = null; setBusy(false); }
     }
@@ -149,6 +175,7 @@ function SearchForm({ coreRegistry, plan }: { coreRegistry: CoreRegistryAPI; pla
         </label>
       )}
 
+      {needsSource&&validSource&&library&&<CheckedPreview api={library} id={draft.post.trim()} key={draft.post+':'+epoch} mode={ratingDisplay} onReady={ready}/>}
       <div className="search-fields">
         <label className="checkbox-label">
           <input type="checkbox" checked={draft.rerank} disabled={busy || plan.rerank !== 'optional'} onChange={e => edit({ rerank: e.target.checked })} />
@@ -185,7 +212,7 @@ function SearchForm({ coreRegistry, plan }: { coreRegistry: CoreRegistryAPI; pla
         同意本次將{draft.mode === 'text_query' ? '查詢文字' : '來源圖片標籤及分級'}與候選圖片的標籤、分級、摘要或圖片 ID 傳送給重排服務，可能產生費用。
       </label>}
       <div className="button-row">
-        <button type="submit" className="button primary" disabled={busy || approvalPending}>
+        <button type="submit" className="button primary" disabled={busy || approvalPending || (needsSource&&!sourceReady)}>
           <Icon name="search" />{busy ? '搜尋中…' : '執行 Core 搜尋'}
         </button>
       </div>
@@ -194,6 +221,7 @@ function SearchForm({ coreRegistry, plan }: { coreRegistry: CoreRegistryAPI; pla
     {error && <p role="alert" className="search-warning search-message" style={{ marginTop: 12 }}>{error}</p>}
 
     {result && <div style={{ marginTop: 16 }}>
+      {lastQuerySummary && <p className="small"><strong>目前顯示結果的查詢條件：</strong>{lastQuerySummary}（修改上方草稿不會改變下方結果，需重新送出才更新）</p>}
       <p className="small muted">
         Profile #{result.profileResourceId} (rev #{result.profileRevisionId}) · 模式 <code>{result.mode}</code> · 表示 <code>{result.representation}</code> · 共 {result.hits.length} 筆（掃描 {result.stages.candidatesScanned} / 授權 {result.stages.candidatesAuthorized}）
         {!result.vectorSpaceCompatible && ' · 向量空間不相容'}
@@ -205,8 +233,9 @@ function SearchForm({ coreRegistry, plan }: { coreRegistry: CoreRegistryAPI; pla
         <Notice>找不到符合條件且您有權檢視的圖片。</Notice>
       ) : (
         <ul className="search-core-results" style={{ display: 'grid', gap: 8, marginTop: 10 }}>
-          {result.hits.map(hit => (
+          {result.hits.map((hit,index) => (
             <li key={`${hit.postId}-${hit.rank}`} className="panel panel-body" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+              {library&&index<10&&<CheckedPreview key={epoch} api={library} id={String(hit.postId)} mode={ratingDisplay}/>}
               <div>
                 <strong>#{hit.rank} · Post #{hit.postId}</strong>
                 <div className="small muted">

@@ -22,6 +22,8 @@ try {
   const posts=[post(1,explicit),post(2,rating('general','not_started','not_started')),post(3,rating('sensitive','succeeded','skipped')),
     post(4,null),post(5,general,{rating:'e'}),post(6,rating('questionable','succeeded','succeeded')),
     post(7,rating('general','failed','not_started')),post(8,{...general,schema_version:2}),post(9,explicit,{media_restricted:'quarantined'})];
+  // #2 has neither a usable AI grade nor a native grade. #4, #7 and #8 are native S.
+  posts[1].rating=null;
   const pixel=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3iUAAAAASUVORK5CYII=','base64');
   let holdSample=null,holdPosts=null;
   await page.route('**/*', async route=>{
@@ -80,13 +82,15 @@ try {
   assert.equal(await selector.inputValue(),'conceal_high');
   await cards.nth(0).getByTestId('concealed-media').waitFor();
   await cards.nth(5).getByTestId('concealed-media').waitFor();
-  assert.equal(await cards.locator('img').count(),6);
-  // A native Explicit rating cannot overwrite a successful AI General grade.
-  assert.equal(await cards.nth(4).locator('img').count(),1);
+  assert.equal(await cards.locator('img').count(),5);
+  // Native E still blocks media even though the independent AI badge reports General.
+  assert.equal(await cards.nth(4).locator('img').count(),0);
+  assert.equal(await cards.nth(4).getByTestId('concealed-media').count(),1);
   await selector.selectOption('conceal_unrated');
-  await cards.nth(7).getByTestId('concealed-media').waitFor();
+  await cards.nth(1).getByTestId('concealed-media').waitFor();
   assert.equal(await cards.count(),9);
-  assert.equal(await cards.locator('img').count(),2);
+  assert.equal(await cards.locator('img').count(),4);
+  for(const i of [2,3,6,7])assert.equal(await cards.nth(i).locator('img').count(),1);
   assert.deepEqual(await cards.evaluateAll(nodes=>nodes.map(node=>node.getAttribute('href'))),order);
   await cards.nth(0).click();
   const viewer=page.getByRole('dialog',{name:'圖片瀏覽器'});
@@ -149,7 +153,7 @@ try {
   await selector.selectOption('conceal_high');
   await cards.nth(0).getByTestId('concealed-media').waitFor();
   assert.equal(await cards.count(),9);
-  assert.equal(await cards.locator('img').count(),6);
+  assert.equal(await cards.locator('img').count(),5);
   await page.goto(new URL('/posts/demo/9',origin).href);
   await media.getByText('沒有可讀取的授權圖片',{exact:true}).waitFor();
   assert.equal(await media.locator('img').count(),0);

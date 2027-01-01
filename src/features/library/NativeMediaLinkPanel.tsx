@@ -2,13 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PostRef } from '../../core/contracts.ts';
 import { safeError } from '../../core/errors.ts';
 import { useRefreshingRequest } from '../../shared/use-request.ts';
-import type { LibraryAPI } from './contract.ts';
+import {AdoptTags} from './LibraryTools.tsx';
+import type { LibraryAPI,Post } from './contract.ts';
 import { StepRepairPanel } from '../image-recovery/ui.ts';
 import { NativeSimilarityPanel } from './NativeSimilarityPanel.tsx';
 import { SnapshotUnderstanding } from '../analysis/snapshot/ui.ts';
 import { TagChips } from '../../shared/ui/TagChips.tsx';
 
-export function NativeMediaLinkPanel({api,refId}:{api:LibraryAPI;refId:PostRef}){
+export function NativeMediaLinkPanel({api,refId,canWrite,post,reload}:{api:LibraryAPI;refId:PostRef;canWrite:boolean;post:Post;reload:()=>void}){
   const {instanceId,postId}=refId;
   const read=useRefreshingRequest(useCallback((signal:AbortSignal)=>api.getNativeMediaLink!({instanceId,postId},{signal}),[api,instanceId,postId]));
   const [busy,setBusy]=useState(false),[processing,setProcessing]=useState(false),[confirmed,setConfirmed]=useState(false);
@@ -50,7 +51,7 @@ export function NativeMediaLinkPanel({api,refId}:{api:LibraryAPI;refId:PostRef})
         {read.data.state==='linked'?<>
           <p role="status">已連結原生媒體 · Revision {read.data.assetRevision}</p>
           <p className="small muted">Asset ID：<code style={{overflowWrap:'anywhere'}}>{read.data.assetId}</code></p>
-        </>:<button type="button" className="button small-button" disabled={busy} onClick={()=>void link()}>{busy?'連結中…':'連結分析資產'}</button>}
+        </>:<><p role="status">圖片已儲存，尚未分析</p><button type="button" className="button small-button" disabled={busy} onClick={()=>void link()}>{busy?'連結中…':'連結分析資產'}</button></>}
         <p className="muted small">原圖仍由 Core 儲存。連結不會重新上傳、啟動 AI、授予外傳權限或消耗預算。</p>
         {read.data.state==='linked'&&<>
           {!read.data.analysisReady&&<p role="status">原生媒體執行尚未取得可用契約。</p>}
@@ -66,6 +67,7 @@ export function NativeMediaLinkPanel({api,refId}:{api:LibraryAPI;refId:PostRef})
           {api.nativeSimilar&&<NativeSimilarityPanel key={read.data.assetId+':'+read.data.generation} api={api} refId={refId}/>}
           {read.data.snapshot?.content&&<section className="inspector-stack" aria-label="原生圖片分析結果">
             <h3>分析結果 · Snapshot {read.data.snapshot.version}</h3>
+            {canWrite&&!read.checking&&<AdoptTags key={read.data.snapshot.id+':'+read.data.snapshot.version} api={api} post={post} version={read.data.snapshot.id+':'+read.data.snapshot.version} tags={(read.data.snapshot.content.tags??[]).map(t=>t.tag)} reload={reload}/>}
             <SnapshotUnderstanding content={read.data.snapshot.content} view="overview"/>
             {!!read.data.snapshot.content.tags?.length&&<><h4>採用的標籤</h4><TagChips tags={read.data.snapshot.content.tags.map(t=>t.tag)}/></>}
             <p className="small muted">已保存的模型分析快照。完成後可重新查證取得最新成果，不會自動寫回 Core 標籤。</p>

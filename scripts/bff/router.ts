@@ -518,7 +518,7 @@ export function createMultiServiceBff(
     if (!route) { fail(res, 404, 'gateway_route_not_allowed'); return; }
     // In integrated mode (OIDC configured), authoritative service permissions + CSRF
     // replace the legacy global web_admin_writes switch.
-    if (!oidc && (route.access === 'admin' || route.operation === 'post-soft-delete' || route.operation === 'deletion-intent') && method !== 'GET' && method !== 'HEAD' && !config.adminWritesEnabled) {
+    if (!oidc && (route.access === 'admin' || route.operation === 'resolve-duplicate' || route.operation === 'post-soft-delete' || route.operation === 'deletion-intent') && method !== 'GET' && method !== 'HEAD' && !config.adminWritesEnabled) {
       fail(res, 403, 'admin_writes_disabled');
       return;
     }
@@ -547,7 +547,9 @@ export function createMultiServiceBff(
     }
     const credentialRoute = pathname.startsWith('/v1/credentials/');
     const snapshotRoute = /^\/v1\/jobs\/[^/]+\/execution-snapshot$/.test(pathname);
-    const requiresCore = credentialRoute || snapshotRoute ||
+    const libraryDelegation = !!config.core && (route.operation === 'job-attention' ||
+      route.operation === 'duplicates' || route.operation === 'resolve-duplicate');
+    const requiresCore = libraryDelegation || credentialRoute || snapshotRoute ||
       route.operation === 'profile-apply' || route.operation === 'step-retry' || route.operation === 'native-media-link' ||
       route.operation === 'core-runtime-status' || route.operation === 'core-runtime-probe' ||
       route.operation === 'native-similar' || route.operation === 'core-search' || route.operation === 'core-graph';
@@ -562,11 +564,11 @@ export function createMultiServiceBff(
         return;
       }
       const extraHeaders: Record<string, string> = { ...body.headers };
-      if (route.operation === 'profile-apply' || route.operation === 'step-retry' || route.operation === 'native-media-link' || route.operation === 'core-runtime-status' || route.operation === 'core-runtime-probe' || route.operation === 'native-similar' || route.operation === 'core-search' || route.operation === 'core-graph') {
+      if (libraryDelegation || route.operation === 'profile-apply' || route.operation === 'step-retry' || route.operation === 'native-media-link' || route.operation === 'core-runtime-status' || route.operation === 'core-runtime-probe' || route.operation === 'native-similar' || route.operation === 'core-search' || route.operation === 'core-graph') {
         const coreTok = store.getServiceToken(activeSession, 'core');
         if (!coreTok) { fail(res, 401, 'core_token_unavailable'); return; }
-        const coreScope = route.operation === 'native-media-link' ? 'core.library.read' : 'core.registry.use';
-        const readRoute = ((route.operation === 'native-media-link' || route.operation === 'core-runtime-status') && method === 'GET') || route.operation === 'native-similar' || route.operation === 'core-search' || route.operation === 'core-graph';
+        const coreScope = libraryDelegation || route.operation === 'native-media-link' ? 'core.library.read' : 'core.registry.use';
+        const readRoute = (libraryDelegation && method === 'GET') || ((route.operation === 'native-media-link' || route.operation === 'core-runtime-status') && method === 'GET') || route.operation === 'native-similar' || route.operation === 'core-search' || route.operation === 'core-graph';
         const backendAllowed = token.scopes.includes('backend.jobs.write') || (readRoute && token.scopes.includes('backend.jobs.read'));
         const needsLibraryRead = route.operation === 'native-similar' || route.operation === 'core-search' || route.operation === 'core-graph';
         if (!coreTok.scopes.includes(coreScope) || (needsLibraryRead && !coreTok.scopes.includes('core.library.read')) || !backendAllowed) {

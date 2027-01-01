@@ -37,12 +37,12 @@ export function PersonalAnalysisProfilePanel({api}:{api:CoreRegistryAPI}){
   return <section className="panel settings-panel" aria-label="個人預設 AI Profile">
     <h2>個人預設 AI Profile</h2>
     <p className="muted small">儲存在 Core 個人帳號。只預先選擇圖片分析的 Profile 修訂，不會啟動工作、修改全域設定或核准圖片外傳。</p>
-    {pref.checking?<p role="status">查證個人預設…</p>:pref.phase==='error'?<p role="alert">{pref.error.message}</p>:current&&<>
+    {pref.checking?<p role="status">查證個人預設…</p>:pref.phase==='error'?<p role="alert">{pref.error.code==='unavailable'?'無法讀取預設，請稍後重新查證。':pref.error.message}</p>:current&&<>
       <p role="status">{current.state==='ready'?current.profile.name+' · Revision '+current.profile.revisionId:
         current.state==='unset'?'尚未設定':current.state==='stale'?'原預設的 Active Revision 已變更，請重新選擇。':'原預設已不可使用，請重新選擇或清除。'}</p>
       {current.state!=='unset'&&<button type="button" className="button small-button" disabled={busy} onClick={()=>void save(null)}>清除個人預設</button>}
     </>}
-    {rows.checking?<p role="status">讀取 Active Profiles…</p>:rows.phase==='error'?<p role="alert">{rows.error.message}</p>:page&&<>
+    {rows.checking?<p role="status">讀取 Active Profiles…</p>:rows.phase==='error'?<p role="alert">{rows.error.code==='unavailable'?'可用版本清單暫時無法讀取。':rows.error.message}</p>:page&&<>
       <label>選擇 Active Profile
         <select value={selectedId} disabled={busy||!current} onChange={e=>setChoice(e.target.value)}>
           <option value="">請選擇</option>

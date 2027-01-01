@@ -7,3 +7,7 @@ export * from './favorited-by.ts';
 export * from './capabilities.ts';
 
 export * from './deletion.ts';
+export * from './tag-adoption.ts';
+export * from './extensions.ts';
+
+export {concealContentRating} from './content-rating.ts';

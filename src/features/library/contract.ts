@@ -16,7 +16,7 @@ export type ContentRatingDisplayProps = Readonly<{
 }>;
 export type EditOperation = Readonly<{ supported: boolean; reason: string | null; concurrency: string | null }>;
 export type PostSort = 'newest' | 'oldest' | 'score' | 'score_asc' | 'mpixels' | 'mpixels_asc' | 'landscape' | 'portrait' | 'change' | 'change_desc' | 'random';
-export type MetadataEdit = Readonly<{ expectedChange: number; addTags: readonly string[]; removeTags: readonly string[]; source?: string; rating?: 'safe' | 'questionable' | 'explicit' }>;
+export type MetadataEdit = Readonly<{ expectedChange?: number | null; expectedTagDigest?: string | null; idempotencyKey?: string; addTags: readonly string[]; removeTags: readonly string[]; source?: string; rating?: 'safe' | 'questionable' | 'explicit' }>;
 export type Post = Readonly<{
   ref: PostRef;
   asset: AssetRef | null;
@@ -31,8 +31,10 @@ export type Post = Readonly<{
   createdAt: string | null;
   thumbnail: MediaRef | null;
   change?: number | null;
+  tagDigest?: string | null;
   status?: string | null;
   score?: number | null;
+  isFavorite?: boolean | null;
   tagTypes?: Readonly<Record<string, string>>;
   edits?: Readonly<Record<string, EditOperation>>;
   /** Authorized server routes, not a claim that a native Booru post passed the upload scanner. */
@@ -42,10 +44,16 @@ export type PostQuery = PageRequest & Readonly<{
   tags: string;
   sort: PostSort;
   collection?: 'favorites';
+  rating?: 's' | 'q' | 'e';
+  match?: 'exact' | 'contains';
+  exclude?: string;
+  minWidth?: number;
+  minHeight?: number;
 }>;
 export type Tag = Readonly<{
   name: string;
   kind: string;
+  aliases?: readonly string[];
   postCount: number | null;
 }>;
 export type Pool = Readonly<{

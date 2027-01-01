@@ -1,3 +1,4 @@
+import { ImpactNotice } from './ImpactNotice.tsx';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Icon } from '../../shared/ui/Icon.tsx';
 import { computeDiff } from '../../shared/config-editor/state.ts';
@@ -97,6 +98,7 @@ export function RevisionsTab({
       setArchiveOpen(false);
       onArchived(archived);
     } catch (err) {
+      setArchiveOpen(false);
       setActionError(errorMessage(err, '封存失敗，請確認 delete 權限或重新載入最新狀態。'));
     } finally {
       setArchiving(false);
@@ -253,14 +255,7 @@ export function RevisionsTab({
         </div>
         <div className="ai-dialog-foot">
           <button type="button" className="button" onClick={() => setArchiveOpen(false)}>取消</button>
-          <button
-            type="button"
-            className="button ai-btn-danger"
-            disabled={dirty || blocked || archiving || archiveConfirmName.trim() !== resource.name}
-            onClick={() => void handleArchive()}
-          >
-            {archiving ? '封存中…' : '確認封存'}
-          </button>
+          {archiveOpen&&<ImpactNotice key={resource.id+':'+resource.generation} api={api} target={resource} disabled={dirty||blocked||archiving||archiveConfirmName.trim()!==resource.name} onConfirm={()=>void handleArchive()}/>}
         </div>
       </dialog>
     </div>

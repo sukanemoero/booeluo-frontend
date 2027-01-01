@@ -22,6 +22,16 @@
   transition-delay: var(--motion-none);
 }
 
+/* Keep the toggle rotation and its shared hover/press feedback together. */
+.sidebar-collapse-btn {
+  transition-property: transform, background-color, border-color, color;
+  transition-duration: var(--motion-controls-duration);
+  transition-timing-function: var(--motion-easing-ease-out);
+  transition-delay: var(--motion-controls-delay);
+}
+.sidebar-collapse-btn:is(:focus-visible, :active) { transition-delay: var(--motion-none); }
+.sidebar-collapse-btn:active { transition-duration: var(--motion-controls-press); }
+
 /* Route changes use one lightweight entry effect, not a crossfade with an
  * obsolete page. Do not make an entire interactive route transparent. */
 .viewer-route-frame[data-route-fade="page"] {

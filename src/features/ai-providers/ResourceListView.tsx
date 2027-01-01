@@ -1,3 +1,4 @@
+import { ImpactNotice } from './ImpactNotice.tsx';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from '../../shared/navigation.tsx';
 import { Icon } from '../../shared/ui/Icon.tsx';
@@ -18,12 +19,15 @@ import {
 } from './types.ts';
 import type React from 'react';
 
+export function stateLabel(state: CoreResource['state']) {
+  return state === 'active' ? '已啟用' : state === 'draft' ? '草稿，未啟用' : '已封存';
+}
+
 function StateChip({ state }: { state: CoreResource['state'] }) {
-  const label = state === 'active' ? 'Active' : state === 'draft' ? 'Draft' : 'Archived';
   return (
     <span className={`ai-chip ${state}`}>
       <span className="ai-chip-dot" aria-hidden="true" />
-      {label}
+      {stateLabel(state)}
     </span>
   );
 }
@@ -35,8 +39,9 @@ export function ResourceListView({
   section,
   initialQuery = '',
   initialState = '',
-  onCountsChanged,
+  onCountsChanged, writable=false,
 }: {
+  writable?:boolean;
   api: CoreRegistryAPI;
   section: AIProvidersSection;
   initialQuery?: string;
@@ -160,12 +165,12 @@ export function ResourceListView({
           <h1>AI Providers</h1>
           <p className="ai-sub">集中管理 AI 服務連線、模型與工作流程。</p>
         </div>
-        <div className="ai-heading-actions">
+        {writable&&<div className="ai-heading-actions">
           <Link className="button primary" href={aiProvidersNewPath(section)}>
             <Icon name="plus" />
             新增 {meta.label}
           </Link>
-        </div>
+        </div>}
       </div>
 
       <SectionTabs active={section} counts={{ [kind]: { loaded: items.length, hasMore: nextCursor !== null } }} />
@@ -202,9 +207,9 @@ export function ResourceListView({
           onChange={e => handleStateChange(e.target.value as AIProvidersFilterState)}
         >
           <option value="">所有狀態</option>
-          <option value="active">Active</option>
-          <option value="draft">Draft</option>
-          <option value="archived">Archived</option>
+          <option value="active">已啟用</option>
+          <option value="draft">草稿</option>
+          <option value="archived">已封存</option>
         </select>
         <div className="ai-grow" />
         <button
@@ -253,7 +258,7 @@ export function ResourceListView({
                   : `${meta.description} 您可以直接新增並填寫設定。`
               }
             />
-            {!appliedQuery && !filterState && (
+            {writable&&!appliedQuery && !filterState && (
               <div style={{ display: 'flex', justifyContent: 'center', marginTop: 12 }}>
                 <Link className="button primary small-button" href={aiProvidersNewPath(section)}>
                   <Icon name="plus" />
@@ -267,10 +272,10 @@ export function ResourceListView({
             <thead>
               <tr>
                 <th>名稱</th>
-                <th>Registry 狀態</th>
+                <th>設定狀態</th>
                 <th>執行狀態</th>
-                <th>啟用修訂</th>
-                <th>Generation</th>
+                <th>啟用版本</th>
+                <th>變更序號</th>
                 {kind === 'connection' && <th>憑證狀態</th>}
                 <th style={{ textAlign: 'right' }}>操作</th>
               </tr>
@@ -299,13 +304,13 @@ export function ResourceListView({
                       </div>
                     </div>
                   </td>
-                  <td><StateChip state={item.state} /></td>
-                  <td onClick={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()}><RuntimeStatusPanel key={item.id+':'+item.activeRevisionId+':'+item.state} api={api} resource={item} compact/></td>
-                  <td className="muted">{item.activeRevisionId !== null ? `#${item.activeRevisionId}` : '—'}</td>
-                  <td className="muted">g{item.generation}</td>
+                  <td data-label="設定狀態"><StateChip state={item.state} />{item.paused&&<p>已暫停新工作</p>}</td>
+                  <td data-label="執行狀態" onClick={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()}><RuntimeStatusPanel key={item.id+':'+item.activeRevisionId+':'+item.state} api={api} resource={item} compact/></td>
+                  <td data-label="啟用版本" className="muted">{item.activeRevisionId !== null ? `#${item.activeRevisionId}` : '—'}</td>
+                  <td data-label="變更序號" className="muted">g{item.generation}</td>
                   {kind === 'connection' && (
-                    <td className="muted small">
-                      {item.credentialRef ? '已配發參照' : '未配發'}
+                    <td data-label="憑證狀態" className="muted small">
+                      {item.credentialRef ? '已建立參照，尚需查證' : '未配發'}
                     </td>
                   )}
                   <td onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
@@ -313,7 +318,7 @@ export function ResourceListView({
                       <Link className="button small-button" href={aiProvidersDetailPath(section, item.id)}>
                         開啟
                       </Link>
-                      {item.state !== 'archived' && (
+                      {writable&&item.state !== 'archived' && (
                         <button
                           type="button"
                           className="button small-button ai-btn-danger"
@@ -365,9 +370,7 @@ export function ResourceListView({
         </div>
         <div className="ai-dialog-foot">
           <button type="button" className="button" onClick={() => setArchiveTarget(null)}>取消</button>
-          <button type="button" className="button ai-btn-danger" disabled={archiving} onClick={() => void handleConfirmArchive()}>
-            {archiving ? '封存中…' : '確認封存'}
-          </button>
+          {archiveTarget&&<ImpactNotice key={archiveTarget.id+':'+archiveTarget.generation} api={api} target={archiveTarget} disabled={archiving} onConfirm={()=>void handleConfirmArchive()}/>}
         </div>
       </dialog>
     </div>

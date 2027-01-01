@@ -13,6 +13,7 @@ if (!existsSync(path.join(distDir, 'index.html'))) {
 }
 
 // Controlled synthetic in-memory BFF/Core/Broker mock server (NOT live Keycloak/OpenBao/Core).
+let impactMode='legacy';
 let nextResId = 10;
 let nextRevId = 100;
 const requestLog = [];
@@ -109,7 +110,14 @@ const server = http.createServer(async (req, res) => {
     });
   }
   if (p === '/core/v1/capabilities') {
-    return sendJson(res, 200, { version: '1', authentication_configured: true, resource_registry: true, registry_snapshots: true, service_delegation: true, ingestion: true, registry_bearer_writes: true, registry_acl_api: true });
+    return sendJson(res, 200, { version: '1', authentication_configured: true, resource_registry: true, registry_snapshots: true, service_delegation: true, ingestion: true, registry_bearer_writes: true, registry_acl_api: true, ...(impactMode==='legacy'?{}:{ux_features:{resource_impact_v1:true}}) });
+  }
+  if (p === '/core/v1/resources/1/impact' && m==='GET') {
+    if(url.searchParams.get('action')!=='archive')return sendJson(res,400,{error:{code:'invalid_action'}});
+    if(impactMode==='failed')return sendJson(res,503,{error:{code:'unavailable'}});
+    const row=(n,kind,depth)=>({resource_id:n,revision_id:n+30,kind,name:'Demo '+n,depth});
+    const affected=impactMode==='dependencies'?[row(3,'model',1),row(4,'model',1),row(5,'profile',2),row(5,'profile',2)]:[];
+    return sendJson(res,200,{resource_id:1,generation:impactMode==='stale'?1:2,complete:impactMode!=='redacted',blocked:affected.length>0,affected});
   }
   if (p === '/core/v1/readiness') {
     return sendJson(res, 200, { registry: true, ingestion: true });
@@ -282,19 +290,80 @@ try {
   await page.getByText('OpenAI Main').waitFor({ timeout: 5000 });
   await page.screenshot({ path: path.join(outDir, '01-connections-list-1440.png'), fullPage: true });
 
+  for (const width of [320, 390, 768, 1024, 1440]) {
+    await page.setViewportSize({width, height: 900});
+    assert.ok(await page.locator('.ai-tabs').evaluate(e => e.scrollWidth <= e.clientWidth + 1));
+    const cell = page.locator('td[data-label="啟用版本"]').first();
+    if (width < 730) {
+      assert.equal(await cell.evaluate(e => getComputedStyle(e, '::before').content), '"啟用版本"');
+    }
+  }
+
+  // The only allowed network effect of this sequence is the impact read.
+  for(const scenario of ['legacy','dependencies','redacted','stale','failed','clear']){
+    impactMode=scenario;
+    const row=page.getByRole('row').filter({hasText:'OpenAI Main'});
+    await row.getByRole('button',{name:'封存',exact:true}).click();
+    const dialog=page.getByRole('dialog',{name:/封存/});
+    await dialog.locator('[aria-label="封存影響"][aria-busy="false"]').waitFor({timeout:5000});
+    assert.equal(await dialog.getByRole('button',{name:'確認封存'}).isEnabled(),scenario==='clear');
+    if(scenario==='dependencies'){
+      assert.match(await dialog.innerText(),/影響 2 個模型、1 個 Profile/);
+      assert.equal(await dialog.locator('li').count(),3);
+      await page.screenshot({path:path.join(outDir,'dependency-preview.png'),animations:'disabled',fullPage:true});
+    }
+    if (scenario === 'dependencies') {
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({state:'hidden'});
+      assert.ok(await row.getByRole('button',{name:'封存',exact:true}).evaluate(e => document.activeElement === e));
+    } else await dialog.getByRole('button',{name:'取消'}).click();
+  }
+  assert.equal(requestLog.length,0);
+  impactMode='legacy';
   // 2. Click Add Connection -> opens /new with ZERO POST requests
   requestLog.length = 0;
   await page.getByRole('link', { name: '新增 Connection' }).click();
   await page.waitForURL('**/ai-providers/connections/new');
   await page.getByLabel(/顯示名稱/).waitFor();
   assert.equal(requestLog.length, 0, 'Opening /new must not send any mutation');
+  const endpoint = page.locator('#ai-conn-endpoint');
+  assert.equal(await endpoint.getAttribute('aria-invalid'), 'false');
+  await endpoint.focus();
+  await endpoint.blur();
+  assert.equal(await endpoint.getAttribute('aria-invalid'), 'true');
+  assert.equal(await page.locator('#ai-endpoint-hint').innerText(), '請填寫 Endpoint URL。');
   await page.fill('#ai-resource-name', 'Synthetic OpenAI');
   await page.fill('#ai-conn-endpoint', 'https://api.example.com/v1');
   await page.fill('#ai-cred-api-key', 'sk-synthetic-demo-only');
   await page.screenshot({ path: path.join(outDir, '02-new-connection-general-1440.png'), fullPage: true });
 
   // Tab changes must preserve the new resource and unsaved credentials.
-  await page.getByRole('tab', { name: 'Advanced', exact: true }).click();
+  assert.equal(await endpoint.getAttribute('aria-invalid'), 'false');
+  const generalTab = page.getByRole('tab',{name:'General',exact:true});
+  const advancedTab = page.getByRole('tab',{name:'Advanced',exact:true});
+  await generalTab.focus();
+  for (const [key, expected] of [['End',advancedTab],['Home',generalTab],['ArrowLeft',advancedTab],
+    ['ArrowRight',generalTab],['ArrowRight',advancedTab]]) {
+    await page.keyboard.press(key);
+    assert.ok(await expected.evaluate(e => e === document.activeElement));
+    assert.equal(await generalTab.getAttribute('aria-selected'), 'true');
+  }
+  assert.equal(requestLog.length,0);
+  await page.keyboard.press('Enter');
+  await page.getByRole('tabpanel',{name:'Advanced',exact:true}).waitFor();
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.waitForFunction(() => document.getAnimations().length === 0);
+  assert.equal(await advancedTab.evaluate(e => getComputedStyle(e,'::after').transitionDuration), '0s');
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  const panel = page.locator('.ai-detail-grid');
+  assert.ok(await panel.evaluate(e => {
+    const root = document.documentElement;
+    const style = getComputedStyle(root);
+    const animated = [...document.querySelectorAll('.ai-panel-enter')].filter(el => getComputedStyle(el).animationName !== 'none');
+    return root.dataset.motionTabs === 'false' ? animated.length === 0 :
+      animated.length === 1 && animated[0] === e &&
+      parseFloat(getComputedStyle(e).animationDuration) * 1000 === parseFloat(style.getPropertyValue('--motion-tabs-duration'));
+  }));
   await page.fill('#ai-adv-read-timeout', '91');
   await page.getByRole('button', { name: 'JSON', exact: true }).click();
   assert.equal(await page.getByRole('tab', { name: 'Advanced', exact: true }).count(), 0);
@@ -349,7 +418,7 @@ try {
   assert.ok(!storageDump.includes('sk-synthetic-demo-only'));
 
   // Verify Status tab is present on existing Connection and sidebar resizer/collapse works
-  assert.equal(await page.getByRole('tab', { name: 'Status', exact: true }).count(), 1);
+  assert.equal(await page.getByRole('tab', { name: '執行狀態', exact: true }).count(), 1);
   const resizer = page.getByRole('separator', { name: '調整側邊欄寬度' });
   await resizer.focus();
   await page.keyboard.press('ArrowRight');
@@ -398,7 +467,7 @@ try {
   await page.screenshot({ path: path.join(outDir, '09-revisions-1440.png'), fullPage: true });
 
   // 11. Responsive overflow checks + Mobile 390px screenshot
-  for (const w of [1440, 1024, 768, 390]) {
+  for (const w of [1440, 1024, 768, 320, 390]) {
     await page.setViewportSize({ width: w, height: 844 });
     await page.goto(`${origin}/ai-providers/connections/new`);
     await page.locator('#ai-resource-name').waitFor();

@@ -60,6 +60,9 @@ function TargetPicker({ spaces, value, onChange, multi = false }: { spaces: read
 
 export function LiveSearchPage({ api, coreRegistry = null, personalSession = null, library, limit, location = '/search', assetViewer, ratingDisplay = 'show', deletion=null }: { api: LiveTextSearch; coreRegistry?: CoreRegistryAPI | null; personalSession?: string | null; library?: LibraryAPI; limit: number; location?: string; assetViewer?: ReadAssetViewer | null; ratingDisplay?: ViewerRatingMode; deletion?:DeletionController|null }) {
   const initial = new URL(location, 'https://frontend.invalid').searchParams;
+  const candidate=initial.get('post')??'';
+  const seed=/^[1-9][0-9]{0,14}$/.test(candidate)?candidate:'';
+  const [useCore,chooseCore]=useState(!!coreRegistry?.runCoreSearch&&!initial.has('asset')&&!initial.has('set'));
   const catalog = useRequest(useCallback((signal: AbortSignal) => api.listCatalog({ signal }), [api]));
   const [mode, setMode] = useState<SearchRequest['mode']>(initial.has('asset') ? 'image' : 'adaptive');
   const [depth, setDepth] = useState<SearchDepth>('balanced');
@@ -202,7 +205,12 @@ export function LiveSearchPage({ api, coreRegistry = null, personalSession = nul
 
   return <>
     <PageHeader eyebrow="EXPLORE / SEARCH" title={t.search} description="用描述、圖片或結構條件尋找圖庫內容。系統會依已提供的搜尋能力處理。" action={<Link className="button" href="/posts">原生標籤搜尋</Link>} />
-    {coreRegistry?.runCoreSearch && <CoreSearchPanel coreRegistry={coreRegistry} personalSession={personalSession} limit={limit} />}
+    {coreRegistry?.runCoreSearch&&<div className="toolbar">
+      <label>想怎麼找？ <select value={useCore?'core':'advanced'} disabled={busy} onChange={e=>{
+        chooseCore(e.target.value==='core');setApproved(false);setRerankApproved(false);
+      }}><option value="core">依圖片或文字搜尋圖庫</option><option value="advanced">進階條件與既有結果</option></select></label>
+    </div>}
+    {useCore&&coreRegistry?.runCoreSearch ? <CoreSearchPanel coreRegistry={coreRegistry} personalSession={personalSession} limit={limit} library={library} ratingDisplay={ratingDisplay} seed={seed}/> : <>
     <form className="panel search-workspace search-refined" onSubmit={e => { e.preventDefault(); search(); }}>
       <fieldset className="search-form-fields" disabled={busy} onChange={() => setApproved(false)}>
         <legend className="sr-only">搜尋設定</legend>
@@ -282,5 +290,6 @@ export function LiveSearchPage({ api, coreRegistry = null, personalSession = nul
       </TechnicalDetails>
     </section>
     <Notice>排序分數與覆蓋率不是機率，原始分數可在排序證據查看。圖片預覽是後端目前授權的媒體，不是歷史 Revision 封存檔。前端不持久化查詢文字；再次開啟已存在的結果不需要重新執行模型。</Notice>
+    </>}
   </>;
 }

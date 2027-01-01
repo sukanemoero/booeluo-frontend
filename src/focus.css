@@ -17,7 +17,8 @@
 }
 /* Preserve the selected tab's bottom line / sliding indicator. A separate
  * internal top marker shows keyboard position without another outer frame. */
-:is(.inspector-tabs,.information-tabs,.operations-tabs,.tabs,.search-mode-picker) > button:focus-visible {
+:is(.inspector-tabs,.information-tabs,.operations-tabs,.tabs,.search-mode-picker,.ai-tabs) > button:focus-visible,
+.ai-tabs > a:focus-visible {
   outline: none;
   box-shadow: inset 0 3px 0 var(--focus-marker);
   background-color: color-mix(in srgb,var(--focus-marker) 12%,transparent);

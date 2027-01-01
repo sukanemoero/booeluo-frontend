@@ -1,10 +1,11 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { apiPath } from '../../infrastructure/http/client.ts';
 import { Link } from '../../shared/navigation.tsx';
 import { Badge } from '../../shared/ui/common.tsx';
 import type { AuthController } from './contract.ts';
 
 /** Sidebar account / session control rendered when OIDC BFF authentication is enabled. */
-export function AuthStatusBar({ auth, returnTo, readName }: { auth: AuthController; returnTo: string; readName?: ((signal: AbortSignal) => Promise<string>) | null }) {
+export function AuthStatusBar({ auth, returnTo, readName, nickname, avatarId }: { nickname?:string|null; avatarId?:number|null; auth: AuthController; returnTo: string; readName?: ((signal: AbortSignal) => Promise<string>) | null }) {
   const snap = useSyncExternalStore(auth.subscribe, auth.getSnapshot);
   const securityBlocked = !snap.checking && snap.securityState === 'unavailable';
   const [account, setAccount] = useState<{ sub: string; name: string } | null>(null);
@@ -21,11 +22,11 @@ export function AuthStatusBar({ auth, returnTo, readName }: { auth: AuthControll
     }).catch(() => { /* Keep the authorized OIDC display name when Core is unavailable. */ });
     return () => ctrl.abort();
   }, [readName, sub, canRead]);
-  const displayName = (canRead && account && account.sub === sub ? account.name : null)
+  const displayName = (canRead ? nickname : null) ?? (canRead && account && account.sub === sub ? account.name : null)
     ?? snap.user?.name ?? snap.user?.preferredUsername ?? '已登入帳號';
   const initial = displayName.slice(0, 1).toUpperCase();
   return <div className="sidebar-bottom auth-sidebar-panel" data-testid="auth-status-bar">
-    <span className="workspace-avatar" aria-hidden="true">{snap.authenticated ? initial : '?'}</span>
+    <span className="workspace-avatar" aria-hidden="true">{snap.authenticated && canRead && avatarId ? <img key={avatarId} width="32" height="32" alt="" referrerPolicy="no-referrer" src={apiPath('/core/v1/posts/'+avatarId+'/preview')}/> : snap.authenticated ? initial : '?'}</span>
     <div className="auth-sidebar-body">
       <strong>{snap.authenticated ? displayName : snap.checking ? '確認工作階段中…' : '尚未登入'}</strong>
       <small>
@@ -45,7 +46,7 @@ export function AuthStatusBar({ auth, returnTo, readName }: { auth: AuthControll
             setNotice('');
             if (await auth.refresh() && auth.getSnapshot().user?.sub === sub) setNotice('已更新工作階段。');
           }}>更新工作階段</button>
-          {readName && canRead && <Link href="/settings" className="button small-button">帳號管理</Link>}
+          {readName && canRead && <Link href="/settings/account" className="button small-button">帳號管理</Link>}
           <button type="button" className="button small-button" disabled={snap.checking} onClick={() => { setNotice(''); void auth.logout(); }}>登出</button>
         </> : snap.checking ? (
           <button type="button" className="button small-button" disabled aria-disabled="true">確認中…</button>

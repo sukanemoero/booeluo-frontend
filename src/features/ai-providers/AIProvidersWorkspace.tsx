@@ -10,6 +10,7 @@ import './ai-providers.css';
 
 export type AIProvidersWorkspaceProps = {
   api: CoreRegistryAPI | null;
+  writable?:boolean;
   credentials?: CredentialsAPI | null;
   routeView?: 'overview' | 'list' | 'new' | 'detail';
   section?: AIProvidersSection | undefined;
@@ -22,6 +23,7 @@ export type AIProvidersWorkspaceProps = {
 
 export function AIProvidersWorkspace({
   api,
+  writable = false,
   credentials = null,
   routeView = 'overview',
   section = 'connections',
@@ -33,7 +35,7 @@ export function AIProvidersWorkspace({
 }: AIProvidersWorkspaceProps) {
   if (!api) {
     return (
-      <div className="ai-workspace ai-route-enter">
+      <div className="ai-workspace">
         <PageHeader
           eyebrow="AI PROVIDERS"
           title="AI Providers"
@@ -47,9 +49,9 @@ export function AIProvidersWorkspace({
   return (
     <RuntimeMonitorProvider api={api}>
       <div className="ai-workspace">
-        {routeView === 'overview' && <OverviewView api={api} />}
+        {routeView === 'overview' && <OverviewView api={api} writable={writable} />}
         {routeView === 'list' && (
-          <ResourceListView
+          <ResourceListView writable={writable}
             key={section}
             api={api}
             section={section}
@@ -58,8 +60,9 @@ export function AIProvidersWorkspace({
             onCountsChanged={onCountsChanged}
           />
         )}
-        {routeView === 'new' && (
-          <ResourceDetailView
+        {routeView==='new'&&!writable&&<Notice>目前只有檢視權限，無法建立新資源。</Notice>}
+        {routeView === 'new' && writable && (
+          <ResourceDetailView writable={writable}
             key={`new:${section}`}
             api={api}
             credentials={credentials}
@@ -70,7 +73,7 @@ export function AIProvidersWorkspace({
           />
         )}
         {routeView === 'detail' && resourceId !== undefined && (
-          <ResourceDetailView
+          <ResourceDetailView writable={writable}
             key={`detail:${section}:${resourceId}`}
             api={api}
             credentials={credentials}

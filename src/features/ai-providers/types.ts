@@ -253,6 +253,7 @@ export function serializeBindings(bindings: readonly BindingDraft[]): Record<str
 export function errorStatus(error: unknown): number | null {
   // The shared JSON client normalizes HTTP failures to AppError.
   if (error instanceof AppError) {
+    if (error.code === 'unauthenticated') return 401;
     if (error.code === 'conflict') return 409;
     if (error.code === 'forbidden') return 403;
     if (error.code === 'not_found') return 404;
@@ -267,6 +268,8 @@ export function errorMessage(error: unknown, fallback: string): string {
   if (error && typeof error === 'object') {
     const rec = error as { code?: unknown; status?: unknown; message?: unknown };
     const code = typeof rec.code === 'string' ? rec.code : '';
+    if (error instanceof AppError && error.backendCode==='resource_in_use') return '仍有使用中的相依資源。請先改綁並啟用新版，再重新查證。';
+    if (code === 'unauthenticated' || rec.status === 401) return '請確認登入狀態，若工作階段已過期請重新登入。';
     if (code === 'step_up_required') return '此操作需要完成 step-up（aal2）身份驗證。';
     if (code === 'conflict') return '資源已被其他人或分頁更新（版本衝突 409），請重新載入最新狀態後再試。';
     if (code === 'partial_mtls_pair') return 'Client Certificate 與 Private Key 必須成對提供。';
@@ -276,7 +279,7 @@ export function errorMessage(error: unknown, fallback: string): string {
     if (code === 'insufficient_scope') return '目前登入工作階段缺乏所需權限範圍（scope）。';
     if (code === 'credential_broker_unavailable') return '憑證寫入服務目前無法使用。';
     if (rec.status === 409) return '資源版本衝突（409），請重新載入最新狀態後再確認儲存。';
-    if (rec.status === 403) return '權限不足（403），請確認您具備對應的資源權限。';
+    if (rec.status === 403) return '服務拒絕這次操作。請先檢查登入狀態，再向管理員確認資源權限。';
     if (rec.status === 404) return '找不到指定的資源或您沒有檢視權限（404）。';
     if (rec.status === 503 || rec.status === 502) return '後端或憑證服務暫時無法連線，請稍後再試。';
     if (code === 'timeout') return '請求逾時，寫入結果尚未確認；請先重新載入確認實際狀態。';

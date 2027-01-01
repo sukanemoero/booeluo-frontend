@@ -5,11 +5,16 @@ import { apiPath, array, integer, invalidResponse, record, string, uuid } from '
 import { mapSnapshot } from '../analysis/index.ts';
 import type { JsonClient, WritableJsonClient } from '../../infrastructure/http/client.ts';
 import type { LibraryAPI, NativeMediaLink, NativeSimilarityRequest, NativeSimilarityResult, Post, Tag } from './contract.ts';
+import { createCoreLibraryExtensionsAPI } from './extensions.ts';
+import { validateCoreTags } from './live.ts';
 
 function mapCorePost(value: unknown): Post {
   const p = record(value);
   const id = String(integer(p.id));
   const rating = p.rating === 's' ? 'safe' : p.rating === 'q' ? 'questionable' : p.rating === 'e' ? 'explicit' : 'unknown';
+  const rawTagTypes = p.tag_types && typeof p.tag_types === 'object' && !Array.isArray(p.tag_types)
+    ? Object.fromEntries(Object.entries(p.tag_types as Record<string, unknown>).filter(([, v]) => typeof v === 'string') as [string, string][])
+    : {};
   return {
     ref: { instanceId: 'core', postId: id },
     asset: null,
@@ -23,13 +28,16 @@ function mapCorePost(value: unknown): Post {
     createdAt: typeof p.created_at === 'string' ? p.created_at : null,
     thumbnail: null,
     change: null,
+    tagDigest: typeof p.tag_digest === 'string' ? p.tag_digest : null,
     status: typeof p.status === 'string' ? p.status : null,
     score: typeof p.score === 'number' ? p.score : null,
-    tagTypes: {},
+    isFavorite: typeof p.is_favorite === 'boolean' ? p.is_favorite : null,
+    tagTypes: rawTagTypes,
     edits: { edit_tags: { supported: true, reason: null, concurrency: 'additive' } },
     media: {
       preview: apiPath(`/core/v1/posts/${id}/preview`),
-      sample: apiPath(`/core/v1/posts/${id}/original`),
+      // Never point sample at original so thumbnail fallback cannot trigger original downloads (A10).
+      sample: null,
       original: apiPath(`/core/v1/posts/${id}/original`),
     },
   };
@@ -111,19 +119,26 @@ export function createCoreLibraryAPI(http: JsonClient & Partial<Pick<WritableJso
       if (query.sort !== 'newest' && query.sort !== 'oldest') {
         throw new AppError('unsupported', 'Core 目前僅支援依圖片編號排序。');
       }
-      if (query.tags.trim().split(/\s+/).length > 6 || query.tags.trim().split(/\s+/).some(
-        tag => tag && (!/^[\p{L}\p{N}_():-]{1,80}$/u.test(tag) || tag.startsWith('-')))) {
-        throw new AppError('validation', 'Core 支援最多六個一般標籤，暫不支援排除或萬用字元。');
+      const normalizedTags = validateCoreTags(query.tags);
+      if(query.match || query.exclude || query.minWidth || query.minHeight){
+        const terms = validateCoreTags([normalizedTags,query.exclude].filter(Boolean).join(' '));
+        if(terms.includes(':'))throw new AppError('validation','進階比對的標籤不可包含冒號。');
       }
       const raw = record(await http.get('/core/v1/posts', {
         ...(query.sort === 'oldest' ? { sort: 'oldest' } : {}),
         ...(query.collection ? { collection: query.collection } : {}),
-        tags: query.tags.trim() || undefined,
+        ...(query.rating ? { rating: query.rating } : {}),
+        ...(query.match ? { match: query.match } : {}),
+        ...(query.exclude ? { exclude: query.exclude } : {}),
+        ...(query.minWidth ? { min_width: query.minWidth } : {}),
+        ...(query.minHeight ? { min_height: query.minHeight } : {}),
+        tags: normalizedTags || undefined,
         limit: Math.min(Math.max(query.limit, 1), 100),
         ...(query.cursor ? { after: query.cursor } : {}),
       }, context));
       // Older Core versions silently ignored these filters. Never show all posts as favorites.
-      if ((query.collection && raw.collection !== query.collection) ||
+      if (((query.match || query.exclude || query.minHeight || query.minWidth) && raw.filters_applied !== true) ||
+          (query.collection && raw.collection !== query.collection) ||
           (query.sort === 'oldest' && raw.sort !== query.sort)) {
         throw new AppError('unsupported', '目前 Core 版本未確認已套用此篩選或排序。');
       }
@@ -146,19 +161,26 @@ export function createCoreLibraryAPI(http: JsonClient & Partial<Pick<WritableJso
         return {
           name: string(t.name),
           kind: String(t.tag_type ?? 'general'),
+          aliases: array(t.aliases ?? []).map(string),
           postCount: integer(t.post_count),
         };
       });
       return { items, nextCursor: null, total: null };
     },
     async listPools() {
-      return { items: [], nextCursor: null, total: null };
+      throw new AppError('unsupported', '這個圖庫尚未提供圖集功能。');
     },
     async getPool() {
       throw new AppError('unsupported', 'Core 原生 API 尚未提供 Pools 查詢。');
     },
-    async listHistory(_query, context) {
-      const raw = record(await http.get('/core/v1/ingestions', undefined, context));
+    async listHistory(query, context) {
+      const limit = Math.min(Math.max(query.limit, 1), 50);
+      const params = query.cursor || limit !== 50 ? { limit, ...(query.cursor ? { before: query.cursor } : {}) } : undefined;
+      const raw = record(await http.get('/core/v1/ingestions', params, context));
+      const nextCursor = raw.next == null ? null : string(raw.next);
+      if (nextCursor && (nextCursor === query.cursor || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(nextCursor))) {
+        throw new AppError('unavailable', '收據分頁資料無效，請重新整理。');
+      }
       const items = array(raw.items).map(entry => {
         const op = record(entry);
         const postId = op.post_id == null ? null : String(integer(op.post_id));
@@ -170,23 +192,37 @@ export function createCoreLibraryAPI(http: JsonClient & Partial<Pick<WritableJso
           plan: 'core-direct-ingestion',
         };
       });
-      return { items, nextCursor: null, total: null };
+      return { items, nextCursor, total: null };
     },
     async updateMetadata(ref, intent, context) {
-      if (intent.addTags.length === 0) {
+      const uniqueAdd = [...new Set(intent.addTags.map(t => t.trim()).filter(Boolean))];
+      if (uniqueAdd.length === 0) {
         return { kind: 'confirmed', value: await this.getPost(ref, context) };
       }
-      const idemKey = `ui-${ref.postId}-${Date.now()}`;
-      const raw = await http.post(`/core/v1/posts/${ref.postId}/tags/additive`, {
+      if (uniqueAdd.length > 64) {
+        throw new AppError('validation', '每次最多新增 64 個標籤。');
+      }
+      const idemKey = intent.idempotencyKey && intent.idempotencyKey.trim().length > 0
+        ? intent.idempotencyKey.trim()
+        : `ui-${ref.postId}-${uniqueAdd.slice().sort().join(',')}`;
+      const body: Record<string, unknown> = {
         idempotency_key: idemKey,
-        add_tags: intent.addTags,
-      }, context);
+        add_tags: uniqueAdd,
+      };
+      if (intent.expectedTagDigest) {
+        body.expected_tag_digest = intent.expectedTagDigest;
+      }
+      const raw = await http.post(`/core/v1/posts/${ref.postId}/tags/additive`, body, context);
       const res = record(raw);
       if (!Array.isArray(res.tags)) return invalidResponse();
       return { kind: 'confirmed', value: await this.getPost(ref, context) };
     },
-    async setFavorite() {
-      throw new AppError('unsupported', '目前版本尚未支援收藏寫入。');
+    async setFavorite(ref, intent, context) {
+      const id = Number(ref.postId);
+      if(ref.instanceId!=='core'||!Number.isSafeInteger(id)||id<1||String(id)!==ref.postId)return invalidResponse();
+      const result=await createCoreLibraryExtensionsAPI(http).setFavorite(id,intent.favorite,context);
+      if(result.postId!==id||result.isFavorite!==intent.favorite)return invalidResponse();
+      return {kind:'confirmed',value:{favorite:result.isFavorite}};
     },
   };
 }
