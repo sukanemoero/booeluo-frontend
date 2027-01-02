@@ -16,6 +16,9 @@ export function RevisionsTab({
   onResourceUpdated,
   onArchived,
   onToast,
+  canPauseHistorical = false,
+  pauseBusy = false,
+  onPauseHistorical,
 }: {
   api: CoreRegistryAPI;
   resource: CoreResource;
@@ -27,6 +30,9 @@ export function RevisionsTab({
   onResourceUpdated: (next: CoreResource) => void;
   onArchived: (next: CoreResource) => void;
   onToast: (msg: string) => void;
+  canPauseHistorical?: boolean;
+  pauseBusy?: boolean;
+  onPauseHistorical?: (() => void) | undefined;
 }) {
   const [items, setItems] = useState<CoreRevisionSummary[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -105,7 +111,67 @@ export function RevisionsTab({
     }
   };
 
-  const diffLines = activeSettings ? computeDiff(activeSettings, currentDraftSettings) : [];
+  const [selectedRevId, setSelectedRevId] = useState<number | null>(null);
+  const [selectedRevDetail, setSelectedRevDetail] = useState<{
+    id: number;
+    settings: Record<string, unknown>;
+    dependencyId: number | null;
+    bindings: readonly Readonly<Record<string, unknown>>[];
+  } | null>(null);
+  const [activeRevDetail, setActiveRevDetail] = useState<{
+    id: number;
+    settings: Record<string, unknown>;
+    dependencyId: number | null;
+    bindings: readonly Readonly<Record<string, unknown>>[];
+  } | null>(null);
+  const [compareLoading, setCompareLoading] = useState(false);
+
+  const selectRevisionForCompare = async (revId: number) => {
+    setSelectedRevId(revId);
+    setCompareLoading(true);
+    try {
+      const target = await api.getRevision(resource.id, revId, { view: 'editor' })
+        .catch(() => api.getRevision(resource.id, revId));
+      setSelectedRevDetail({
+        id: target.id,
+        settings: { ...target.settings },
+        dependencyId: target.dependencyId,
+        bindings: target.bindings,
+      });
+      if (resource.activeRevisionId !== null && activeRevDetail?.id !== resource.activeRevisionId) {
+        const active = await api.getRevision(resource.id, resource.activeRevisionId, { view: 'editor' })
+          .catch(() => api.getRevision(resource.id, resource.activeRevisionId!));
+        setActiveRevDetail({
+          id: active.id,
+          settings: { ...active.settings },
+          dependencyId: active.dependencyId,
+          bindings: active.bindings,
+        });
+      }
+    } catch {
+      setSelectedRevDetail(null);
+    } finally {
+      setCompareLoading(false);
+    }
+  };
+
+  const diffLines = (() => {
+    if (selectedRevDetail && activeRevDetail) {
+      const lines = [...computeDiff(activeRevDetail.settings, selectedRevDetail.settings)];
+      if (activeRevDetail.dependencyId !== selectedRevDetail.dependencyId) {
+        lines.push(`dependency_id: ${activeRevDetail.dependencyId ?? 'null'} → ${selectedRevDetail.dependencyId ?? 'null'}`);
+      }
+      const bA = JSON.stringify(activeRevDetail.bindings);
+      const bB = JSON.stringify(selectedRevDetail.bindings);
+      if (bA !== bB) {
+        lines.push(`bindings: ${activeRevDetail.bindings.length} 筆 → ${selectedRevDetail.bindings.length} 筆`);
+        lines.push(`- ${bA}`);
+        lines.push(`+ ${bB}`);
+      }
+      return lines;
+    }
+    return activeSettings ? computeDiff(activeSettings, currentDraftSettings) : [];
+  })();
 
   return (
     <div className="ai-panel-enter">
@@ -148,8 +214,9 @@ export function RevisionsTab({
               .sort((a, b) => b.id - a.id)
               .map(rev => {
                 const isActive = rev.id === resource.activeRevisionId;
+                const isSelected = selectedRevId === rev.id;
                 return (
-                  <div key={rev.id} className="ai-list-row">
+                  <div key={rev.id} className={`ai-list-row${isSelected ? ' selected' : ''}`}>
                     <div className="ai-rev-badge">#{rev.id}</div>
                     <div className="ai-grow">
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -163,6 +230,16 @@ export function RevisionsTab({
                       <div className="small muted">{formatShortTime(rev.createdAt)}</div>
                     </div>
                     <div className="ai-row-actions">
+                      {!isActive && resource.state !== 'archived' && (
+                        <button
+                          type="button"
+                          className="button small-button"
+                          aria-pressed={isSelected}
+                          onClick={() => void selectRevisionForCompare(rev.id)}
+                        >
+                          {isSelected ? '已選取比對' : '選取比對'}
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="button small-button"
@@ -171,16 +248,6 @@ export function RevisionsTab({
                       >
                         載入編輯
                       </button>
-                      {!isActive && resource.state !== 'archived' && (
-                        <button
-                          type="button"
-                          className="button small-button primary"
-                          disabled={dirty || blocked || busyRevId !== null}
-                          onClick={() => void handleActivate(rev.id)}
-                        >
-                          {busyRevId === rev.id ? '啟用中…' : '啟用'}
-                        </button>
-                      )}
                     </div>
                   </div>
                 );
@@ -197,12 +264,57 @@ export function RevisionsTab({
         )}
       </section>
 
-      {diffLines.length > 0 && (
+      {selectedRevId !== null && selectedRevId !== resource.activeRevisionId && resource.state !== 'archived' && (
+        <section className="ai-section">
+          <div className="ai-section-header">
+            <div>
+              <h3>目標修訂 #{selectedRevId}（{resource.activeRevisionId ? `從 #${resource.activeRevisionId} 切換` : '首次啟用'}）</h3>
+              <p className="small muted">確認下方差異（含設定、相依與模型綁定，不含機密）後再執行啟用。</p>
+            </div>
+            <button
+              type="button"
+              className="button small-button primary"
+              disabled={dirty || blocked || busyRevId !== null || compareLoading}
+              onClick={() => void handleActivate(selectedRevId)}
+            >
+              {busyRevId === selectedRevId ? '啟用中…' : `啟用修訂 #${selectedRevId}`}
+            </button>
+          </div>
+          {compareLoading ? (
+            <p className="small muted">正在讀取差異…</p>
+          ) : diffLines.length > 0 ? (
+            <pre className="ai-diff-box">{diffLines.join('\n')}</pre>
+          ) : (
+            <p className="small muted">設定與綁定內容與目前啟用修訂相同。</p>
+          )}
+        </section>
+      )}
+
+      {selectedRevId === null && diffLines.length > 0 && (
         <section className="ai-section">
           <div className="ai-section-title">
             <h3>與目前啟用修訂的差異（不含機密）</h3>
           </div>
           <pre className="ai-diff-box">{diffLines.join('\n')}</pre>
+        </section>
+      )}
+
+      {resource.state === 'draft' && !resource.paused && resource.generation > 0 && canPauseHistorical && onPauseHistorical && (
+        <section className="ai-section">
+          <div className="ai-section-header">
+            <div>
+              <h3>封鎖歷史修訂執行</h3>
+              <p>此資源目前為草稿（沒有啟用版本）；若先前修訂仍被其他資源引用，暫停會阻擋那些歷史修訂的新執行授權。</p>
+            </div>
+            <button
+              type="button"
+              className="button small-button"
+              disabled={dirty || blocked || pauseBusy || busyRevId !== null}
+              onClick={onPauseHistorical}
+            >
+              {pauseBusy ? '更新中…' : '暫停歷史修訂使用'}
+            </button>
+          </div>
         </section>
       )}
 

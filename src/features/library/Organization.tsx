@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRequest } from '../../shared/use-request.ts';
+import { Link } from '../../shared/navigation.tsx';
+import { t } from '../../shared/text.ts';
 import { OfflineState, PageHeader, Loading } from '../../shared/ui/common.tsx';
 import { createUuidV4 } from '../../core/uuid.ts';
 import { safeError } from '../../core/errors.ts';
 import { CheckedPreview } from './LibraryTools.tsx';
+import { PostPreview } from './ContentRating.tsx';
 import type { ContentRatingDisplay, LibraryAPI } from './contract.ts';
 import type {
   createCoreLibraryExtensionsAPI,
@@ -46,7 +49,7 @@ export function Organization(props: Options) {
   return (
     <>
       <PageHeader
-        title="我的圖集"
+        title={t.pools}
         eyebrow="LIBRARY"
         description="手動圖集依照你指定的順序排列。智慧圖集會在開啟時，依條件查詢目前可讀取的圖片。"
       />
@@ -135,16 +138,144 @@ function Folders(props: Props & { smart: boolean }) {
   );
 }
 
-function parseIds(text: string) {
-  const tokens = text.trim() ? text.trim().split(/[,，\s]+/) : [];
-  if (
-    tokens.length > 500 ||
-    tokens.some((x) => !/^\d+$/.test(x) || !Number.isSafeInteger(+x) || +x < 1 || +x > 2147483647)
-  )
-    return null;
-  const ids = tokens.map(Number);
-  return ids.length === new Set(ids).size ? ids : null;
+function PoolLibraryPicker({
+  api,
+  mode,
+  selectedIds,
+  disabled,
+  onToggle,
+}: {
+  api: LibraryAPI;
+  mode: ContentRatingDisplay;
+  selectedIds: readonly number[];
+  disabled: boolean;
+  onToggle: (id: number) => void;
+}) {
+  const [draft, setDraft] = useState('');
+  const [tags, setTags] = useState('');
+  const [cursors, setCursors] = useState<readonly (string | undefined)[]>([undefined]);
+  const cursor = cursors.at(-1);
+  const page = useRequest(
+    useCallback(
+      (signal: AbortSignal) =>
+        api.listPosts(
+          { limit: 12, tags, sort: 'newest', ...(cursor ? { cursor } : {}) },
+          { signal },
+        ),
+      [api, tags, cursor],
+    ),
+  );
+  return (
+    <div className="panel panel-body" aria-label="圖庫圖片選擇器">
+      <div className="toolbar">
+        <label>
+          依標籤篩選{' '}
+          <input
+            value={draft}
+            maxLength={256}
+            placeholder="輸入標籤篩選圖片"
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                setTags(draft.trim());
+                setCursors([undefined]);
+              }
+            }}
+          />
+        </label>
+        <button
+          type="button"
+          className="button small-button"
+          onClick={() => {
+            setTags(draft.trim());
+            setCursors([undefined]);
+          }}
+        >
+          篩選
+        </button>
+        {tags && (
+          <button
+            type="button"
+            className="button small-button"
+            onClick={() => {
+              setDraft('');
+              setTags('');
+              setCursors([undefined]);
+            }}
+          >
+            清除
+          </button>
+        )}
+      </div>
+      {page.phase === 'loading' ? (
+        <Loading />
+      ) : page.phase === 'error' ? (
+        <OfflineState compact error={page.error} retry={page.refresh} />
+      ) : page.data.items.length === 0 ? (
+        <div role="status">
+          <p className="small">
+            {tags ? '找不到符合此標籤條件的可讀圖片。' : '目前圖庫尚無可加入圖集的圖片。'}
+          </p>
+          <div className="button-row" style={{ marginTop: 6 }}>
+            <Link className="button small-button" href="/upload">前往上傳中心</Link>
+            <Link className="button small-button" href="/posts">瀏覽圖庫</Link>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="ux-actions">
+            {page.data.items
+              .filter((post) => post.status !== 'deleted')
+              .map((post) => {
+                const numId = Number(post.ref.postId);
+                const included = selectedIds.includes(numId);
+                return (
+                  <button
+                    key={post.ref.postId}
+                    type="button"
+                    className={`button small-button${included ? ' primary' : ''}`}
+                    style={{ display: 'grid', justifyItems: 'center', gap: 4, padding: 6 }}
+                    aria-pressed={included}
+                    disabled={disabled || (!included && selectedIds.length >= 500) || !Number.isSafeInteger(numId)}
+                    onClick={() => onToggle(numId)}
+                  >
+                    <PostPreview post={post} ratingDisplay={mode} />
+                    <span>
+                      #{post.ref.postId} · {included ? '已加入' : '加入'}
+                    </span>
+                  </button>
+                );
+              })}
+          </div>
+          {(cursors.length > 1 || page.data.nextCursor) && (
+            <div className="button-row" style={{ marginTop: 8 }}>
+              <button
+                type="button"
+                className="button small-button"
+                disabled={cursors.length <= 1}
+                onClick={() => setCursors((c) => c.slice(0, -1))}
+              >
+                上一頁
+              </button>
+              <button
+                type="button"
+                className="button small-button"
+                disabled={!page.data.nextCursor}
+                onClick={() => {
+                  if (page.data.nextCursor) setCursors((c) => [...c, page.data.nextCursor!]);
+                }}
+              >
+                下一頁
+              </button>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
 }
+
 function Editor({
   tools,
   smart,
@@ -158,7 +289,11 @@ function Editor({
   const initial = item && 'postIds' in item ? item : null;
   const query = item && 'filters' in item ? item.filters : null;
   const [name, setName] = useState(item?.name ?? '');
-  const [raw, edit] = useState(initial?.postIds.join(', ') ?? '');
+  const [ids, setIdsState] = useState<number[]>(() => [...(initial?.postIds ?? [])]);
+  const [importRaw, setImportRaw] = useState('');
+  const [importNotice, setImportNotice] = useState('');
+  const [orderPage, setOrderPage] = useState(0);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [cover, pick] = useState(initial?.coverPostId ?? null);
   const [tags, setTags] = useState(query?.tags ?? '');
   const [exclude, omit] = useState(query?.exclude ?? '');
@@ -167,11 +302,61 @@ function Editor({
   const [busy, lock] = useState(false);
   const [operation] = useState(() => createUuidV4());
   const task = useRef<AbortController | null>(null);
+  const moveBtnRef = useRef<{ postId: number; dir: -1 | 1 } | null>(null);
   useEffect(() => () => task.current?.abort(), []);
-  const ids = parseIds(raw);
-  const valid = !!name.trim() && (smart || (!!ids && (cover == null || ids.includes(cover))));
+  const setIds = (next: readonly number[]) => {
+    setIdsState([...next]);
+    if (cover != null && !next.includes(cover)) pick(null);
+  };
+  const togglePostId = (postId: number) => {
+    if (ids.includes(postId)) {
+      setIds(ids.filter((x) => x !== postId));
+    } else if (ids.length < 500) {
+      setIds([...ids, postId]);
+    }
+  };
+  const PAGE_SIZE = 50;
+  const pageCount = Math.max(1, Math.ceil(ids.length / PAGE_SIZE));
+  const safeOrderPage = Math.min(orderPage, pageCount - 1);
+  const pageStart = safeOrderPage * PAGE_SIZE;
+  const movePostId = (index: number, delta: -1 | 1) => {
+    const target = index + delta;
+    if (target < 0 || target >= ids.length) return;
+    const movedId = ids[index]!;
+    const next = [...ids];
+    [next[index], next[target]] = [next[target]!, next[index]!];
+    setIds(next);
+    const nextPage = Math.floor(target / PAGE_SIZE);
+    if (nextPage !== safeOrderPage) setOrderPage(nextPage);
+    moveBtnRef.current = { postId: movedId, dir: delta };
+  };
+  const parsedImport = (() => {
+    const trimmed = importRaw.trim();
+    if (!trimmed) return { valid: true as const, tokens: [] as number[], added: [] as number[], skippedDup: 0, invalid: [] as string[] };
+    const rawTokens = trimmed.split(/[,，\s]+/).filter(Boolean);
+    const invalid: string[] = [];
+    const unique: number[] = [];
+    let skippedDup = 0;
+    const seen = new Set<number>();
+    for (const tok of rawTokens) {
+      if (!/^\d+$/.test(tok) || !Number.isSafeInteger(+tok) || +tok < 1 || +tok > 2147483647) {
+        invalid.push(tok);
+        continue;
+      }
+      const n = Number(tok);
+      if (seen.has(n)) { skippedDup++; continue; }
+      seen.add(n);
+      unique.push(n);
+    }
+    const existing = new Set(ids);
+    const added = unique.filter((n) => !existing.has(n));
+    const skippedExisting = unique.length - added.length;
+    const valid = invalid.length === 0 && ids.length + added.length <= 500 && !/[,，]\s*$/.test(trimmed);
+    return { valid, tokens: unique, added, skippedDup: skippedDup + skippedExisting, invalid };
+  })();
+  const valid = !!name.trim() && (smart || (ids.length <= 500 && (cover == null || ids.includes(cover))));
   async function save() {
-    if (!write || !valid || task.current || !ids) return;
+    if (!write || !valid || task.current) return;
     const ctrl = new AbortController();
     task.current = ctrl;
     lock(true);
@@ -221,24 +406,159 @@ function Editor({
           </div>
         ) : (
           <>
-            <label>
-              依序輸入圖片編號，最多 500 張{' '}
-              <textarea rows={3} value={raw} onChange={(e) => edit(e.target.value)} placeholder="8, 42, 16" />
-            </label>
-            {!ids && <p role="alert">請用逗號或空格分開編號，不可重複。</p>}
+            <div className="button-row">
+              <button
+                type="button"
+                className="button"
+                aria-expanded={pickerOpen}
+                onClick={() => setPickerOpen((v) => !v)}
+              >
+                {pickerOpen ? '收合圖庫選擇器' : '從圖庫選擇圖片'}
+              </button>
+              <span className="small muted">已選 {ids.length} / 500 張</span>
+            </div>
+            {pickerOpen && (
+              <PoolLibraryPicker
+                api={api}
+                mode={mode}
+                selectedIds={ids}
+                disabled={busy || !write}
+                onToggle={togglePostId}
+              />
+            )}
+            {ids.length > 0 && (
+              <div className="panel panel-body" aria-label="已加入圖集的圖片順序">
+                <p className="small muted">調整順序或指定封面（第 {pageStart + 1}–{Math.min(pageStart + PAGE_SIZE, ids.length)} / {ids.length} 張；變更後請按「儲存圖集」）：</p>
+                <ol className="operations-list" start={pageStart + 1}>
+                  {ids.slice(pageStart, pageStart + PAGE_SIZE).map((postId, localIdx) => {
+                    const idx = pageStart + localIdx;
+                    return (
+                    <li key={postId} className="toolbar">
+                      <strong>
+                        #{postId}
+                        {cover === postId ? '（封面）' : ''}
+                      </strong>
+                      <button
+                        type="button"
+                        className="button small-button"
+                        disabled={idx === 0}
+                        aria-label={`將 #${postId} 往前移`}
+                        ref={el => {
+                          if (el && moveBtnRef.current?.postId === postId && moveBtnRef.current.dir === -1) {
+                            el.focus();
+                            moveBtnRef.current = null;
+                          }
+                        }}
+                        onClick={() => movePostId(idx, -1)}
+                      >
+                        上移
+                      </button>
+                      <button
+                        type="button"
+                        className="button small-button"
+                        disabled={idx === ids.length - 1}
+                        aria-label={`將 #${postId} 往後移`}
+                        ref={el => {
+                          if (el && moveBtnRef.current?.postId === postId && moveBtnRef.current.dir === 1) {
+                            el.focus();
+                            moveBtnRef.current = null;
+                          }
+                        }}
+                        onClick={() => movePostId(idx, 1)}
+                      >
+                        下移
+                      </button>
+                      <button
+                        type="button"
+                        className="button small-button"
+                        aria-pressed={cover === postId}
+                        onClick={() => pick(cover === postId ? null : postId)}
+                      >
+                        {cover === postId ? '取消封面' : '設為封面'}
+                      </button>
+                      <button
+                        type="button"
+                        className="button small-button"
+                        onClick={() => togglePostId(postId)}
+                      >
+                        移除
+                      </button>
+                    </li>
+                    );
+                  })}
+                </ol>
+                {pageCount > 1 && (
+                  <div className="button-row" style={{ marginTop: 8 }}>
+                    <button
+                      type="button"
+                      className="button small-button"
+                      disabled={safeOrderPage === 0}
+                      onClick={() => setOrderPage(p => Math.max(0, p - 1))}
+                    >
+                      上一頁
+                    </button>
+                    <span className="small muted">第 {safeOrderPage + 1} / {pageCount} 頁</span>
+                    <button
+                      type="button"
+                      className="button small-button"
+                      disabled={safeOrderPage >= pageCount - 1}
+                      onClick={() => setOrderPage(p => Math.min(pageCount - 1, p + 1))}
+                    >
+                      下一頁
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+            <details>
+              <summary className="small muted">進階：匯入圖片編號（不直接覆蓋已選草稿）</summary>
+              <label>
+                輸入要加入的圖片編號，最多 500 張{' '}
+                <textarea rows={3} value={importRaw} onChange={(e) => { setImportRaw(e.target.value); setImportNotice(''); }} placeholder="8, 42, 16" />
+              </label>
+              {importRaw.trim() && (
+                <div className="small" style={{ marginTop: 6 }}>
+                  <p role={parsedImport.valid ? 'status' : 'alert'}>
+                    預覽：將新增 {parsedImport.added.length} 張、略過重複／已存在 {parsedImport.skippedDup} 張
+                    {parsedImport.invalid.length > 0 ? `、無效編號：${parsedImport.invalid.slice(0, 5).join(', ')}` : ''}
+                    {/[,，]\s*$/.test(importRaw.trim()) ? '（末尾有未完成的逗號，請先修正後再匯入）' : ''}
+                    {ids.length + parsedImport.added.length > 500 ? '（超過 500 張上限）' : ''}
+                  </p>
+                  <div className="button-row" style={{ marginTop: 6 }}>
+                    <button
+                      type="button"
+                      className="button small-button primary"
+                      disabled={!parsedImport.valid || parsedImport.added.length === 0}
+                      onClick={() => {
+                        if (!parsedImport.valid) return;
+                        setIds([...ids, ...parsedImport.added]);
+                        setImportNotice(`已加入 ${parsedImport.added.length} 張至草稿（未自動儲存）。`);
+                        setImportRaw('');
+                      }}
+                    >
+                      確認加入草稿
+                    </button>
+                    <button type="button" className="button small-button" onClick={() => { setImportRaw(''); setImportNotice(''); }}>
+                      清除輸入
+                    </button>
+                  </div>
+                </div>
+              )}
+              {importNotice && <p role="status" className="small">{importNotice}</p>}
+            </details>
             <label>
               封面{' '}
               <select value={cover ?? ''} onChange={(e) => pick(Number(e.target.value) || null)}>
                 <option value="">未指定</option>
-                {ids?.map((id) => (
+                {ids.map((id) => (
                   <option key={id} value={id}>
                     #{id}
                   </option>
                 ))}
               </select>
             </label>
-            {cover != null && !ids?.includes(cover) && <p role="alert">請重新選擇封面。</p>}
-            <p>從此處移除編號只會更改圖集，原圖仍保留在圖庫。</p>
+            {cover != null && !ids.includes(cover) && <p role="alert">請重新選擇封面。</p>}
+            <p className="small muted">從此處移除圖片只會更改圖集內容，原圖仍保留在圖庫。</p>
           </>
         )}
         {write && (
@@ -256,7 +576,7 @@ function Editor({
         </p>
       )}
       {query && <SmartResults filters={query} api={api} mode={mode} />}
-      {initial && <ManualResults ids={initial.postIds} api={api} mode={mode} />}
+      {!smart && ids.length > 0 && <ManualResults ids={ids} api={api} mode={mode} />}
     </section>
   );
 }
@@ -425,7 +745,7 @@ function Trash({ api, tools, write, mode }: Props) {
           {!list.data.items.length && <p>目前沒有可復原的圖片。</p>}
           {list.data.items.map((i) => (
             <div className="toolbar" key={i.postId}>
-              #{i.postId} · {i.deletedAt}
+              #{i.postId} · {Number.isFinite(Date.parse(i.deletedAt)) ? new Date(i.deletedAt).toLocaleString('zh-TW', { hour12: false }) : i.deletedAt}
               {write && i.restorable && (
                 <button
                   disabled={locked}

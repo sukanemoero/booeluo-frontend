@@ -205,14 +205,14 @@ try {
   assert.equal(await selectionBar.isChecked(),true);
   assert.equal(await indicator.evaluate(el=>el.getBoundingClientRect().width),6);
   assert.equal(await cancelSelected.isEnabled(),true);
-  await page.getByText('目前可見已選 1 項',{exact:true}).waitFor();
+  await page.getByText(/管理佇列已勾選 1 項/).waitFor();
   const queueTabs=page.getByRole('group',{name:'佇列篩選'});
   await queueTabs.getByRole('button',{name:'進行中',exact:true}).click();
-  await page.getByText(/目前可見已選 0 項.*另有 1 項不在目前篩選/).waitFor();
+  await page.getByText(/管理佇列已勾選 0 項.*另有 1 項不在目前篩選/).waitFor();
   assert.equal(await cancelSelected.isDisabled(),true);
   assert.equal(await page.getByRole('button',{name:'連同隱藏共取消 1 項',exact:true}).count(),1);
   await queueTabs.getByRole('button',{name:'全部',exact:true}).click();
-  await page.getByText('目前可見已選 1 項',{exact:true}).waitFor();
+  await page.getByText(/管理佇列已勾選 1 項/).waitFor();
   assert.equal(await selectionBar.isChecked(),true);
   assert.equal(await firstLocal.getAttribute('data-motion-phase'),'collapsed','selection is not disclosure');
   await cancelSelected.click();

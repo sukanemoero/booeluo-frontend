@@ -19,7 +19,13 @@ export function PersonalSearchProfilePanel({ api }: { api: CoreRegistryAPI }) {
     !p.paused && p.state === 'active' && p.kind === 'profile' && p.activeRevisionId === pinned.revisionId);
   const selectedId = choice || (saved ? String(saved.id) : '');
   const resource = page?.items.find(p => String(p.id) === selectedId && p.kind === 'profile' && !p.paused && p.state === 'active' && p.activeRevisionId !== null && p.activeRevisionId > 0);
+  const sectionRef = useRef<HTMLElement | null>(null);
   useEffect(() => () => { inflight.current?.abort(); inflight.current = null; }, [api]);
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.location.hash === '#personal-search-profile') {
+      sectionRef.current?.scrollIntoView({ block: 'start' });
+    }
+  }, []);
 
   async function save(selected: PersonalProfileSelection | null) {
     if (inflight.current || !current || !api.setPersonalSearchProfile) return;
@@ -45,7 +51,7 @@ export function PersonalSearchProfilePanel({ api }: { api: CoreRegistryAPI }) {
     }
   }
 
-  return <section className="panel settings-panel" aria-label="個人預設搜尋 Profile">
+  return <section ref={sectionRef} id="personal-search-profile" className="panel settings-panel" aria-label="個人預設搜尋 Profile">
     <h2>個人預設搜尋 Profile</h2>
     <p className="muted small">儲存在 Core 個人帳號，與分析 Profile 分開管理。僅預先選擇搜尋與 Rerank 的 Profile 修訂。</p>
     {pref.checking ? <p role="status">查證個人搜尋預設…</p> : pref.phase === 'error' ? <p role="alert">{pref.error.code==='unavailable'?'無法讀取預設，請稍後重新查證。':pref.error.message}</p> : current && <>

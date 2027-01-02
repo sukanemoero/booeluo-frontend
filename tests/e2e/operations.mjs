@@ -74,7 +74,7 @@ try{
   for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:900});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),`Job overflow at ${width}px`);}
   await page.screenshot({ path: output + '/job-detail.png', fullPage: true });
   await page.goto(new URL('/jobs',origin).href);
-  await page.getByRole('heading', { name: 'Processing' }).waitFor();
+  await page.getByRole('heading', { name: '工作' }).waitFor();
   await page.locator('.job-image-group').first().waitFor();
   assert.equal(await page.locator('.job-image-group').count(), 2);
   await page.locator('.job-image-group').filter({ hasText: 'Revision 1 · 2 個本頁任務' }).waitFor();

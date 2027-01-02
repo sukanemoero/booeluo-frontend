@@ -170,22 +170,31 @@
   .sidebar {
     position: fixed;
     inset: 0 auto 0 0;
+    height: 100dvh;
     width: var(--sidebar-width, 248px);
-    padding: 20px 14px 0;
+    padding: 16px 14px 0;
     border-right: 1px solid var(--border);
     background: var(--sidebar);
     display: flex;
     flex-direction: column;
     z-index: 10;
+    overflow: hidden;
+  }
+  .sidebar-nav {
+    flex: 1 1 auto;
+    min-height: 0;
     overflow-y: auto;
     overflow-x: hidden;
+    padding-bottom: 12px;
+    scrollbar-gutter: stable;
   }
   .sidebar-brand-row {
+    flex-shrink: 0;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 6px;
-    padding-bottom: 22px;
+    padding-bottom: 14px;
   }
   .sidebar-brand-row .brand {
     padding: 0 8px 0 10px;
@@ -198,7 +207,7 @@
     transform: rotate(180deg);
   }
   .sidebar-collapsed .sidebar {
-    padding: 20px 8px 0;
+    padding: 16px 8px 0;
   }
   .sidebar-collapsed .sidebar-brand-row {
     flex-direction: column;
@@ -207,6 +216,30 @@
   .sidebar-collapsed .nav-item {
     justify-content: center;
     padding: 8px;
+  }
+  .nav-item-row {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+  .nav-item-row > .nav-item {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .nav-subtoggle {
+    flex-shrink: 0;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    color: var(--muted);
+  }
+  .nav-subtoggle .icon {
+    width: 15px;
+    height: 15px;
+    transform: rotate(-90deg);
+  }
+  .nav-subtoggle.expanded .icon {
+    transform: rotate(0deg);
   }
   .sidebar-resizer {
     position: absolute;
@@ -294,23 +327,23 @@
     padding-bottom: 3px;
   }
   .nav-group {
-    margin-bottom: 24px;
+    margin-bottom: 14px;
   }
   .nav-group h2 {
     font-size: 9px;
     color: var(--muted);
     font-weight: 650;
     letter-spacing: .13em;
-    padding: 0 14px 9px;
+    padding: 0 12px 6px;
   }
   .nav-item {
     display: flex;
     align-items: center;
-    gap: 13px;
-    min-height: 41px;
-    padding: 8px 13px;
+    gap: 12px;
+    min-height: 36px;
+    padding: 6px 12px;
     border-radius: 5px;
-    margin: 2px 0;
+    margin: 1px 0;
     font-size: 13px;
     color: var(--muted);
   }
@@ -329,13 +362,15 @@
     font-weight: 400;
   }
   .sidebar-bottom {
-    margin-top: auto;
+    flex-shrink: 0;
+    margin-top: 0;
     border-top: 1px solid var(--border);
-    padding: 20px 6px;
+    padding: 12px 6px 14px;
     display: flex;
     align-items: center;
     gap: 10px;
     font-size: 11px;
+    background: var(--sidebar);
   }
   .sidebar-bottom small {
     display: block;
@@ -1266,14 +1301,16 @@
   }
 }
 @layer responsive {
-  @media (max-width: 1150px) {
-    .sidebar {
+  @media (min-width: 801px) and (max-width: 1150px) {
+    .app-shell:not(.sidebar-collapsed) .sidebar {
       width: 206px;
     }
-    .main-shell {
+    .app-shell:not(.sidebar-collapsed) .main-shell {
       margin-left: 206px;
       width: calc(100% - 206px);
     }
+  }
+  @media (max-width: 1150px) {
     .main-content {
       padding: 28px 24px 100px;
     }
@@ -1349,8 +1386,9 @@
     .mobile-sidebar {
       display: flex;
       flex-direction: column;
-      min-height: 100%;
-      padding: 28px 18px 0;
+      height: 100%;
+      overflow: hidden;
+      padding: 20px 14px 0;
       position: relative;
     }
     .mobile-close {
@@ -1527,5 +1565,13 @@
 .connection-banner .connection-banner-action:hover { background: var(--soft); }
 .auth-sidebar-panel { align-items: flex-start; flex-wrap: wrap; }
 .auth-sidebar-body { display: grid; gap: 4px; min-width: 0; flex: 1 1 140px; }
+.auth-sidebar-meta { display: grid; gap: 2px; min-width: 0; }
 .auth-sidebar-body strong { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .auth-sidebar-actions { margin-top: 4px; gap: 6px; }
+.sidebar-collapsed .sidebar-bottom { flex-direction: column; align-items: center; padding: 10px 2px; gap: 6px; }
+.sidebar-collapsed .auth-sidebar-panel { flex-direction: column; align-items: center; }
+.sidebar-collapsed .auth-sidebar-body { flex: 0 0 auto; width: 100%; justify-items: center; }
+.sidebar-collapsed .auth-sidebar-meta { display: none; }
+.sidebar-collapsed .auth-sidebar-actions { margin-top: 0; flex-direction: column; align-items: stretch; width: 100%; gap: 4px; }
+.sidebar-collapsed .auth-sidebar-actions .auth-full-only { display: none; }
+.sidebar-collapsed .auth-sidebar-actions .button { padding: 4px 2px; font-size: 10px; min-height: 28px; justify-content: center; width: 100%; }

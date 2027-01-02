@@ -417,17 +417,23 @@
   display: flex;
   align-items: center;
   gap: 11px;
-  min-width: 0;
+  min-width: 150px;
 }
 .ai-table-name > div {
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+  word-break: normal;
 }
 .ai-runtime-compact {
   display: flex;
   align-items: center;
   gap: var(--information-gap);
   flex-wrap: wrap;
+  min-width: 180px;
+}
+.ai-runtime-compact .button {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .ai-table-name strong {
   display: block;
@@ -439,13 +445,63 @@
   font-size: 11px;
   color: var(--muted);
   margin-top: 2px;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .ai-row-actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 6px;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+.ai-row-actions .button {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.ai-stepper {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: 12px;
+}
+.ai-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+.ai-step.done {
+  color: var(--good);
+  font-weight: 550;
+}
+.ai-step.current {
+  color: var(--text);
+  font-weight: 600;
+}
+.ai-step.failed {
+  color: var(--status-error);
+  font-weight: 600;
+}
+.ai-step-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+  display: inline-grid;
+  place-items: center;
+  font-size: 10px;
+  flex-shrink: 0;
+}
+.ai-diag-inline {
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--muted);
 }
 
 .ai-detail-grid {
@@ -949,7 +1005,29 @@
 }
 :root[data-motion-list="false"] .ai-toast { animation: none; }
 
-/* Responsive breakpoints: 1050px and 730px */
+/* Responsive breakpoints: container-aware form columns + 1050px and 730px */
+.ai-card {
+  container-type: inline-size;
+  min-width: 0;
+  max-width: 100%;
+}
+.ai-detail-grid > *,
+.ai-settings-body,
+.ai-section,
+.ai-field {
+  min-width: 0;
+}
+.ai-input,
+.ai-select,
+.ai-textarea {
+  min-width: 0;
+  max-width: 100%;
+}
+@container (max-width: 520px) {
+  .ai-field-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 @media (max-width: 1050px) {
   .ai-detail-grid {
     grid-template-columns: minmax(0, 1fr);
@@ -1028,7 +1106,12 @@
   }
   .ai-row-actions {
     justify-content: flex-start;
+    flex-wrap: wrap;
     margin-top: 6px;
+  }
+  .ai-table-name,
+  .ai-runtime-compact {
+    min-width: 0;
   }
   .ai-search {
     max-width: none;

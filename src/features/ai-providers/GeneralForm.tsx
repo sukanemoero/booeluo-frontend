@@ -14,13 +14,14 @@ import {
 import type { CoreResource, CoreResourceKind } from '../core-registry/index.ts';
 import {
   AUTH_OPTIONS,
-  BINDING_ROLES,
   CAPABILITIES,
   DIALECT_OPTIONS,
   KIND_META,
   MODALITIES,
   PROTOCOL_OPTIONS,
   PROVIDER_OPTIONS,
+  bindingRolesForContract,
+  defaultBindingRoleForContract,
   type BindingDraft,
 } from './types.ts';
 
@@ -44,6 +45,7 @@ export function GeneralForm({
   profileOptions,
   modeNotice,
   onModeNotice,
+  bindingErrors = [],
   readOnly = false,
   children,
 }: {
@@ -61,6 +63,7 @@ export function GeneralForm({
   profileOptions: readonly DependencyOption[];
   modeNotice: string | null;
   onModeNotice: (msg: string | null) => void;
+  bindingErrors?: readonly string[];
   readOnly?: boolean;
   children?: React.ReactNode;
 }) {
@@ -533,13 +536,44 @@ export function GeneralForm({
             </>
           )}
 
-          {kind === 'profile' && (
-            <>
+          {kind === 'profile' && (() => {
+            const rawContract = typeof canonical.workflow_contract === 'string' ? canonical.workflow_contract : '';
+            const contractKnown = rawContract === '' || rawContract === 'analysis' || rawContract === 'search';
+            const versionDiag = draft.diagnostics.find(d => d.path === '/workflow_version');
+            const contractDiag = draft.diagnostics.find(d => d.path === '/workflow_contract');
+            const otherProfileDiags = draft.diagnostics.filter(d => d.path !== '/workflow_version' && d.path !== '/workflow_contract');
+            return (
               <section className="ai-section">
                 <div className="ai-section-title">
                   <h3>工作流程</h3>
                   <p>Profile 定義各任務角色所釘選的模型修訂與預設行為。</p>
                 </div>
+                {rawContract === 'vision_analysis' && (
+                  <div className="ai-callout warning" role="alert">
+                    <Icon name="alert" />
+                    <div className="ai-grow">
+                      <strong>偵測到舊格式工作流程契約（vision_analysis）</strong>
+                      <p className="small" style={{ marginTop: 4 }}>
+                        Core 目前僅接受 <code>analysis</code> 或 <code>search</code>。為避免默默覆寫既有設定，系統保留原值供您檢視；確認後可預覽並轉換為 <code>analysis</code>（v1）。
+                      </p>
+                      {!readOnly && (
+                        <div className="ai-row-actions" style={{ justifyContent: 'flex-start', marginTop: 8 }}>
+                          <button
+                            type="button"
+                            className="button small-button primary"
+                            onClick={() => {
+                              let next = updateCanonicalField(draft, 'workflow_contract', 'analysis');
+                              next = updateCanonicalField(next, 'workflow_version', 1);
+                              onDraftChange(next);
+                            }}
+                          >
+                            預覽並轉換為 analysis (v1)
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
                 <div className="ai-field-grid">
                   <div className="ai-field">
                     <label htmlFor="ai-profile-contract">Workflow contract</label>
@@ -547,10 +581,15 @@ export function GeneralForm({
                       id="ai-profile-contract"
                       className="ai-select"
                       disabled={readOnly}
-                      value={typeof canonical.workflow_contract === 'string' ? canonical.workflow_contract : 'analysis'}
+                      aria-invalid={Boolean(contractDiag)}
+                      aria-describedby="ai-profile-contract-hint"
+                      value={rawContract}
                       onChange={e => {
-                        const nextContract = e.target.value;
+                        const nextContract = e.target.value || undefined;
                         let next = updateCanonicalField(draft, 'workflow_contract', nextContract);
+                        if (!nextContract && 'workflow_version' in next.canonical) {
+                          next = updateCanonicalField(next, 'workflow_version', undefined);
+                        }
                         if (nextContract !== 'search' && 'search_config' in next.canonical) {
                           next = updateCanonicalField(next, 'search_config', undefined);
                         }
@@ -558,8 +597,15 @@ export function GeneralForm({
                       }}
                     >
                       <option value="analysis">analysis（圖片分析）</option>
-                      <option value="search">search（搜尋與 Rerank）</option>
+                      <option value="search">search（搜尋與重排）</option>
+                      {rawContract === '' && <option value="">（未指定 · 舊格式相容）</option>}
+                      {!contractKnown && (
+                        <option value={rawContract}>{rawContract}（不支援的舊值）</option>
+                      )}
                     </select>
+                    <div id="ai-profile-contract-hint" className={contractDiag ? 'ai-field-error' : 'ai-hint'}>
+                      {contractDiag ? contractDiag.message : '僅支援圖片分析（analysis）或搜尋與重排（search）。'}
+                    </div>
                   </div>
                   <div className="ai-field">
                     <label htmlFor="ai-profile-version">Workflow version</label>
@@ -568,17 +614,40 @@ export function GeneralForm({
                       className="ai-input"
                       type="number"
                       min={1}
-                      max={100}
+                      max={1}
+                      step={1}
                       readOnly={readOnly}
-                      value={typeof canonical.workflow_version === 'number' ? String(canonical.workflow_version) : '1'}
-                      onChange={e => setField('workflow_version', e.target.value ? Number(e.target.value) : undefined)}
+                      aria-invalid={Boolean(versionDiag)}
+                      aria-describedby="ai-profile-version-hint"
+                      value={canonical.workflow_version !== undefined ? String(canonical.workflow_version) : ''}
+                      onChange={e => {
+                        const raw = e.target.value.trim();
+                        if (raw === '') {
+                          setField('workflow_version', undefined);
+                          return;
+                        }
+                        const n = Number(raw);
+                        setField('workflow_version', Number.isFinite(n) ? n : raw);
+                      }}
                     />
+                    <div id="ai-profile-version-hint" className={versionDiag ? 'ai-field-error' : 'ai-hint'} role={versionDiag ? 'alert' : undefined}>
+                      {versionDiag ? versionDiag.message : '目前工作流程契約僅支援版本 1；未指定 workflow_contract 時請留空。'}
+                    </div>
                   </div>
                 </div>
+                {otherProfileDiags.length > 0 && (
+                  <div className="ai-callout error" role="alert" style={{ marginTop: 16, marginBottom: 0 }}>
+                    <Icon name="alert" />
+                    <ul style={{ listStyle: 'disc', paddingLeft: 18 }}>
+                      {otherProfileDiags.map((d, i) => (
+                        <li key={`${d.code}-${d.path}-${i}`} className="small"><code>{d.path}</code>: {d.message}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </section>
-
-            </>
-          )}
+            );
+          })()}
 
           {kind === 'strategy' && (
             <section className="ai-section">
@@ -614,17 +683,36 @@ export function GeneralForm({
                   </select>
                 </div>
               </div>
+              {draft.diagnostics.length > 0 && (
+                <div className="ai-callout error" role="alert" style={{ marginTop: 16, marginBottom: 0 }}>
+                  <Icon name="alert" />
+                  <ul style={{ listStyle: 'disc', paddingLeft: 18 }}>
+                    {draft.diagnostics.map((d, i) => (
+                      <li key={`${d.code}-${d.path}-${i}`} className="small"><code>{d.path}</code>: {d.message}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </section>
           )}
         </div>
       )}
 
       {/* Bindings remain editable in every code/form representation. */}
-      {kind === 'profile' && (
+      {kind === 'profile' && (() => {
+        const allowedRoles = bindingRolesForContract(canonical.workflow_contract);
+        const defaultRole = defaultBindingRoleForContract(canonical.workflow_contract);
+        const nextPriorityFor = (role: string) => {
+          const used = new Set(bindings.filter(x => x.role === role).map(x => x.priority));
+          let p = 0;
+          while (used.has(p) && p < 1000) p++;
+          return p;
+        };
+        return (
               <section className="ai-section">
                 <div className="ai-section-title">
                   <h3>Model bindings</h3>
-                  <p>可加入多筆模型綁定；每筆會保留角色、優先順序、必要旗標與覆寫參數。</p>
+                  <p>可加入多筆模型綁定；每筆會保留角色、優先順序、必要旗標與覆寫參數。同角色不可重複優先順序或重複模型修訂，且至少須有一筆必要任務。</p>
                 </div>
                 {bindings.length === 0 ? (
                   <p className="small muted" style={{ padding: '12px 0' }}>尚未加入任何模型綁定。</p>
@@ -652,9 +740,9 @@ export function GeneralForm({
                             value={b.role}
                             onChange={e => onBindingsChange(bindings.map((x, i) => i === idx ? { ...x, role: e.target.value } : x))}
                           >
-                            {BINDING_ROLES.map(r => <option key={r} value={r}>{r}</option>)}
-                            {!BINDING_ROLES.includes(b.role as typeof BINDING_ROLES[number]) && (
-                              <option value={b.role}>{b.role}</option>
+                            {allowedRoles.map(r => <option key={r} value={r}>{r}</option>)}
+                            {!allowedRoles.includes(b.role) && (
+                              <option value={b.role}>{b.role}（與目前契約不相容）</option>
                             )}
                           </select>
                         </div>
@@ -784,20 +872,31 @@ export function GeneralForm({
                     </div>
                   ))
                 )}
+                {bindingErrors.length > 0 && bindings.length > 0 && (
+                  <div className="ai-callout error" role="alert" style={{ marginBottom: 12 }}>
+                    <Icon name="alert" />
+                    <ul style={{ listStyle: 'disc', paddingLeft: 18 }}>
+                      {bindingErrors.map((err, i) => (
+                        <li key={i} className="small">{err}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
                 <button
                   type="button"
                   className="button small-button"
                   disabled={readOnly}
                   onClick={() => onBindingsChange([
                     ...bindings,
-                    { role: 'vision', model_revision_id: '', priority: bindings.length, required: true, overrides: {} },
+                    { role: defaultRole, model_revision_id: '', priority: nextPriorityFor(defaultRole), required: true, overrides: {} },
                   ])}
                 >
                   <Icon name="plus" />
                   新增 Model binding
                 </button>
               </section>
-      )}
+        );
+      })()}
 
       {/* Credential & TLS section ALWAYS remains visible on General for Connection, even in JSON/YAML mode */}
       {children}

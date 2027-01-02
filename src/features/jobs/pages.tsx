@@ -29,7 +29,7 @@ const jobHref=(job:Job)=>'/jobs/'+encodeURIComponent(job.id)+(hasJobIssues(job)?
 const assetHref=(job:Pick<Job,'assetId'|'revision'>)=>'/asset/'+encodeURIComponent(job.assetId)+'?revision='+job.revision;
 
 type RenderJob=(job:Job,onBusyChange:(busy:boolean)=>void,onChanged:()=>void)=>ReactNode;
-export function JobsPage({ api, limit, assetViewer=null, ratingDisplay='show', deletion=null,renderJob }: {api: JobsAPI; limit: number;renderJob?:RenderJob} & ImageProps) {
+export function JobsPage({ api, limit, assetViewer=null, ratingDisplay='show', deletion=null, renderJob, attention=null }: {api: JobsAPI; limit: number; renderJob?: RenderJob; attention?: ReactNode} & ImageProps) {
   const [drawer,setDrawer]=useState<Job|null>(null),[drawerBusy,setDrawerBusy]=useState(false);
   const [state,setState]=useState<JobState|'all'>('all');
   const [assetInput,setAssetInput]=useState(''),[assetFilter,setAssetFilter]=useState('');
@@ -52,17 +52,26 @@ export function JobsPage({ api, limit, assetViewer=null, ratingDisplay='show', d
     }}];
   })}:null;
   const validAsset=!assetInput.trim()||/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(assetInput.trim());
+  const hasFilters = state !== 'all' || Boolean(assetFilter);
   return <div className="operations-workspace jobs-workspace">
-    <PageHeader eyebrow="PROCESSING / JOBS" title="Processing" description="依圖片檢視處理狀態及工作紀錄。"/>
+    <PageHeader eyebrow="PROCESSING / JOBS" title={t.jobs} description="依圖片檢視處理狀態及工作紀錄。"/>
+    {attention}
     <CompactToolbar label="任務篩選">
       <label>任務狀態<select value={state} onChange={e=>{setState(jobStates.find(v=>v===e.target.value)??'all');setCursors([null]);}}><option value="all">全部</option>{jobStates.map(s=><option key={s} value={s}>{jobLabel(s)}</option>)}</select></label>
-      <form className="jobs-asset-filter" onSubmit={e=>{e.preventDefault();if(validAsset){setAssetFilter(assetInput.trim().toLowerCase());setCursors([null]);}}}><label>Asset ID<input value={assetInput} maxLength={36} onChange={e=>setAssetInput(e.target.value)} placeholder="UUID"/></label><button type="submit" className="button" disabled={!validAsset}>篩選</button></form>
+      <details open={Boolean(assetFilter) || !validAsset}>
+        <summary className="small muted" style={{ cursor: 'pointer' }}>進階：依 Asset UUID 篩選</summary>
+        <form className="jobs-asset-filter" style={{ marginTop: 6 }} onSubmit={e=>{e.preventDefault();if(validAsset){setAssetFilter(assetInput.trim().toLowerCase());setCursors([null]);}}}><label>Asset ID<input value={assetInput} maxLength={36} onChange={e=>setAssetInput(e.target.value)} placeholder="UUID"/></label><button type="submit" className="button" disabled={!validAsset}>篩選</button></form>
+      </details>
       <button type="button" className="button" disabled={result.checking} onClick={result.refresh}>{t.refresh}</button>
     </CompactToolbar>
     {!validAsset&&<p className="small" role="status">請輸入有效 Asset UUID，或留空顯示全部。</p>}
     <section className="panel panel-body" aria-busy={result.checking}>
       {result.phase==='success'&&<p className="small muted processing-refresh-status" role="status">{result.checking?'正在更新工作列表；以下為最近取得的資料。':'最近取得的工作列表。'}</p>}
-      {result.phase==='loading'?<Loading primary/>:result.phase==='error'?<OfflineState error={result.error} retry={result.refresh}/>:rows.length===0?<EmptyState icon="jobs"/>:<>
+      {result.phase==='loading'?<Loading primary/>:result.phase==='error'?<OfflineState error={result.error} retry={result.refresh}/>:rows.length===0?(
+        hasFilters
+          ? <EmptyState icon="jobs" title="找不到符合篩選條件的工作" description="目前沒有符合所選狀態或 Asset UUID 的處理工作，請調整條件或清除篩選。" action={<button type="button" className="button" onClick={()=>{setState('all');setAssetInput('');setAssetFilter('');setCursors([null]);}}>清除篩選</button>}/>
+          : <EmptyState icon="jobs" title="目前沒有處理工作" description="送出圖片上傳或啟動 AI 分析後，工作進度與執行紀錄會顯示於此。" action={<Link className="button primary" href="/upload">前往上傳中心</Link>}/>
+      ):<>
         <SummaryStrip label="本頁任務摘要" compact items={[{id:'images',label:'圖片／版本',value:groups.length},{id:'jobs',label:'任務',value:rows.length},{id:'active',label:'進行中',value:rows.filter(j=>['running','queued','pending','cancel_requested'].includes(j.state)).length},{id:'issues',label:'失敗／重試等待',value:rows.filter(hasJobIssues).length}]}/>
         {groups.map(group=>{
           const observation=observed?.get(group.key),image=observation?.image??null,blocked=deletionVisibility(deleted,image?.post,group.assetId)!=='visible';
@@ -136,7 +145,7 @@ export function JobDetailPage({api,events,id,initialTab,maintenance=null,adminWr
     finally{if(pending.current===ctrl){pending.current=null;setBusy(false);refresh();onChanged?.();}}
   }
   return <div className="operations-workspace job-detail-workspace">
-    {!embedded&&<><Link className="text-link back-link" href="/jobs">返回 Processing</Link>
+    {!embedded&&<><Link className="text-link back-link" href="/jobs">返回工作</Link>
     <PageHeader eyebrow="PROCESSING / JOB DETAIL" title={job?(image?.title??(job.post?'Post #'+job.post.postId:'Asset '+job.assetId.slice(0,8))):`Job ${id.slice(0,8)}`} description={job?`Job ${id.slice(0,8)} · Revision ${job.revision}`:t.jobHelp} action={<button className="button" disabled={busy} onClick={refresh}>{t.refresh}</button>}/></>}
     {mismatch&&<Notice>工作識別與來源不符，已停止顯示及操作。</Notice>}
     {notice&&<Notice>{notice}</Notice>}

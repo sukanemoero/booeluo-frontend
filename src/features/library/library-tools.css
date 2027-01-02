@@ -74,7 +74,14 @@
   border-color: var(--focus-marker);
 }
 .toolbar.ux-folders,
-.ux-selection,
+.ux-selection {
+  position: sticky;
+  bottom: 12px;
+  z-index: 25;
+  margin-top: var(--information-inset);
+  margin-bottom: 0;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+}
 .ux-attention {
   margin-bottom: var(--information-inset);
 }

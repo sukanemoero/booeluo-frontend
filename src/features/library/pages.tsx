@@ -158,23 +158,52 @@ export function PostsPage({ api, memory,features={},canWrite=false,renderBatch, 
       {exclude&&<span>已排除 {exclude}</span>}
     </div>}
     {searchError&&<p role="alert">{searchError}</p>}
-    {!composing&&suggestions.length>0&&<div className="button-row" aria-label="標籤建議">{suggestions.map(tag=><button key={tag.name} type="button" className="button small-button" onClick={()=>{const prefix=/^[-~]/.exec(term)?.[0]??'';setDraft(draft.slice(0,draft.length-term.length)+prefix+tag.name+' ');setSuggestions([]);}}>{tag.name} · {tagNames[tag.kind]??('類別 '+tag.kind)} {tag.aliases?.join(' / ')} ({tag.postCount??'—'})</button>)}</div>}
+    {!composing&&suggestions.length>0&&<div className="button-row ux-suggestions" aria-label="標籤建議">{suggestions.map(tag=>{
+      const isExcludeAttempt = Boolean(api.corePosts) && term.startsWith('-');
+      if (isExcludeAttempt) {
+        return advanced ? (
+          <button key={tag.name} type="button" className="button small-button" onClick={()=>{
+            const nextExclude = [exclude.trim(), tag.name].filter(Boolean).join(' ');
+            setFilters({match: match || 'contains', exclude: nextExclude});
+            editExclude(nextExclude);
+            setDraft(draft.slice(0, draft.length - term.length).trimEnd());
+            setHistory([]);
+            setSuggestions([]);
+          }}>排除 {tag.name} · {tagNames[tag.kind]??('類別 '+tag.kind)} ({tag.postCount??'—'})</button>
+        ) : (
+          <button key={tag.name} type="button" className="button small-button" onClick={()=>{
+            setDraft(draft.slice(0, draft.length - term.length) + tag.name + ' ');
+            setSuggestions([]);
+            setSearchError('Core 查詢欄不支援 - 排除語法，已改以包含標籤帶入。');
+          }}>{tag.name} · {tagNames[tag.kind]??('類別 '+tag.kind)} ({tag.postCount??'—'})</button>
+        );
+      }
+      const prefix = api.corePosts ? '' : (/^[-~]/.exec(term)?.[0] ?? '');
+      return <button key={tag.name} type="button" className="button small-button" onClick={()=>{
+        setDraft(draft.slice(0,draft.length-term.length)+prefix+tag.name+' ');
+        setSuggestions([]);
+      }}>{tag.name} · {tagNames[tag.kind]??('類別 '+tag.kind)} {tag.aliases?.join(' / ')} ({tag.postCount??'—'})</button>;
+    })}</div>}
     <p className="muted small">{api.corePosts ? `Core 依圖片編號排序，最多六個標籤，使用${match==='exact'?'精準比對':'部分文字比對'}（剩餘 ${Math.max(0, 6 - coreTermCount)} 個詞，${draft.trim().length}/256 字元）。` : '支援原生標籤、-排除、萬用字元與合法 metatags；排序與分頁使用獨立控制。隨機排序不保證跨頁順序。'}</p>
     <div className="section-meta">
       <span>{favorites ? '我的收藏' : '全部圖片'}{tags ? ` · # ${tags}` : ''}{nativeRating ? ` · 原圖 ${nativeRating.toUpperCase()}` : ''}</span>
       <span>{result.phase === 'success' ? (result.data.total != null ? `${result.data.total} posts · 第 ${page} 頁` : `本頁 ${visiblePosts.length} 張 · 第 ${page} 頁`) : '讀取中…'}</span>
     </div>
-    {selected.length>0&&<section className="panel panel-body ux-selection" aria-label="已選圖片">
-      <div className="toolbar"><strong>已選 {selected.length} 張</strong>
-      <button className="button" onClick={()=>{select([]);showCompare(false);}}>清除選取</button>
-      {selected.length===2&&<button className="button" onClick={()=>showCompare(!compare)}>比較兩張圖</button>}</div>
-      {compare&&selected.length===2&&<Compare key={selected.join(',')} ids={selected} api={api} mode={ratingDisplay} close={()=>showCompare(false)}/>}
-      {renderBatch&&<BatchSelection key={selected.join(',')} ids={selected} api={api} render={renderBatch}/>}
-    </section>}
     <GalleryRevealProvider><div className="panel gallery-panel">{result.phase === 'loading' ? <Loading primary /> : result.phase === 'error' ? <OfflineState error={result.error} retry={result.refresh} /> : visiblePosts.length === 0 ? (
       result.data.items.length>0?<EmptyState title="本頁沒有可顯示的圖片" description="本頁項目已隱藏或刪除，請重新讀取或切換頁面。" action={<button className="button" onClick={result.refresh}>重新讀取</button>}/>:
       tags || nativeRating || exclude
-        ? <EmptyState title="找不到符合條件的圖片" description="請試著清除原圖分級篩選或調整標籤條件。" action={<button type="button" className="button" onClick={() => { setNativeRating(''); setFilters({match:'',exclude:''});editExclude('');setDraft(''); setHistory([]); navigate(favorites ? '/favorites' : '/posts'); }}>清除篩選</button>} />
+        ? <EmptyState title="找不到符合條件的圖片" description="請試著清除原圖分級篩選或調整標籤條件。" action={<button type="button" className="button" onClick={() => {
+          memory?.delete(position);
+          memory?.delete(JSON.stringify([favorites, '', limit]));
+          setSort('newest');
+          setNativeRating('');
+          setFilters({match:'',exclude:''});
+          editExclude('');
+          setDraft('');
+          setHistory([]);
+          setAnchor(undefined);
+          navigate(favorites ? '/favorites' : '/posts');
+        }}>清除篩選</button>} />
         : favorites
           ? <EmptyState title="我的收藏目前是空的" description="尚未收藏任何圖片，請先到全部圖片瀏覽。" action={<Link className="button primary" href="/posts">前往圖庫</Link>} />
           : <EmptyState title="尚未有圖片" description="可以先上傳第一張圖片到圖庫。" action={canUpload ? <Link className="button primary" href="/upload">前往上傳</Link> : undefined} />
@@ -196,6 +225,13 @@ export function PostsPage({ api, memory,features={},canWrite=false,renderBatch, 
       {features.favorites_v1&&canWrite&&post.isFavorite!=null&&<FavoriteAction post={post} api={api} reload={result.refresh}/>}
       <Link href={'/search?post='+post.ref.postId}>以圖搜圖</Link>
     </div>}</div>)}</div>}</div></GalleryRevealProvider>
+    {selected.length>0&&<section className="panel panel-body ux-selection" aria-label="已選圖片">
+      <div className="toolbar"><strong>本頁已選 {selected.length} 張</strong>
+      <button className="button" onClick={()=>{select([]);showCompare(false);}}>清除選取</button>
+      {selected.length===2&&<button className="button primary" onClick={()=>showCompare(!compare)}>{compare?'收合比較':'比較兩張圖'}</button>}</div>
+      {compare&&selected.length===2&&<Compare key={selected.join(',')} ids={selected} api={api} mode={ratingDisplay} close={()=>showCompare(false)}/>}
+      {renderBatch&&<BatchSelection key={selected.join(',')} ids={selected} api={api} render={renderBatch}/>}
+    </section>}
 
     {result.phase === 'success' && <div className="toolbar"><button className="button" disabled={page === 1} onClick={() => setHistory(history.slice(0, -1))}>上一頁</button><span>第 {page} 頁</span><button className="button" disabled={!nextCursor || history.includes(nextCursor) || page >= 1000} onClick={() => nextCursor && setHistory([...history, nextCursor])}>下一頁</button></div>}
     {viewer.session&&<FloatingImageViewer session={viewer.session} ratingDisplay={ratingDisplay} onClose={viewer.close} onDetail={viewer.openDetail} visibility={visibility} actions={image=><DeletionControls key={image.key} controller={deletion} target={image.post?{ref:image.post,asset:image.asset}:null}/>}/>}
@@ -322,7 +358,7 @@ export function PoolDetailPage({api,id,initialSize='medium',ratingDisplay,onRati
     label:'Pool · '+id,items:visiblePosts.map(post=>postViewerEntry(api,post)),previous:page>1?String(page-1):null,next:result.data.posts.nextCursor,
     loadPage:async(cursor,signal)=>{const next=await api.getPool(id,{limit:40,cursor},{signal});return {items:next.posts.items.map(post=>postViewerEntry(api,post)),previous:Number(cursor)>1?String(Number(cursor)-1):null,next:next.posts.nextCursor};}
   }:null;
-  return <><Link href="/pools">返回圖片集</Link><PageHeader eyebrow="LIBRARY / POOL" title={result.data?.name??`Pool ${id}`} description={result.data?.description??'依 Pool 順序'} action={<div className="button-row"><GallerySizeControl size={size} onChange={setSize}/><ContentRatingControl ratingDisplay={ratingDisplay} onRatingDisplayChange={onRatingDisplayChange}/></div>}/>
+  return <><Link href="/pools">返回圖集</Link><PageHeader eyebrow="LIBRARY / POOL" title={result.data?.name??`Pool ${id}`} description={result.data?.description??'依圖集順序'} action={<div className="button-row"><GallerySizeControl size={size} onChange={setSize}/><ContentRatingControl ratingDisplay={ratingDisplay} onRatingDisplayChange={onRatingDisplayChange}/></div>}/>
     {result.phase==='loading'?<Loading primary/>:result.phase==='error'?<OfflineState error={result.error} retry={result.refresh}/> :<><GalleryRevealProvider><div className={`post-results grid gallery-${size}`} data-thumbnail-navigation="primary">{visiblePosts.map(post=><Link className="post-card" data-thumbnail-target="" key={`${post.ref.instanceId}:${post.ref.postId}`} href={`/posts/${encodeURIComponent(post.ref.instanceId)}/${post.ref.postId}`} data-viewer-key={postViewerKey(post)} onClick={e=>{if(source)viewer.open(e,source,postViewerKey(post));}}>{deletionVisibility(deleted,post.ref,post.asset?.assetId)==='blocked'?<div className="post-placeholder thumbnail-frame"><p>刪除狀態待查證</p></div>:<PostPreview post={post} ratingDisplay={ratingDisplay}/>}<strong>#{post.ref.postId}</strong><ContentRatingBadge summary={post.nsfw}/><span className="muted inspector-gallery-tags">{galleryTagSummary(post.tags)}</span></Link>)}</div></GalleryRevealProvider>{!visiblePosts.length&&<EmptyState/>}<div className="button-row"><button className="button" disabled={page===1} onClick={()=>setPage(p=>p-1)}>上一頁</button><span>第 {page} 頁</span><button className="button" disabled={!result.data.posts.nextCursor} onClick={()=>setPage(p=>p+1)}>下一頁</button></div></>}
     {viewer.session&&<FloatingImageViewer session={viewer.session} ratingDisplay={ratingDisplay} onClose={viewer.close} onDetail={viewer.openDetail} visibility={visibility} actions={image=><DeletionControls key={image.key} controller={deletion} target={image.post?{ref:image.post,asset:image.asset}:null}/>}/>}
   </>;
@@ -369,7 +405,7 @@ export function HistoryPage({ api, limit }: {
     <PageHeader eyebrow="LIBRARY / HISTORY" title="上傳歷史" description="後端受理收據及任務狀態；並非完整 Booru 編輯歷史。" />
     <div className="panel">{result.phase === 'loading' ? <Loading primary /> : result.phase === 'error' ? <OfflineState error={result.error} retry={result.refresh} /> : result.data.items.length === 0 ? <EmptyState icon="clock" title="沒有上傳收據" description={cursor ? '這一頁沒有其他收據，請返回上一頁。' : '尚未有上傳紀錄，您可以前往上傳頁新增圖片。'} action={!cursor ? <Link className="button primary" href="/upload">前往上傳</Link> : undefined} /> : <ul className="data-list">{result.data.items.map((entry) => <li key={entry.id}>
       <span>{entry.post && (!api.corePosts||readable.has(entry.id)) ? <Link href={`/posts/${encodeURIComponent(entry.post.instanceId)}/${encodeURIComponent(entry.post.postId)}`}>開啟圖片 #{entry.post.postId}</Link> : entry.jobId ? <Link href={`/jobs/${entry.jobId}`}>{entry.jobId}</Link> : entry.id}<small>{entry.plan} · {entry.action}{entry.post&&api.corePosts&&!readable.has(entry.id)?' · 圖片存取待查證':entry.post ? ` · 收據 ${entry.id.slice(0, 8)}` : ''}</small></span>
-      <time dateTime={entry.createdAt}>{entry.createdAt}</time>
+      <time dateTime={entry.createdAt}>{Number.isFinite(Date.parse(entry.createdAt)) ? new Date(entry.createdAt).toLocaleString('zh-TW', { hour12: false }) : entry.createdAt}</time>
     </li>)}</ul>}</div>
     {result.phase==='success'&&<div className="button-row"><button className="button" disabled={page===1} onClick={()=>setHistory(h=>h.slice(0,-1))}>上一頁</button><button className="button" disabled={page===1} onClick={()=>setHistory([])}>第一頁</button><span>第 {page} 頁</span><button className="button" disabled={!result.data.nextCursor || history.includes(result.data.nextCursor)} onClick={()=>result.data.nextCursor&&setHistory(h=>[...h,result.data.nextCursor!])}>下一頁</button></div>}
   </>;

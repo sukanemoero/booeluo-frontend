@@ -1,7 +1,7 @@
 import { ThumbnailImage } from '../../shared/ui/ThumbnailImage.tsx';
 import { EntityManagement } from './EntityManagement.tsx';
 import type { GraphAPI } from '../graph/index.ts';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ReviewAPI, ReviewItem, ReviewState } from './contract.ts';
 import { Link } from '../../shared/navigation.tsx';
 import { useExplicitRead } from '../../shared/ui/useExplicitRead.ts';
@@ -19,7 +19,7 @@ const tabs=[{id:'review',label:'候選審核'},{id:'entities',label:'實體管�
 const states=[{id:'open',label:'待審核'},{id:'approved',label:'已接受'},{id:'rejected',label:'已拒絕'}] as const;
 const stateLabel:Record<ReviewState,string>={open:'待審核',approved:'已接受',rejected:'已拒絕'};
 const kindLabel:Record<ReviewItem['kind'],string>={entity_merge:'實體合併候選',entity_link:'實體關聯候選'};
-const date=(s:string|null|undefined)=>s&&Number.isFinite(Date.parse(s))?new Date(s).toLocaleString('zh-TW'):'未提供';
+const date=(s:string|null|undefined)=>s&&Number.isFinite(Date.parse(s))?new Date(s).toLocaleString('zh-TW',{hour12:false}):'未提供';
 type ReviewRead=Readonly<{state:ReviewState;items:readonly ReviewItem[];allowed:boolean;next:string|null;cursor:string|null}>;
 function CandidatePanel({candidate,title}:{candidate:CandidateRead;title:string}){
   const graph=candidate.graph,node=graph?.nodes.find(n=>n.id===candidate.id);
@@ -45,7 +45,7 @@ function ReviewImage({image,ratingDisplay,blocked}:{image:ViewerImage;ratingDisp
   const concealed=blocked||viewerConcealed(image,ratingDisplay);
   return <div className="review-image-preview thumbnail-frame">{concealed?<p role="status">圖片已依分級偏好或生命週期遮蔽。</p>: <ThumbnailImage sources={[image.preview,image.sample]} observation={image} scope={image.key} alt={image.title} loading="lazy" decoding="async" referrerPolicy="no-referrer" fallback={<p>目前沒有可讀取的授權縮圖。</p>}/>}</div>;
 }
-export function ReviewPage({extended=false,api,adminWrites,graph,assetViewer=null,ratingDisplay='show',deletion=null}:{extended?:boolean;api:ReviewAPI|null;adminWrites:()=>Promise<boolean>;graph:GraphAPI|null;assetViewer?:ReadAssetViewer|null;ratingDisplay?:ViewerRatingMode;deletion?:DeletionController|null}) {
+export function ReviewPage({extended=false,api,adminWrites,graph,assetViewer=null,ratingDisplay='show',deletion=null,duplicates=null}:{extended?:boolean;api:ReviewAPI|null;adminWrites:()=>Promise<boolean>;graph:GraphAPI|null;assetViewer?:ReadAssetViewer|null;ratingDisplay?:ViewerRatingMode;deletion?:DeletionController|null;duplicates?:ReactNode}) {
   const [tab,setTab]=useState<typeof tabs[number]['id']>('review');
   const [filter,setFilter]=useState<ReviewState>('open');
   const [kindFilter,setKindFilter]=useState<''|ReviewItem['kind']>('');
@@ -150,9 +150,11 @@ export function ReviewPage({extended=false,api,adminWrites,graph,assetViewer=nul
     }
   }
   return <div className="operations-workspace review-workspace">
-    <PageHeader eyebrow="PROCESSING / REVIEW" title="Review Center" description="比較候選實體、來源證據與狀態；只提交明確的人工決策。"/>
+    <PageHeader eyebrow="PROCESSING / REVIEW" title="審核中心" description="比較候選實體、來源證據與狀態；只提交明確的人工決策。"/>
+    {duplicates}
     <WrappingTabs label="審核工作區" items={tabs} selected={tab} onSelect={value=>{if(!busy){setTab(value);setChoice(null);evidence.clear();}}}/>
-    <section className="panel panel-body">
+    {unknown&&<p role="alert" className="panel panel-body">待查證項目：{unknown}。需查證其終態，未確認前停止其他審核決策。{extended&&api?.getItem&&<button type="button" className="button small-button" disabled={verifying} onClick={()=>void verifyUnknown()}>{verifying?'查證中…':'查證原項目狀態'}</button>}</p>}
+    {tab==='review'&&<section className="panel panel-body">
       <CompactToolbar label="審核清單"><WrappingTabs label="審核狀態" items={states} selected={filter} onSelect={switchFilter}/>
         {extended&&<><select aria-label="審核類型" value={kindFilter} disabled={busy} onChange={e=>{const v=e.target.value;if(v===''||v==='entity_merge'||v==='entity_link'){setKindFilter(v);switchFilter(filter);}}}>
           <option value="">全部類型</option>
@@ -172,10 +174,9 @@ export function ReviewPage({extended=false,api,adminWrites,graph,assetViewer=nul
       <p className="small muted">管理讀取權限及本機管理寫入分開核對；本頁最多讀取 50 筆，不是全部審核紀錄。</p>
       {!api&&<Notice>離線模式：審核能力未開放，不送出任何管理請求。</Notice>}
       {read.state.phase==='loading'&&<Loading/>}{read.state.phase==='error'&&<p role="alert">{read.state.message}</p>}{message&&<p role="status">{message}</p>}
-      {unknown&&<p role="alert">待查證項目：{unknown}。需查證其終態，未確認前停止其他審核決策。{extended&&api?.getItem&&<button type="button" className="button small-button" disabled={verifying} onClick={()=>void verifyUnknown()}>{verifying?'查證中…':'查證原項目狀態'}</button>}</p>}
       <p>管理寫入：<Badge tone={allowed?'good':'disabled'}>{allowed?'本機允許嘗試（後端仍授權）':'尚未確認／未開放'}</Badge></p>
       {data&&<SummaryStrip label="本頁候選" compact items={[{id:'items',label:'本頁項目',value:items.length},{id:'merge',label:'合併',value:items.filter(i=>i.kind==='entity_merge').length},{id:'link',label:'關聯',value:items.filter(i=>i.kind==='entity_link').length}]}/>}
-    </section>
+    </section>}
     {tab==='entities'?<section className="panel panel-body"><h2>實體管理</h2>{api&&graph?<EntityManagement api={api} graph={graph} writable={allowed&&!busy&&!unknown&&!!data} onChanged={()=>{void reload(filter);}}/>:<Notice>需要已提供的 Review / Graph API。合併及拆分目前停用。</Notice>}</section>:<>
       {data&&items.length===0&&<EmptyState icon="jobs" title="本頁沒有候選" description="請選擇其他審核狀態或重新讀取。"/>}
       {current&&<div className="review-layout">

@@ -57,6 +57,10 @@ export function Shell({
   const [query, setQuery] = useState('');
   const [sidebarPrefs, setSidebarPrefs] = useState(() => readSidebarPrefs(browserStorage()));
   const [resizing, setResizing] = useState(false);
+  const [aiExpanded, setAiExpanded] = useState(() => {
+    const p = location.split('?')[0] ?? location;
+    return p === '/ai-providers' || p.startsWith('/ai-providers/');
+  });
   const [aiCounts, setAiCounts] = useState<SharedAICounts>(EMPTY_SHARED_AI_COUNTS);
   const dialog = useRef<HTMLDialogElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -65,9 +69,9 @@ export function Shell({
 
   const groups: { label: string; items: NavItem[] }[] = [
     { label: 'LIBRARY', items: [{ path: '/posts', label: t.posts, icon: 'grid' }, { path: '/favorites', label: '收藏', icon: 'heart' }, { path: '/tags', label: t.tags, icon: 'tag' }, { path: '/pools', label: t.pools, icon: 'folder' }] },
-    { label: 'DISCOVER', items: [...(config.modules.search.enabled ? [{ path: '/search', label: t.search, icon: 'search' as const }] : []), { path: '/graph', label: '知識圖譜', icon: 'search' }, { path: '/atlas', label: '向量地圖', icon: 'grid' }] },
-    { label: 'WORKSPACE', items: [...(config.modules.upload.enabled ? [{ path: '/upload', label: t.upload, icon: 'upload' as const }] : []), ...(config.modules.jobs.enabled ? [{ path: '/jobs', label: 'Processing', icon: 'jobs' as const }] : []), { path: '/review', label: '審核中心', icon: 'jobs' }, { path: '/history', label: '上傳歷史', icon: 'clock' }] },
-    { label: 'SYSTEM', items: [{ path: '/ai-providers', label: 'AI Providers', icon: 'server' }, { path: '/system', label: t.system, icon: 'server' }, { path: '/settings', label: t.settings, icon: 'settings' }] },
+    { label: 'DISCOVER', items: [...(config.modules.search.enabled ? [{ path: '/search', label: t.search, icon: 'search' as const }] : []), { path: '/graph', label: '知識圖譜', icon: 'graph' }, { path: '/atlas', label: '向量地圖', icon: 'atlas' }] },
+    { label: 'WORKSPACE', items: [...(config.modules.upload.enabled ? [{ path: '/upload', label: t.upload, icon: 'upload' as const }] : []), ...(config.modules.jobs.enabled ? [{ path: '/jobs', label: t.jobs, icon: 'jobs' as const }] : []), { path: '/review', label: '審核中心', icon: 'review' }, { path: '/history', label: '上傳歷史', icon: 'clock' }] },
+    { label: 'SYSTEM', items: [{ path: '/ai-providers', label: 'AI Providers', icon: 'server' }, { path: '/system', label: t.system, icon: 'pulse' }, { path: '/settings', label: t.settings, icon: 'settings' }] },
   ];
 
   function updateSidebar(next: { width: number; collapsed: boolean }) {
@@ -82,6 +86,19 @@ export function Shell({
     if (mobile && !element.open) element.showModal();
     if (!mobile && element.open) element.close();
   }, [mobile]);
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(min-width: 801px)');
+    const onChange = () => {
+      if (mq.matches && dialog.current?.open) {
+        dialog.current.close();
+        setMobile(false);
+        document.getElementById('main-content')?.focus({ preventScroll: true });
+      }
+    };
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
   useEffect(() => { setMobile(false); }, [location]);
 
   // Only reset scroll position when the route pathname changes, not on tab/query changes.
@@ -162,6 +179,15 @@ export function Shell({
 
   const pathname = location.split('?')[0] ?? location;
   const inAIProviders = pathname === '/ai-providers' || pathname.startsWith('/ai-providers/');
+  const prevInAIRef = useRef(inAIProviders);
+  useEffect(() => {
+    if (inAIProviders && !prevInAIRef.current) {
+      setAiExpanded(true);
+    }
+    prevInAIRef.current = inAIProviders;
+  }, [inAIProviders]);
+  const showAiSubnav = aiExpanded;
+  const hideTopbarSearch = pathname === '/posts' || pathname === '/favorites';
 
   function nav(isMobile = false) {
     const collapsed = !isMobile && sidebarPrefs.collapsed;
@@ -184,28 +210,42 @@ export function Shell({
           </button>
         )}
       </div>
-      <nav aria-label="Main navigation">{groups.map((group) => <section className="nav-group" key={group.label}>
+      <nav className="sidebar-nav" aria-label="Main navigation">{groups.map((group) => <section className="nav-group" key={group.label}>
         {!collapsed && <h2>{group.label}</h2>}
         {group.items.map((item) => {
           const isActive = pathname === item.path
             || (item.path === '/ai-providers' && inAIProviders)
             || (item.path === '/system' && pathname === '/system/connection')
+            || (item.path === '/settings' && pathname.startsWith('/settings/'))
             || (item.path === '/posts' && (location.startsWith('/posts/') || location.startsWith('/asset/')))
             || (item.path === '/jobs' && location.startsWith('/jobs/'))
             || (item.path === '/pools' && location.startsWith('/pools/'));
           return <div key={item.path}>
-            <Link
-              href={item.path}
-              onClick={close}
-              title={collapsed ? item.label : undefined}
-              className={`nav-item ${isActive ? 'active' : ''}`}
-              aria-current={pathname === item.path ? 'page' : undefined}
-            >
-              <Icon name={item.icon} />
-              {!collapsed && <span>{item.label}</span>}
-              {!collapsed && item.path === '/upload' && <span className="nav-plus">+</span>}
-            </Link>
-            {!collapsed && item.path === '/ai-providers' && coreRegistry && (
+            <div className="nav-item-row">
+              <Link
+                href={item.path}
+                onClick={close}
+                title={collapsed ? item.label : undefined}
+                className={`nav-item ${isActive ? 'active' : ''}`}
+                aria-current={pathname === item.path ? 'page' : undefined}
+              >
+                <Icon name={item.icon} />
+                {!collapsed && <span>{item.label}</span>}
+                {!collapsed && item.path === '/upload' && <span className="nav-plus">+</span>}
+              </Link>
+              {!collapsed && item.path === '/ai-providers' && coreRegistry && (
+                <button
+                  type="button"
+                  className={`icon-button nav-subtoggle${showAiSubnav ? ' expanded' : ''}`}
+                  aria-label={showAiSubnav ? '收合 AI Providers 子選單' : '展開 AI Providers 子選單'}
+                  aria-expanded={showAiSubnav}
+                  onClick={() => setAiExpanded((v) => !v)}
+                >
+                  <Icon name="chevron" />
+                </button>
+              )}
+            </div>
+            {!collapsed && item.path === '/ai-providers' && coreRegistry && showAiSubnav && (
               <div className="nav-sublist" aria-label="AI Providers 類型">
                 {AI_SUBNAV.map(sub => {
                   const subActive = pathname === sub.path || pathname.startsWith(sub.path + '/');
@@ -228,7 +268,13 @@ export function Shell({
           </div>;
         })}
       </section>)}</nav>
-      {!collapsed && (authSlot ?? <div className="sidebar-bottom"><span className="workspace-avatar">L</span><span>Local workspace<small>{offlineMode ? 'Offline / no account' : 'Live / local gateway'}</small></span><span className="subtle-dot" /></div>)}
+      {authSlot ?? (
+        <div className="sidebar-bottom">
+          <span className="workspace-avatar" title={offlineMode ? 'Offline workspace' : 'Local workspace'}>L</span>
+          {!collapsed && <span>Local workspace<small>{offlineMode ? 'Offline / no account' : 'Live / local gateway'}</small></span>}
+          {!collapsed && <span className="subtle-dot" />}
+        </div>
+      )}
     </>;
   }
 
@@ -277,7 +323,7 @@ export function Shell({
     <div className="main-shell">
       <header className="topbar">
         <button ref={menuButton} className="icon-button menu-button" aria-label={t.menu} aria-expanded={mobile} onClick={() => setMobile(true)}><Icon name="menu" /></button>
-        <form className="header-search" onSubmit={search}><Icon name="search" /><label className="sr-only" htmlFor="header-search">{t.nativeSearch}</label><input id="header-search" type="search" maxLength={coreRegistry?256:1024} value={query} onChange={(event) => setQuery(event.target.value)} placeholder={pathname==='/favorites'?'搜尋我的收藏，例如 night':coreRegistry?'搜尋圖庫標籤，例如 landscape sunset':t.searchPlaceholder} /><button className="icon-button" aria-label={t.submitSearch}><Icon name="arrow" /></button></form>
+        {!hideTopbarSearch && <form className="header-search" onSubmit={search}><Icon name="search" /><label className="sr-only" htmlFor="header-search">{t.nativeSearch}</label><input id="header-search" type="search" maxLength={coreRegistry?256:1024} value={query} onChange={(event) => setQuery(event.target.value)} placeholder={pathname==='/favorites'?'搜尋我的收藏，例如 night':coreRegistry?'搜尋圖庫標籤，例如 landscape sunset':t.searchPlaceholder} /><button className="icon-button" aria-label={t.submitSearch}><Icon name="arrow" /></button></form>}
         <Link className="header-status-link" href="/system"><ServerStatus status={status} compact /></Link>
       </header>
       {banner && <div className={`offline-banner connection-banner banner-${offlineMode ? 'offline' : snapshot.state}`}><Icon name={offlineMode || snapshot.state === 'offline' ? 'offline' : 'server'} /><span role="status">{banner}</span>{!offlineMode && !authSlot && routePage !== 'connection' && <Link className="button small-button connection-banner-action" href="/system/connection"><Icon name="gear" />連線設定<Icon name="arrow" /></Link>}</div>}

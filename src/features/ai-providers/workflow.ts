@@ -1,5 +1,5 @@
 import { AppError, safeError } from '../../core/errors.ts';
-import { hasSecretIntent, type SecretIntent, type StagedSaveState } from './types.ts';
+import { classifyProviderError, hasSecretIntent, isStagedReconcileRequired, type SecretIntent, type StagedSaveState } from './types.ts';
 import type { CoreRegistryAPI, CoreResource, CoreResourceKind } from '../core-registry/index.ts';
 import type { CredentialsAPI, CredentialUploadResult } from '../../infrastructure/http/credentials.ts';
 
@@ -138,6 +138,22 @@ export async function runNewResourceStages(params: {
   const { api, credentials, kind, name, settings, dependencyId, bindings, secretIntent, existingStaged, onStageChange, onClearSecrets } = params;
   const needSecretUpload = kind === 'connection' && settings.protocol !== 'http-json' && hasSecretIntent(secretIntent);
 
+  // Never allow a second write while outcome of a previous write is unconfirmed.
+  if (isStagedReconcileRequired(existingStaged)) {
+    return { ok: false, state: existingStaged };
+  }
+
+  // Once a connection draft exists in partial-created state (e.g. after 403 policy denial
+  // cleared the secret input), retrying without re-entering a credential must NOT report success.
+  if (existingStaged.stage === 'partial-created' && !needSecretUpload) {
+    const next: StagedSaveState = {
+      ...existingStaged,
+      error: '請先重新輸入 API Key 或 TLS 憑證再重試寫入，或點選「先保留草稿」結束本次流程。',
+    };
+    onStageChange(next);
+    return { ok: false, state: next };
+  }
+
   // Stage 1: Create Core draft once (never duplicate if already created).
   let resource: CoreResource;
   let draftRevisionId: number | null = null;
@@ -154,12 +170,18 @@ export async function runNewResourceStages(params: {
         ...(dependencyId !== null ? { dependency_id: dependencyId } : {}),
         ...(bindings.length > 0 ? { bindings } : {}),
       });
+      if (!created || !Number.isSafeInteger(created.id) || created.id < 1 || !Number.isSafeInteger(created.draftRevisionId) || created.draftRevisionId < 1) {
+        throw new AppError('acceptance_unknown', '建立回應缺少有效的資源與修訂識別。');
+      }
       resource = created;
       draftRevisionId = created.draftRevisionId;
     } catch (err) {
-      const status = err && typeof err === 'object' && 'status' in err ? (err as { status: unknown }).status : null;
-      const msg = status === 409 ? '資源名稱或狀態衝突（409）。' : '建立草稿失敗，請確認欄位內容、相依修訂與權限。';
-      const next: StagedSaveState = status === 409 ? { stage: 'conflict', resource: null, error: msg } : { stage: 'idle' };
+      const classified = classifyProviderError(err, 'create');
+      const next: StagedSaveState = classified.category === 'conflict'
+        ? { stage: 'conflict', resource: null, error: classified.message, classified }
+        : classified.uncertain
+          ? { stage: 'create-uncertain', error: classified.message, classified }
+          : { stage: 'create-failed', error: classified.message, classified };
       onStageChange(next);
       return { ok: false, state: next };
     }
@@ -180,7 +202,7 @@ export async function runNewResourceStages(params: {
         stage: 'partial-created',
         resource,
         draftRevisionId: draftRevisionId ?? 0,
-        error: '草稿已建立，但憑證服務未設定，尚未上傳 API Key / TLS。',
+        error: '連線草稿已建立，但憑證服務未設定，尚未寫入 API Key 或 TLS 憑證。',
       };
       onStageChange(next);
       return { ok: false, state: next };
@@ -214,11 +236,10 @@ export async function runNewResourceStages(params: {
       // Immediately clear raw secret bytes once receipt is confirmed.
       onClearSecrets();
     } catch (err) {
-      const rec = err && typeof err === 'object' ? (err as { status?: unknown; code?: unknown }) : {};
-      const status = typeof rec.status === 'number' ? rec.status : null;
-      const code = typeof rec.code === 'string' ? rec.code : '';
-      const uncertain = status === null || status === 504 || status === 502 || status === 0 || code === 'timeout' || code === 'network_error';
-      if (uncertain) {
+      const classified = classifyProviderError(err, 'upload');
+      if (classified.uncertain) {
+        // Clear in-memory secrets when outcome is uncertain so raw keys do not linger.
+        onClearSecrets();
         let observedVersion: number | null = null;
         try {
           const meta = await credentials.getMetadata(credName, resource.id);
@@ -231,16 +252,26 @@ export async function runNewResourceStages(params: {
           resource,
           draftRevisionId: draftRevisionId ?? 0,
           observedVersion,
-          error: '憑證上傳結果未確認（網路或逾時）。請先確認實際版本狀態，再決定是否重試。',
+          error: classified.message,
+          classified,
+          secretCleared: true,
         };
         onStageChange(next);
         return { ok: false, state: next };
       }
+      // Clear raw secrets on policy/auth denials so sensitive input does not remain in DOM.
+      const shouldClear = classified.category === 'policy_denied' || classified.category === 'unauthenticated' || classified.category === 'forbidden' || classified.category === 'step_up_required';
+      if (shouldClear) onClearSecrets();
+      const partialMessage = classified.category === 'policy_denied'
+        ? '連線草稿已建立，憑證服務拒絕寫入。請管理員檢查此連線的憑證寫入政策。'
+        : `連線草稿已建立，但憑證寫入失敗（不會重複建立新資源）：${classified.message}`;
       const next: StagedSaveState = {
         stage: 'partial-created',
         resource,
         draftRevisionId: draftRevisionId ?? 0,
-        error: '草稿已建立，但憑證上傳失敗（不會重複建立新資源）。請修正後重試上傳。',
+        error: partialMessage,
+        classified,
+        secretCleared: shouldClear,
       };
       onStageChange(next);
       return { ok: false, state: next };
@@ -258,18 +289,34 @@ export async function runNewResourceStages(params: {
         credential_version: receipt.credentialVersion,
       },
     });
+    if (
+      !finalized ||
+      finalized.id !== resource.id ||
+      finalized.kind !== resource.kind ||
+      finalized.state === 'archived' ||
+      finalized.generation !== resource.generation + 1 ||
+      finalized.activeRevisionId !== resource.activeRevisionId ||
+      !Number.isSafeInteger(finalized.draftRevisionId) ||
+      finalized.draftRevisionId < 1
+    ) {
+      throw new AppError('acceptance_unknown', '修訂回應的資源識別或版本與預期不符，請重新查證狀態。');
+    }
     onStageChange({ stage: 'idle' });
     return { ok: true, resource: finalized, draftRevisionId: finalized.draftRevisionId };
   } catch (err) {
-    const status = err && typeof err === 'object' && 'status' in err ? Number((err as { status: unknown }).status) : null;
+    const classified = classifyProviderError(err, 'revise');
     const next: StagedSaveState = {
       stage: 'upload-confirmed-pending-finalize',
       resource,
       draftRevisionId,
       receipt,
-      error: status === 409
-        ? `憑證已儲存為 v${receipt.credentialVersion}，但修訂最終化發生版本衝突（409）。請重新載入最新狀態並套用此版本。`
-        : `憑證已儲存為 v${receipt.credentialVersion}，但最終化修訂失敗。請重試最終化（不需重傳憑證）。`,
+      classified,
+      uncertain: classified.uncertain,
+      error: classified.category === 'conflict'
+        ? `憑證已儲存為 v${receipt.credentialVersion}，但修訂套用發生版本衝突（409）。請重新載入最新狀態後再補完套用（不需重傳憑證）。`
+        : classified.uncertain
+          ? `憑證已儲存為 v${receipt.credentialVersion}，但修訂套用結果尚未確認。請先至已建立草稿查證，避免重複儲存（不需重傳憑證）。`
+          : `憑證已儲存為 v${receipt.credentialVersion}，但修訂套用失敗（${classified.message}）。可重試套用修訂（不會重複寫入憑證）。`,
     };
     onStageChange(next);
     return { ok: false, state: next };

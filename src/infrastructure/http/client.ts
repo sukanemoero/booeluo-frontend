@@ -102,11 +102,17 @@ const backendMessages: Readonly<Record<string, string>> = Object.freeze({
   resource_in_use: '資源仍被使用。請先改綁相依資源並啟用新版，再重新查證。',
   stale_generation: '設定已在其他分頁更新，請重新讀取後再修改。',
   insufficient_scope: '目前工作階段缺少此操作所需的權限範圍（scope）。',
+  step_up_required: '此操作需要完成二次驗證（aal2）才能繼續。',
+  invalid_request: '送出的欄位或設定不符合規範，請檢查表單欄位與相依修訂後重試。',
+  invalid_ca_pem: '自訂 CA PEM 憑證格式無效，請確認檔案內容。',
+  invalid_client_keypair: '用戶端憑證與私鑰不匹配或格式無效。',
+  partial_mtls_pair: 'Client Certificate 與 Client Private Key 必須成對提供。',
 });
 /** Only retain bounded machine codes and request UUIDs. Never render the wire message. */
 export function responseError(status: number, payload?: unknown, ambiguous = false): AppError {
   let backendCode: string | null = null;
   let requestId: string | null = null;
+  const fieldErrors: { path: string; message: string }[] = [];
   try {
     const raw = record(payload).error;
     // Support the old credential API envelope during a rolling upgrade.
@@ -116,12 +122,40 @@ export function responseError(status: number, payload?: unknown, ambiguous = fal
       const e = record(raw);
       if (typeof e.code === 'string' && /^[a-z][a-z0-9_]{0,79}$/.test(e.code)) backendCode = e.code;
       if (typeof e.request_id === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(e.request_id)) requestId = e.request_id;
+      if (Array.isArray(e.fields)) {
+        for (const item of e.fields.slice(0, 12)) {
+          if (item && typeof item === 'object' && !Array.isArray(item)) {
+            const f = item as Record<string, unknown>;
+            if (typeof f.path === 'string' && /^\/?[A-Za-z0-9_./-]{1,80}$/.test(f.path)) {
+              const fcode = typeof f.code === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(f.code) ? f.code : 'invalid';
+              fieldErrors.push({ path: f.path, message: fcode });
+            }
+          }
+        }
+      }
     }
   } catch { /* An absent/malformed error envelope must not mask HTTP status. */ }
   const code = ambiguous ? 'acceptance_unknown' : status === 401 ? 'unauthenticated' : status === 403 ? 'forbidden' : status === 404 ? 'not_found' : status === 409 ? 'conflict' : status === 429 ? 'rate_limited' : status === 504 ? 'timeout' : status >= 500 ? 'unavailable' : 'validation';
   const known = backendCode && Object.hasOwn(backendMessages, backendCode) ? backendMessages[backendCode] : undefined;
-  const message = ambiguous ? '操作結果未知，請先確認後端狀態。' : known ?? (status===401?'請先確認登入狀態，若登入已過期請重新登入。':status===403?'服務拒絕這次操作。請檢查登入狀態與資源權限。':'API 請求未完成（HTTP ' + status + '）。');
-  return new AppError(code, message + (backendCode ? ` [${backendCode}]` : '') + (requestId ? ` Request ${requestId}` : ''), !ambiguous && (status >= 500 || status === 429), backendCode, requestId);
+  const fallbackByStatus =
+    status === 401 ? '請先確認登入狀態，若工作階段已過期請重新登入。'
+      : status === 403 ? '服務拒絕這次操作。請確認帳號權限或部署政策限制。'
+        : status === 409 ? '資源狀態或版本發生衝突（409），請重新讀取最新狀態並比對後再試。'
+          : status === 422 ? '送出的欄位或設定不符合規範，請檢查欄位內容後重試。'
+            : status === 429 ? '請求過於頻繁（429），請稍後再試。'
+              : status === 504 ? '請求逾時，請先確認結果後再試。'
+                : status >= 500 ? '服務暫時無法完成請求（HTTP ' + status + '），請稍後再試。'
+                  : 'API 請求未完成（HTTP ' + status + '）。';
+  const message = ambiguous ? '操作結果未知，請先確認後端狀態。' : known ?? fallbackByStatus;
+  return new AppError(
+    code,
+    message + (backendCode ? ` [${backendCode}]` : '') + (requestId ? ` Request ${requestId}` : ''),
+    !ambiguous && (status >= 500 || status === 429),
+    backendCode,
+    requestId,
+    status,
+    fieldErrors,
+  );
 }
 /** The gateway/backend only emits JSON errors; read at most 8 KiB. */
 async function errorPayload(response: Response): Promise<unknown> {

@@ -80,7 +80,7 @@ try {
   });
 
   await page.goto(new URL('/review', origin).href);
-  await page.getByRole('heading', { name: 'Review Center' }).waitFor();
+  await page.getByRole('heading', { name: '審核中心' }).waitFor();
   assert.equal(reads.includes('/v1/review/items'), false);
   reviewForbidden = true;
   await button('讀取審核').click();

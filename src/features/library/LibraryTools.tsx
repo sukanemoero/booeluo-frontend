@@ -116,15 +116,24 @@ export function Compare({
             onChange={(e) => scale(Number(e.target.value))}
           />
         </label>
-        <label>
-          水平 <input type="range" value={x} onChange={(e) => panX(Number(e.target.value))} />
-        </label>
-        <label>
-          垂直 <input type="range" value={y} onChange={(e) => panY(Number(e.target.value))} />
-        </label>
+        {zoom > 1 && (
+          <>
+            <label>
+              水平 <input type="range" value={x} onChange={(e) => panX(Number(e.target.value))} />
+            </label>
+            <label>
+              垂直 <input type="range" value={y} onChange={(e) => panY(Number(e.target.value))} />
+            </label>
+          </>
+        )}
         <button type="button" className="button ux-swap" onClick={() => setSide(1 - side)}>
           切換至 {side === 0 ? 'B' : 'A'}
         </button>
+        {zoom > 1 && (
+          <button type="button" className="button" onClick={() => { scale(1); panX(50); panY(50); }}>
+            重設縮放
+          </button>
+        )}
         <button type="button" className="button" onClick={close}>
           結束比較
         </button>
@@ -155,40 +164,60 @@ export function BatchSelection({
   render: (ids: readonly string[]) => ReactNode;
 }) {
   const [accepted, setAccepted] = useState<string[] | null>(null);
+  const [reasons, setReasons] = useState<Record<string, 'ready' | 'not_ready' | 'error'>>({});
+  const [checkedCount, setCheckedCount] = useState(0);
   const [busy, setBusy] = useState(false);
   const pending = useRef<AbortController | null>(null);
   useEffect(() => () => pending.current?.abort(), []);
-  async function check() {
+  async function check(onlyFailed = false) {
     if (!api.getNativeMediaLink || busy) return;
+    const targets = onlyFailed ? ids.filter(id => reasons[id] === 'error') : ids;
+    if (targets.length === 0) return;
     const ctrl = new AbortController();
     pending.current = ctrl;
     setBusy(true);
-    setAccepted(null);
-    const eligible: string[] = [];
-    for (const postId of ids) {
+    setCheckedCount(0);
+    const nextReasons: Record<string, 'ready' | 'not_ready' | 'error'> = onlyFailed ? { ...reasons } : {};
+    for (let i = 0; i < targets.length; i++) {
+      const postId = targets[i]!;
       if (ctrl.signal.aborted) return;
       try {
         const link = await api.getNativeMediaLink({ instanceId: 'core', postId }, { signal: ctrl.signal });
-        if (link.postId === postId && (link.state === 'unlinked' || link.analysisReady)) eligible.push(postId);
+        nextReasons[postId] = (link.postId === postId && (link.state === 'unlinked' || link.analysisReady))
+          ? 'ready'
+          : 'not_ready';
       } catch {
-        /* Lack of evidence never admits an image. */
+        nextReasons[postId] = 'error';
       }
+      if (!ctrl.signal.aborted) setCheckedCount(i + 1);
     }
     if (!ctrl.signal.aborted) {
-      setAccepted(eligible);
+      setReasons(nextReasons);
+      setAccepted(ids.filter(id => nextReasons[id] === 'ready'));
       setBusy(false);
     }
   }
+  const notReadyIds = ids.filter(id => reasons[id] === 'not_ready');
+  const errorIds = ids.filter(id => reasons[id] === 'error');
   return (
     <section aria-label="批次資格">
-      <button className="button" disabled={busy || !ids.length} onClick={() => void check()}>
-        {busy ? '正在確認…' : '檢查批次分析資格'}
-      </button>
+      <div className="button-row">
+        <button className="button" disabled={busy || !ids.length} onClick={() => void check(false)}>
+          {busy ? `正在確認（${checkedCount}/${ids.length}）…` : '檢查批次分析資格'}
+        </button>
+        {!busy && errorIds.length > 0 && (
+          <button className="button small-button" onClick={() => void check(true)}>
+            僅重查失敗項目（{errorIds.length}）
+          </button>
+        )}
+      </div>
       {accepted && (
         <>
           <p role="status">
-            已選 {ids.length} 張，可繼續 {accepted.length} 張，略過 {ids.length - accepted.length}{' '}
-            張。送出時會再查證版本和授權。
+            已選 {ids.length} 張：可繼續 {accepted.length} 張
+            {notReadyIds.length > 0 ? `、尚未就緒 ${notReadyIds.length} 張（${notReadyIds.slice(0, 5).map(id => '#' + id).join(', ')}）` : ''}
+            {errorIds.length > 0 ? `、未能確認 ${errorIds.length} 張（${errorIds.slice(0, 5).map(id => '#' + id).join(', ')}）` : ''}
+            。送出時會再查證版本和授權。
           </p>
           {accepted.length > 0 && render(accepted)}
         </>

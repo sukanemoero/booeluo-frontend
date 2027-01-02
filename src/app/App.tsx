@@ -1,6 +1,6 @@
-import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useLocation, useNavigate } from '../shared/navigation.tsx';
-import { DisabledPage, Loading, NotFound } from '../shared/ui/common.tsx';
+import { AuthRequiredState, DisabledPage, Loading, LoginHrefProvider, NotFound } from '../shared/ui/common.tsx';
 import { ErrorBoundary } from '../shared/ui/ErrorBoundary.tsx';
 import { ViewerRouteFrame,ViewerBackLink } from '../features/image-viewer/ui.ts';
 import { RecoveryProvider,ProcessingWorkspace } from '../features/image-recovery/ui.ts';
@@ -70,16 +70,25 @@ function SessionApp({scope}:{scope:AppScope}) {
   const [aiCountsVersion, setAiCountsVersion] = useState(0);
   const ratingDisplayProps = { ratingDisplay, onRatingDisplayChange: prefs.changeRating };
   const guidance=accessStateGuidance(classifyAccessState({
-    authenticated:authSession.checking||authSession.error?null:authSession.authenticated,
+    authenticated:(authSession.checking&&!authSession.authenticated)||authSession.error?null:authSession.authenticated,
     expired:!!authSession.expiresAt&&Date.parse(authSession.expiresAt)<=Date.now(),
     ...(personalSession&&core.available&&!core.scopes.includes('core.registry.read')?{status:403}:{}),
     ...(core.available?{canWrite:core.scopes.includes('core.registry.write')}:{})
   }));
+  const prevAuthRef = useRef<boolean>(false);
   useEffect(() => {
     if (config.dataSource.mode === 'live' && config.dataSource.bffAuth === true) {
       void scope.auth.check();
     }
   }, [scope.auth, config.dataSource.mode, config.dataSource.bffAuth]);
+  useEffect(() => {
+    if (config.dataSource.mode !== 'live' || config.dataSource.bffAuth !== true) return;
+    if (authSession.checking) return;
+    if (prevAuthRef.current !== authSession.authenticated) {
+      prevAuthRef.current = authSession.authenticated;
+      void scope.status.check();
+    }
+  }, [scope.status, config.dataSource.mode, config.dataSource.bffAuth, authSession.checking, authSession.authenticated]);
   useEffect(() => {
     if (config.dataSource.mode !== 'live') {
       void scope.status.check();
@@ -117,9 +126,21 @@ function SessionApp({scope}:{scope:AppScope}) {
   }, [theme]);
   useEffect(() => { document.title = `${config.app.name} / ${config.dataSource.mode === 'offline' ? 'Offline' : 'Live'}`; }, [config.app.name, config.dataSource.mode]);
 
+  const bffAuthActive = config.dataSource.mode === 'live' && config.dataSource.bffAuth === true;
+  const loginHrefResolver = bffAuthActive ? (returnTo: string) => scope.auth.loginHref(returnTo) : null;
+  const publicPages = new Set(['home', 'system', 'connection', 'settings', 'settings-interface', 'settings-account', 'ai-providers', 'not-found']);
+
   function renderJob(job:Job,onBusyChange:(busy:boolean)=>void,onChanged:()=>void){return <ErrorBoundary><Suspense fallback={<Loading variant="monogram"/>}><JobDetailPage key={job.id} api={scope.jobs} events={scope.events} id={job.id} expected={job} embedded onBusyChange={onBusyChange} onChanged={onChanged} maintenance={scope.jobMaintenance} adminWrites={scope.adminWrites} ratingDisplay={ratingDisplay} deletion={scope.deletion}/></Suspense></ErrorBoundary>;}
   function page(location: string) {
     const route = parseRoute(location);
+    if (bffAuthActive && !publicPages.has(route.page) && !authSession.authenticated) {
+      if (authSession.checking) return <Loading primary />;
+      return <AuthRequiredState
+        loginHref={scope.auth.loginHref(location)}
+        securityBlocked={authSession.securityState === 'unavailable'}
+        onRecheck={() => void scope.auth.check()}
+      />;
+    }
     switch (route.page) {
       case 'home': return <Loading primary />;
       case 'posts':
@@ -138,13 +159,13 @@ function SessionApp({scope}:{scope:AppScope}) {
       case 'history': return <HistoryPage api={scope.library} limit={config.modules.library.pageSize} />;
       case 'upload': return config.modules.upload.enabled ? <UploadPage analysisBatch={personalSession ? scope.analysisBatch : null} queue={scope.queue} api={scope.upload} config={config.modules.upload} analysisEnabled={config.modules.analysis.enabled} planCatalog={health.uploadPlans ?? null} readReceiptJob={scope.jobs.getJob} readImage={scope.uploadViewer} ratingDisplay={ratingDisplay} deletion={scope.deletion} /> : <DisabledPage />;
       case 'search': return scope.liveSearch ? <LiveSearchPage key={`${personalSession ?? 'anon'}:${location}`} api={scope.liveSearch} coreRegistry={scope.coreRegistry} personalSession={personalSession} library={scope.library} limit={config.modules.search.pageSize} location={location} assetViewer={scope.assetViewer} ratingDisplay={ratingDisplay} deletion={scope.deletion} /> : scope.search ? <SearchPage api={scope.search} /> : <DisabledPage />;
-      case 'jobs': return config.modules.jobs.enabled ? <>{prefs.backend.job_attention_v1&&jobsRead&&scope.backendExtras&&<Attention tools={scope.backendExtras}/>}<JobsPage renderJob={renderJob} api={scope.jobs} limit={config.modules.jobs.pageSize} assetViewer={scope.assetViewer} ratingDisplay={ratingDisplay} deletion={scope.deletion} /></> : <DisabledPage />;
-      case 'processing': return config.modules.jobs.enabled?<ProcessingWorkspace key={location} assetId={route.assetId} revision={route.revision} back={<ViewerBackLink fallbackHref='/jobs' returnLabel='返回圖片檢視'>返回 Processing</ViewerBackLink>} renderJob={renderJob} readImage={scope.assetViewer} ratingDisplay={ratingDisplay} locallyBlocked={deletionVisibility(deletionRecords,null,route.assetId)!=='visible'} {...(scope.liveAnalysis?{renderAdvanced:(onBusyChange:(busy:boolean)=>void,onChanged:()=>void)=><Suspense fallback={<Loading/>}><ProcessingAdvancedControls api={scope.liveAnalysis!} id={route.assetId} revision={route.revision} onBusyChange={onBusyChange} onChanged={onChanged}/></Suspense>}: {})}/>:<DisabledPage/>;
+      case 'jobs': return config.modules.jobs.enabled ? <JobsPage attention={prefs.backend.job_attention_v1&&jobsRead&&scope.backendExtras?<Attention tools={scope.backendExtras}/>:null} renderJob={renderJob} api={scope.jobs} limit={config.modules.jobs.pageSize} assetViewer={scope.assetViewer} ratingDisplay={ratingDisplay} deletion={scope.deletion} /> : <DisabledPage />;
+      case 'processing': return config.modules.jobs.enabled?<ProcessingWorkspace key={location} assetId={route.assetId} revision={route.revision} back={<ViewerBackLink fallbackHref='/jobs' returnLabel='返回圖片檢視'>返回工作</ViewerBackLink>} renderJob={renderJob} readImage={scope.assetViewer} ratingDisplay={ratingDisplay} locallyBlocked={deletionVisibility(deletionRecords,null,route.assetId)!=='visible'} {...(scope.liveAnalysis?{renderAdvanced:(onBusyChange:(busy:boolean)=>void,onChanged:()=>void)=><Suspense fallback={<Loading/>}><ProcessingAdvancedControls api={scope.liveAnalysis!} id={route.assetId} revision={route.revision} onBusyChange={onBusyChange} onChanged={onChanged}/></Suspense>}: {})}/>:<DisabledPage/>;
       case 'job': return config.modules.jobs.enabled ? <JobDetailPage key={location} initialTab={route.tab} api={scope.jobs} events={scope.events} id={route.jobId} maintenance={scope.jobMaintenance} adminWrites={scope.adminWrites} assetViewer={scope.assetViewer} ratingDisplay={ratingDisplay} deletion={scope.deletion} /> : <DisabledPage />;
-      case 'graph': return <>{prefs.backend.characters_v1&&!scope.coreRegistry&&scope.backendExtras&&<Characters tools={scope.backendExtras}/>}<GraphPage key={location} initialNode={route.node} adminWrites={scope.adminWrites} api={scope.deferred.graph.kind==='implemented'?scope.deferred.graph.port:null}/></>;
+      case 'graph': return <>{prefs.backend.characters_v1&&!scope.coreRegistry&&scope.backendExtras&&<Characters tools={scope.backendExtras}/>}<GraphPage key={location} initialNode={route.node} integratedMode={Boolean(scope.coreRegistry)} adminWrites={scope.adminWrites} api={scope.deferred.graph.kind==='implemented'?scope.deferred.graph.port:null}/></>;
       case 'atlas': return <AtlasPage adminWrites={scope.adminWrites} api={scope.deferred.atlas.kind==='implemented'?scope.deferred.atlas.port:null}/>;
-      case 'review': return <>{prefs.backend.duplicate_groups_v1&&jobsRead&&scope.backendExtras&&<Duplicates tools={scope.backendExtras} write={jobsWrite}/>}<ReviewPage key={String(prefs.backend.review_lookup_v1)} extended={prefs.backend.review_lookup_v1===true} api={scope.deferred.review.kind==='implemented'?scope.deferred.review.port:null} adminWrites={scope.adminWrites} graph={scope.deferred.graph.kind==='implemented'?scope.deferred.graph.port:null} assetViewer={scope.assetViewer} ratingDisplay={ratingDisplay} deletion={scope.deletion}/></>;
-      case 'ai-providers': return <>{authSession.authConfigured&&guidance.state!=='write'&&<div className="panel panel-body" role="status"><strong>{guidance.title}</strong> {guidance.description} {guidance.state==='login'||guidance.state==='expired'?<a className="button" href={scope.auth.loginHref(location)}>{guidance.nextStepLabel}</a>:<button className="button" onClick={()=>void scope.auth.check()}>重新確認登入狀態</button>}</div>}{(!authSession.authConfigured||guidance.state==='read_only'||guidance.state==='write')&&<AIProvidersWorkspace
+      case 'review': return <ReviewPage duplicates={prefs.backend.duplicate_groups_v1&&jobsRead&&scope.backendExtras?<Duplicates tools={scope.backendExtras} write={jobsWrite}/>:null} key={String(prefs.backend.review_lookup_v1)} extended={prefs.backend.review_lookup_v1===true} api={scope.deferred.review.kind==='implemented'?scope.deferred.review.port:null} adminWrites={scope.adminWrites} graph={scope.deferred.graph.kind==='implemented'?scope.deferred.graph.port:null} assetViewer={scope.assetViewer} ratingDisplay={ratingDisplay} deletion={scope.deletion}/>;
+      case 'ai-providers': return <>{authSession.authConfigured&&guidance.state!=='write'&&<div className="panel panel-body" role="status"><strong>{guidance.title}</strong> {guidance.description} {guidance.state==='login'||guidance.state==='expired'?<a className="button primary" href={scope.auth.loginHref(location)}>{guidance.nextStepLabel}</a>:<button className="button" onClick={()=>void scope.auth.check()}>重新確認登入狀態</button>}</div>}{(!authSession.authConfigured||guidance.state==='read_only'||guidance.state==='write')&&<AIProvidersWorkspace
         key={personalSession ?? 'anonymous'}
         api={scope.coreRegistry}
         writable={!authSession.authConfigured||guidance.state==='write'}
@@ -153,21 +174,23 @@ function SessionApp({scope}:{scope:AppScope}) {
         section={route.view === 'overview' ? undefined : route.section}
         resourceId={route.view === 'detail' ? route.id : undefined}
         initialTab={route.view === 'detail' || route.view === 'new' ? route.tab : undefined}
+        initialContract={route.view === 'new' ? route.initialContract : undefined}
         initialQuery={route.view === 'list' ? route.q : undefined}
         initialState={route.view === 'list' ? route.state : undefined}
+        loginHref={loginHrefResolver ?? undefined}
         onCountsChanged={() => setAiCountsVersion(v => v + 1)}
       />}</>;
       case 'system': return <SystemPage status={scope.status} operations={scope.operations} maintenance={scope.operationsMaintenance} managedAI={scope.managedAI} capabilityCatalog={scope.capabilities} coreRegistryPanel={scope.coreRegistry ? <Suspense fallback={<Loading />}><CoreRegistryPanel api={scope.coreRegistry} /></Suspense> : null} />;
       case 'connection': return <ConnectionPage api={scope.connection} getApplyBlock={scope.connectionApplyBlock} health={health.state} checking={health.checking} checkedAt={health.checkedAt} />;
       case 'settings':
       case 'settings-interface':
-      case 'settings-account': return <SettingsPage prefs={prefs} section={route.page === 'settings-interface' ? 'interface' : route.page === 'settings-account' ? 'account' : 'all'} accountPanel={personalSession && scope.accounts && authSession.audiences.core.available &&
+      case 'settings-account': return <SettingsPage prefs={prefs} library={readable ? scope.library : null} section={route.page === 'settings-interface' ? 'interface' : route.page === 'settings-account' ? 'account' : 'all'} accountPanel={personalSession && scope.accounts && authSession.audiences.core.available &&
         authSession.audiences.core.scopes.includes('core.library.read') ? <AccountWorkspace
           key={JSON.stringify([personalSession, authSession.audiences.core.scopes])} api={scope.accounts}
           adminScope={authSession.audiences.core.scopes.includes('core.accounts.admin')}
-          stepUp={scope.auth.loginHref('/settings') + '&step_up=1'} /> : null} coreRegistry={scope.coreRegistry} personalSession={personalSession} config={config} theme={theme} onTheme={changeTheme} {...ratingDisplayProps} onReset={() => { changeTheme(config.app.theme); }} />;
+          stepUp={scope.auth.loginHref('/settings/account') + '&step_up=1'} /> : null} coreRegistry={scope.coreRegistry} personalSession={personalSession} config={config} theme={theme} onTheme={changeTheme} {...ratingDisplayProps} onReset={() => { changeTheme(config.app.theme); }} />;
       case 'not-found': return <NotFound />;
     }
   }
-  return <RecoveryProvider key={personalSession??'anonymous'} api={scope.recovery} enabled={config.modules.jobs.enabled}><Shell config={config} status={scope.status} location={location} coreRegistry={scope.coreRegistry} personalSession={personalSession} aiCountsVersion={aiCountsVersion} authSlot={config.dataSource.mode === 'live' && config.dataSource.bffAuth === true ? <AuthStatusBar nickname={prefs.saved?.displayName??null} avatarId={prefs.saved?.avatarPostId??null} auth={scope.auth} readName={scope.accountName} returnTo={location} /> : null} uploadPanel={config.modules.upload.enabled && route.page !== 'upload' ? <UploadPanel queue={scope.queue} /> : null}><ViewerRouteFrame presentation={routePresentation} renderPage={path=><ErrorBoundary key={`${personalSession ?? 'anon'}:${parseRoute(path).page}`}><Suspense fallback={<Loading primary />}>{page(path)}</Suspense></ErrorBoundary>}/></Shell></RecoveryProvider>;
+  return <LoginHrefProvider loginHref={loginHrefResolver}><RecoveryProvider key={personalSession??'anonymous'} api={scope.recovery} enabled={config.modules.jobs.enabled}><Shell config={config} status={scope.status} location={location} coreRegistry={scope.coreRegistry} personalSession={personalSession} aiCountsVersion={aiCountsVersion} authSlot={bffAuthActive ? <AuthStatusBar nickname={prefs.saved?.displayName??null} avatarId={prefs.saved?.avatarPostId??null} auth={scope.auth} readName={scope.accountName} returnTo={location} /> : null} uploadPanel={config.modules.upload.enabled && route.page !== 'upload' ? <UploadPanel queue={scope.queue} /> : null}><ViewerRouteFrame presentation={routePresentation} renderPage={path=><ErrorBoundary key={`${personalSession ?? 'anon'}:${parseRoute(path).page}`}><Suspense fallback={<Loading primary />}>{page(path)}</Suspense></ErrorBoundary>}/></Shell></RecoveryProvider></LoginHrefProvider>;
 }

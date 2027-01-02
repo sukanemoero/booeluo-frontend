@@ -138,6 +138,14 @@ export function OverviewView({ api, writable }: { api: CoreRegistryAPI; writable
     { kind: 'profile' as const, sum: profileSum, req: profiles },
   ];
 
+  const draftConns = conns.data?.items.filter(r => r.state === 'draft') ?? [];
+  const draftModels = models.data?.items.filter(r => r.state === 'draft') ?? [];
+  const draftProfiles = profiles.data?.items.filter(r => r.state === 'draft') ?? [];
+  const firstDraft = draftConns[0] ?? draftModels[0] ?? draftProfiles[0] ?? null;
+  const draftCount = draftConns.length + draftModels.length + draftProfiles.length;
+  const hasExistingActive = Boolean(
+    (connSum && connSum.active > 0) || (modelSum && modelSum.active > 0) || (profileSum && profileSum.active > 0),
+  );
   return (
     <div>
       <div className="ai-breadcrumbs" aria-label="導覽路徑">
@@ -151,21 +159,31 @@ export function OverviewView({ api, writable }: { api: CoreRegistryAPI; writable
           </p>
         </div>
         <div className="ai-heading-actions">
-          {writable && next && (
-            <Link className="button primary" href={aiProvidersNewPath(KIND_META[next].section)}>
+          {writable && firstDraft && draftCount === 1 && (
+            <Link className="button primary" href={`/ai-providers/${KIND_META[firstDraft.kind].section}/${firstDraft.id}`}>
+              繼續編輯「{firstDraft.name}」
+            </Link>
+          )}
+          {writable && draftCount > 1 && firstDraft && (
+            <Link className="button primary" href={aiProvidersListPath(KIND_META[firstDraft.kind].section, { state: 'draft' })}>
+              查看 {draftCount} 筆草稿
+            </Link>
+          )}
+          {writable && draftCount === 0 && next && (
+            <Link className={`button${hasExistingActive ? '' : ' primary'}`} href={aiProvidersNewPath(KIND_META[next].section)}>
               <Icon name="plus" />
               新增 {KIND_META[next].label}
             </Link>
           )}
-          {writable &&
-            !next &&
-            (action.phase === 'loading' ? (
+          {writable && draftCount === 0 && !next && (
+            action.phase === 'loading' ? (
               <span>正在確認可用版本…</span>
             ) : (
               <button className="button" onClick={action.refresh}>
                 無法確認相依版本，重新查證
               </button>
-            ))}
+            )
+          )}
         </div>
       </div>
 

@@ -64,6 +64,8 @@ export function ResourceListView({
   const [archiving, setArchiving] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const archiveDialogRef = useRef<HTMLDialogElement>(null);
+  const listReqIdRef = useRef(0);
+  const listAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     setQueryInput(initialQuery);
@@ -73,6 +75,16 @@ export function ResourceListView({
 
   const fetchList = useCallback(
     async (opts: { q: string; state: AIProvidersFilterState; after?: string; append?: boolean; signal?: AbortSignal }) => {
+      const reqId = ++listReqIdRef.current;
+      let effectiveSignal = opts.signal;
+      if (!opts.append && !opts.signal) {
+        listAbortRef.current?.abort();
+        const ac = new AbortController();
+        listAbortRef.current = ac;
+        effectiveSignal = ac.signal;
+      } else if (!effectiveSignal) {
+        effectiveSignal = new AbortController().signal;
+      }
       if (opts.append) setLoadingMore(true);
       else setLoading(true);
       setError(null);
@@ -84,8 +96,9 @@ export function ResourceListView({
             ...(opts.q.trim() ? { q: opts.q.trim() } : {}),
             ...(opts.after ? { after: opts.after } : {}),
           },
-          opts.signal ? { signal: opts.signal } : undefined,
+          { signal: effectiveSignal },
         );
+        if (effectiveSignal.aborted || reqId !== listReqIdRef.current) return;
         if (opts.append) {
           setItems(prev => [...prev, ...res.items]);
         } else {
@@ -96,10 +109,13 @@ export function ResourceListView({
         if (err && typeof err === 'object' && 'name' in err && (err as { name: unknown }).name === 'AbortError') {
           return;
         }
+        if (effectiveSignal.aborted || reqId !== listReqIdRef.current) return;
         setError(errorMessage(err, `無法載入 ${meta.plural} 清單。`));
       } finally {
-        setLoading(false);
-        setLoadingMore(false);
+        if (reqId === listReqIdRef.current) {
+          setLoading(false);
+          setLoadingMore(false);
+        }
       }
     },
     [api, kind, meta.plural],
@@ -107,8 +123,12 @@ export function ResourceListView({
 
   useEffect(() => {
     const ac = new AbortController();
+    listAbortRef.current = ac;
     void fetchList({ q: appliedQuery, state: filterState, signal: ac.signal });
-    return () => ac.abort();
+    return () => {
+      ac.abort();
+      listReqIdRef.current += 1;
+    };
   }, [fetchList, appliedQuery, filterState]);
 
   useEffect(() => {
@@ -304,13 +324,17 @@ export function ResourceListView({
                       </div>
                     </div>
                   </td>
-                  <td data-label="設定狀態"><StateChip state={item.state} />{item.paused&&<p>已暫停新工作</p>}</td>
-                  <td data-label="執行狀態" onClick={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()}><RuntimeStatusPanel key={item.id+':'+item.activeRevisionId+':'+item.state} api={api} resource={item} compact/></td>
+                  <td data-label="設定狀態"><StateChip state={item.state} />{item.paused&&<p className="small muted">已暫停新工作</p>}</td>
+                  <td data-label="執行狀態" onClick={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()}>
+                    {item.kind === 'strategy'
+                      ? <span className="small muted">不適用（沿用所屬 Profile 狀態）</span>
+                      : <RuntimeStatusPanel key={item.id+':'+item.activeRevisionId+':'+item.state} api={api} resource={item} compact/>}
+                  </td>
                   <td data-label="啟用版本" className="muted">{item.activeRevisionId !== null ? `#${item.activeRevisionId}` : '—'}</td>
-                  <td data-label="變更序號" className="muted">g{item.generation}</td>
+                  <td data-label="變更序號" className="muted">第 {item.generation} 版設定</td>
                   {kind === 'connection' && (
                     <td data-label="憑證狀態" className="muted small">
-                      {item.credentialRef ? '已建立參照，尚需查證' : '未配發'}
+                      {item.credentialRef ? '已配發參照，請於詳情確認版本' : '無憑證（HTTP）'}
                     </td>
                   )}
                   <td onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>

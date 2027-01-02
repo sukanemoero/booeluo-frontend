@@ -23,7 +23,7 @@ export function matchingJobImage(job:Pick<Job,'assetId'|'revision'>,key:string,i
   return image.key===key&&image.asset?.assetId===job.assetId&&image.asset.contentRevision===String(job.revision);
 }
 export function jobDate(value:string|null|undefined):string {
-  return value&&Number.isFinite(Date.parse(value))?new Date(value).toLocaleString('zh-TW'):'未提供';
+  return value&&Number.isFinite(Date.parse(value))?new Date(value).toLocaleString('zh-TW',{hour12:false}):'未提供';
 }
 /** Wall time between server timestamps; not model execution time or estimated ETA. */
 export function jobWallTime(job:Pick<Job,'createdAt'|'finishedAt'>):string|null {

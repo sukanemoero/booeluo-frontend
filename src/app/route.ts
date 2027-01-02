@@ -29,6 +29,7 @@ export type Route = {
   view: 'new';
   section: AIProvidersSection;
   tab: 'general' | 'advanced';
+  initialContract?: 'analysis' | 'search';
 } | {
   page: 'ai-providers';
   view: 'detail';
@@ -87,7 +88,10 @@ export function parseRoute(location: string): Route {
         if (parts[2] === 'new') {
           const rawTab = url.searchParams.get('tab');
           const tab: 'general' | 'advanced' = rawTab === 'advanced' ? 'advanced' : 'general';
-          return { page: 'ai-providers', view: 'new', section, tab };
+          const rawContract = section === 'profiles' ? url.searchParams.get('contract') : null;
+          const initialContract: 'analysis' | 'search' | undefined =
+            rawContract === 'search' || rawContract === 'analysis' ? rawContract : undefined;
+          return { page: 'ai-providers', view: 'new', section, tab, ...(initialContract ? { initialContract } : {}) };
         }
         if (/^[1-9][0-9]{0,15}$/.test(parts[2] ?? '') && Number.isSafeInteger(Number(parts[2]))) {
           const rawTab = url.searchParams.get('tab') ?? 'general';

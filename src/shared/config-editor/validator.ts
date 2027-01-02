@@ -95,6 +95,33 @@ function validateRouting(value: unknown, diags: ConfigDiagnostic[]): void {
   if ('data_collection' in value && value.data_collection !== 'deny') error('/data_collection', 'Only deny is supported.');
 }
 
+const SEARCH_REPRESENTATIONS = new Set(['embedding', 'semantic', 'affective', 'subject', 'region_embedding', 'enriched']);
+const SEARCH_QUERY_MODALITIES = new Set(['text', 'image']);
+
+function validateOverrides(value: unknown, basePath: string, diags: ConfigDiagnostic[]): void {
+  if (!isRecord(value)) {
+    diags.push({ severity: 'error', code: 'invalid_type', path: basePath, message: 'overrides 必須為物件。' });
+    return;
+  }
+  for (const [key, val] of Object.entries(value)) {
+    if (key === 'temperature') {
+      if (typeof val !== 'number' || !Number.isFinite(val) || val < 0 || val > 2) {
+        diags.push({ severity: 'error', code: 'invalid_parameter', path: `${basePath}/temperature`, message: 'temperature 必須介於 0 到 2 之間。' });
+      }
+    } else if (key === 'top_p') {
+      if (typeof val !== 'number' || !Number.isFinite(val) || val <= 0 || val > 1) {
+        diags.push({ severity: 'error', code: 'invalid_parameter', path: `${basePath}/top_p`, message: 'top_p 必須大於 0 且不超過 1。' });
+      }
+    } else if (key === 'max_output_tokens') {
+      if (!isIntIn(val, 1, 1_048_576)) {
+        diags.push({ severity: 'error', code: 'invalid_parameter', path: `${basePath}/max_output_tokens`, message: 'max_output_tokens 必須為 1 到 1048576 的整數。' });
+      }
+    } else {
+      diags.push({ severity: 'error', code: 'invalid_parameter', path: `${basePath}/${key}`, message: `不支援的覆寫參數 "${key}"。` });
+    }
+  }
+}
+
 function validateSearchConfig(value: unknown, diags: ConfigDiagnostic[]): void {
   const err = (field: string, message: string) => diags.push({ severity: 'error', code: 'invalid_search_config', path: '/search_config' + field, message });
   if (!isRecord(value)) {
@@ -106,14 +133,14 @@ function validateSearchConfig(value: unknown, diags: ConfigDiagnostic[]): void {
       err('/' + key, `Unknown search_config field "${key}".`);
     }
   }
-  if ('target_representation' in value && !['embedding', 'enriched_embedding', 'text_embedding'].includes(String(value.target_representation))) {
-    err('/target_representation', 'target_representation must be embedding, enriched_embedding, or text_embedding.');
+  if ('target_representation' in value && (typeof value.target_representation !== 'string' || !SEARCH_REPRESENTATIONS.has(value.target_representation))) {
+    err('/target_representation', 'target_representation 必須為 embedding、semantic、affective、subject、region_embedding 或 enriched。');
   }
   if ('query_modalities' in value) {
     if (!Array.isArray(value.query_modalities) || value.query_modalities.length < 1 ||
-      value.query_modalities.some(m => !['text', 'image', 'stored_vector'].includes(String(m))) ||
+      value.query_modalities.some(m => typeof m !== 'string' || !SEARCH_QUERY_MODALITIES.has(m)) ||
       new Set(value.query_modalities).size !== value.query_modalities.length) {
-      err('/query_modalities', 'query_modalities must be a non-empty unique list of text, image, or stored_vector.');
+      err('/query_modalities', 'query_modalities 必須為不重複且非空的 text 或 image 清單。');
     }
   }
   if ('default_top_k' in value && !isIntIn(value.default_top_k, 1, 100)) {
@@ -130,7 +157,7 @@ function validateSearchConfig(value: unknown, diags: ConfigDiagnostic[]): void {
         }
       }
       if ('enabled' in r && typeof r.enabled !== 'boolean') err('/rerank/enabled', 'enabled must be boolean.');
-      if ('candidate_limit' in r && !isIntIn(r.candidate_limit, 1, 100)) err('/rerank/candidate_limit', 'candidate_limit must be 1..100.');
+      if ('candidate_limit' in r && !isIntIn(r.candidate_limit, 1, 128)) err('/rerank/candidate_limit', 'candidate_limit must be 1..128.');
       if ('return_limit' in r && !isIntIn(r.return_limit, 1, 100)) err('/rerank/return_limit', 'return_limit must be 1..100.');
       if (typeof r.candidate_limit === 'number' && typeof r.return_limit === 'number' && r.return_limit > r.candidate_limit) {
         err('/rerank/return_limit', 'return_limit cannot exceed candidate_limit.');
@@ -274,11 +301,20 @@ export function validateConfig(kind: ConfigResourceKind, settings: Record<string
     if ('max_output_tokens' in settings && !isIntIn(settings.max_output_tokens, 1, 1_048_576)) {
       diags.push({ severity: 'error', code: 'range', message: 'max_output_tokens must be an integer between 1 and 1048576.', path: '/max_output_tokens' });
     }
+    if (typeof settings.max_output_tokens === 'number' && typeof settings.context_window === 'number' && settings.max_output_tokens > settings.context_window) {
+      diags.push({ severity: 'error', code: 'range', message: 'max_output_tokens cannot exceed context_window.', path: '/max_output_tokens' });
+    }
     if ('embedding_dimensions' in settings && !isIntIn(settings.embedding_dimensions, 1, 65536)) {
       diags.push({ severity: 'error', code: 'range', message: 'embedding_dimensions must be an integer between 1 and 65536.', path: '/embedding_dimensions' });
     }
+    if (settings.embedding_dimensions !== undefined && (!Array.isArray(settings.capabilities) || !settings.capabilities.includes('embeddings'))) {
+      diags.push({ severity: 'error', code: 'dependency_required', message: '設定 embedding_dimensions 時，capabilities 必須包含 embeddings。', path: '/embedding_dimensions' });
+    }
     if ('truncate' in settings && typeof settings.truncate !== 'boolean') {
       diags.push({ severity: 'error', code: 'invalid_type', message: 'truncate must be boolean.', path: '/truncate' });
+    }
+    if ('truncate' in settings && settings.truncate !== undefined && (!Array.isArray(settings.capabilities) || !settings.capabilities.includes('embeddings'))) {
+      diags.push({ severity: 'error', code: 'dependency_required', message: '設定 truncate 時，capabilities 必須包含 embeddings。', path: '/truncate' });
     }
     for (const strKey of ['vector_space_id', 'preprocessing_version', 'content_rating_contract'] as const) {
       if (strKey in settings) {
@@ -332,16 +368,36 @@ export function validateConfig(kind: ConfigResourceKind, settings: Record<string
       }
     }
   } else if (kind === 'profile') {
+    if ('schema_version' in settings && !isIntIn(settings.schema_version, 1, 1)) {
+      diags.push({ severity: 'error', code: 'range', path: '/schema_version', message: 'schema_version 僅支援整數 1。' });
+    }
+    const hasContract = 'workflow_contract' in settings && settings.workflow_contract !== undefined;
     const wc = settings.workflow_contract;
-    if (wc !== undefined && wc !== 'analysis' && wc !== 'search' && wc !== 'vision_analysis') {
-      diags.push({ severity: 'error', code: 'invalid_enum', path: '/workflow_contract', message: 'workflow_contract must be analysis or search.' });
+    if (hasContract && wc !== 'analysis' && wc !== 'search') {
+      diags.push({
+        severity: 'error',
+        code: wc === 'vision_analysis' ? 'legacy_workflow_contract' : 'invalid_enum',
+        path: '/workflow_contract',
+        message: wc === 'vision_analysis'
+          ? '舊版值 "vision_analysis" 不被 Core 接受，請改為 "analysis" 或 "search"。'
+          : 'workflow_contract 僅支援「圖片分析（analysis）」或「搜尋與重排（search）」。',
+      });
     }
-    if ('workflow_version' in settings && !isIntIn(settings.workflow_version, 1, 100)) {
-      diags.push({ severity: 'error', code: 'range', path: '/workflow_version', message: 'workflow_version must be between 1 and 100.' });
+    const hasVersion = 'workflow_version' in settings && settings.workflow_version !== undefined;
+    if (hasVersion) {
+      if (!isIntIn(settings.workflow_version, 1, 1)) {
+        diags.push({ severity: 'error', code: 'range', path: '/workflow_version', message: '目前工作流程契約僅支援版本 1。' });
+      }
+      if (!hasContract) {
+        diags.push({ severity: 'error', code: 'dependency_required', path: '/workflow_version', message: '填寫 workflow_version 時，必須同時指定 workflow_contract（analysis 或 search）。' });
+      }
     }
-    if ('search_config' in settings) {
+    if ('overrides' in settings && settings.overrides !== undefined) {
+      validateOverrides(settings.overrides, '/overrides', diags);
+    }
+    if ('search_config' in settings && settings.search_config !== undefined) {
       if (wc !== 'search') {
-        diags.push({ severity: 'error', code: 'invalid_search_config', path: '/search_config', message: 'search_config is only allowed when workflow_contract is search.' });
+        diags.push({ severity: 'error', code: 'invalid_search_config', path: '/search_config', message: 'search_config 僅可在 workflow_contract 為 search 時使用。' });
       } else {
         validateSearchConfig(settings.search_config, diags);
       }

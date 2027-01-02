@@ -5,6 +5,7 @@ import { CompactToolbar, PropertyList, ResourceRow, SummaryStrip, TechnicalDetai
 import { probePaths, type ServiceHealth, type ProbePath } from './contract.ts';
 import { healthHistoryLimit, type StatusController } from './status.ts';
 import { needsAttention, serviceCounts } from './presentation.ts';
+import { serviceReasonLabel } from './pages.tsx';
 import type { OperationsAPI } from './operations.ts';
 
 const stateText: Record<ServiceHealth['state'],string>={online:'正常',degraded:'部分受限',offline:'無法連線',unknown:'尚未確認',disabled:'已停用'};
@@ -14,7 +15,7 @@ const probeNames: Record<ProbePath,string>={
   '/core/v1/posts':'Core 圖庫讀取','/core/v1/readiness':'Core 上傳就緒',
   '/v1/frontend/readiness':'多服務就緒彙整（Security/Core/Backend）','/health/live':'API Liveness','/health/ready':'API Readiness','/v1/booru/posts':'Booru 讀取','/v1/system/health':'角色健康快照','/v1/system/ai':'AI 能力快照','/v1/frontend/diagnostics':'本機 Gateway 診斷','/v1/system/messaging':'Messaging 快照'
 };
-const date=(s:string|null|undefined)=>s?new Date(s).toLocaleString('zh-TW'):'未觀測';
+const date=(s:string|null|undefined)=>s&&Number.isFinite(Date.parse(s))?new Date(s).toLocaleString('zh-TW',{hour12:false}):'未觀測';
 const duration=(ms:number|null|undefined)=>ms==null?'—':ms+' ms';
 export function PingMonitor({status}:{status:StatusController}){
   const snap=useSyncExternalStore(status.subscribe,status.getSnapshot);
@@ -33,10 +34,10 @@ export function PingMonitor({status}:{status:StatusController}){
     <section className="panel panel-body monitor-services">
       <CompactToolbar label="服務篩選"><h2>服務健康</h2><label className="checkbox-label"><input type="checkbox" checked={issues} onChange={e=>setIssues(e.target.checked)}/>只看需注意</label></CompactToolbar>
       {services.length===0?<p className="muted small">沒有符合篩選的服務。</p>:services.map(service=><ResourceRow key={service.id} primary={serviceNames[service.id]}
-        secondary={<><span>{service.reason}</span><div className="monitor-history-strip" aria-label="近期服務健康觀測">{history.map((entry,i)=>{
+        secondary={<><span>{serviceReasonLabel(service.reason)}</span><div className="monitor-history-strip" aria-label="近期服務健康觀測">{history.map((entry,i)=>{
           const state=entry.services.find(s=>s.id===service.id)?.state??'unknown';
           return <span key={i} className={'monitor-sample monitor-'+state} title={date(entry.observedAt)+' · '+stateText[state]} aria-label={date(entry.observedAt)+' · '+stateText[state]}/>;
-        })}</div></>}
+        })}</div><TechnicalDetails title="診斷代碼"><PropertyList items={[['Reason code', <code>{service.reason}</code>]]}/></TechnicalDetails></>}
         status={<Badge tone={tone[service.state]}>{stateText[service.state]}</Badge>}/>)}
       <p className="small muted">最近最多 {healthHistoryLimit} 次已完成的共用健康檢查；僅保留本次工作階段。樣本間隔不一定固定，顏色不代表持續 uptime。</p>
     </section>
@@ -46,9 +47,9 @@ export function PingMonitor({status}:{status:StatusController}){
         const p=snap.probes?.find(p=>p.path===path);
         const samples=history.map(h=>h.probes.find(p=>p.path===path)?.elapsedMs??null);
         const maximum=Math.max(1,...samples.filter((n):n is number=>n!==null));
-        return <ResourceRow key={path} primary={probeNames[path]} secondary={<><code>{path}</code><div className="monitor-latency" role="img" aria-label={samples.length?samples.map(n=>duration(n)).join('、'):'無延遲樣本'}>
+        return <ResourceRow key={path} primary={probeNames[path]} secondary={<><span>{p?serviceReasonLabel(p.reason):'尚未送出探測'}</span><div className="monitor-latency" role="img" aria-label={samples.length?samples.map(n=>duration(n)).join('、'):'無延遲樣本'}>
           {samples.map((n,i)=><span key={i} className={n===null?'monitor-no-sample':''} style={n===null?undefined:{height:Math.max(2,n/maximum*100)+'%'}} title={duration(n)} aria-hidden="true"/>)}
-        </div>{p&&<small>{p.reason}</small>}</>} status={<><Badge tone={p?.state==='responded'?'good':p?.state==='unavailable'?'offline':'unknown'}>{p?.state==='responded'?'取得回應':p?.state==='unavailable'?'未取得回應':'尚未確認'}</Badge><strong className="monitor-ms">{duration(p?.elapsedMs)}</strong></>}/>;
+        </div><TechnicalDetails title="端點與診斷代碼"><PropertyList items={[['Endpoint', <code>{path}</code>], ...(p ? [['Reason code', <code>{p.reason}</code>] as const] : [])]}/></TechnicalDetails></>} status={<><Badge tone={p?.state==='responded'?'good':p?.state==='unavailable'?'offline':'unknown'}>{p?.state==='responded'?'取得回應':p?.state==='unavailable'?'未取得回應':'尚未確認'}</Badge><strong className="monitor-ms">{duration(p?.elapsedMs)}</strong></>}/>;
       })}
       <p className="muted small">延遲為瀏覽器經本機 Gateway 取得並解析 JSON 的時間；各列依自身樣本最大值縮放。灰色空缺不是 0 ms。收到 JSON 不等於 readiness、安全掃描、Provider 或 Worker 成功；權限不足亦不是服務停機。</p>
       <TechnicalDetails title="近期整體健康紀錄" summary={history.length+' 筆'}><ol className="operations-list">{[...history].reverse().map((h,i)=><li key={i}>{date(h.observedAt)} · {stateText[h.state]}</li>)}</ol></TechnicalDetails>

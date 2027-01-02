@@ -109,7 +109,10 @@ export function createCredentialsAPI(auth: AuthTransportOptions = {}): Credentia
           headers: buildHeaders(input.resourceId, true),
           body: JSON.stringify(body),
         });
-      } catch {
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'TimeoutError') {
+          throw new AppError('timeout', '憑證上傳逾時，結果未確認，請先查詢版本再決定是否重試。');
+        }
         throw new AppError('acceptance_unknown', '憑證上傳結果未知，請先查詢版本再決定是否重試。');
       }
       if (!resp.ok) {

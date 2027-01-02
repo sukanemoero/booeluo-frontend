@@ -57,8 +57,8 @@ const SCHEMA_FIELDS: Record<ConfigResourceKind, readonly FieldDef[]> = {
   ],
   profile: [
     { key: 'schema_version', label: 'Schema 版本', type: 'integer', min: 1, max: 1 },
-    { key: 'workflow_contract', label: 'Workflow 契約', type: 'string', placeholder: 'vision_analysis' },
-    { key: 'workflow_version', label: 'Workflow 版本', type: 'integer', min: 1, max: 100 },
+    { key: 'workflow_contract', label: 'Workflow 契約', type: 'enum', options: ['analysis', 'search'] },
+    { key: 'workflow_version', label: 'Workflow 版本', type: 'integer', min: 1, max: 1 },
   ],
   strategy: [
     { key: 'semantics_version', label: 'Semantics 版本', type: 'integer', min: 1, max: 1 },
@@ -134,6 +134,9 @@ export function ConfigEditor({
                   >
                     <option value="">（未設定）</option>
                     {f.options.map(opt => <option key={opt} value={opt}>{opt}</option>)}
+                    {typeof val === 'string' && val && !f.options.includes(val) && (
+                      <option value={val}>{val}（不支援的舊值）</option>
+                    )}
                   </select>
                 </label>
               );

@@ -16,8 +16,10 @@ export type AIProvidersWorkspaceProps = {
   section?: AIProvidersSection | undefined;
   resourceId?: number | undefined;
   initialTab?: AIProvidersDetailTab | undefined;
+  initialContract?: 'analysis' | 'search' | undefined;
   initialQuery?: string | undefined;
   initialState?: AIProvidersFilterState | undefined;
+  loginHref?: ((returnTo: string) => string) | undefined;
   onCountsChanged?: (() => void) | undefined;
 };
 
@@ -29,8 +31,10 @@ export function AIProvidersWorkspace({
   section = 'connections',
   resourceId,
   initialTab = 'general',
+  initialContract,
   initialQuery = '',
   initialState = '',
+  loginHref,
   onCountsChanged,
 }: AIProvidersWorkspaceProps) {
   if (!api) {
@@ -63,12 +67,14 @@ export function AIProvidersWorkspace({
         {routeView==='new'&&!writable&&<Notice>目前只有檢視權限，無法建立新資源。</Notice>}
         {routeView === 'new' && writable && (
           <ResourceDetailView writable={writable}
-            key={`new:${section}`}
+            key={`new:${section}:${initialContract ?? 'default'}`}
             api={api}
             credentials={credentials}
             section={section}
             resourceId={null}
             initialTab={initialTab === 'advanced' ? 'advanced' : 'general'}
+            initialContract={initialContract}
+            loginHref={loginHref}
             onCountsChanged={onCountsChanged}
           />
         )}
@@ -80,6 +86,7 @@ export function AIProvidersWorkspace({
             section={section}
             resourceId={resourceId}
             initialTab={initialTab}
+            loginHref={loginHref}
             onCountsChanged={onCountsChanged}
           />
         )}

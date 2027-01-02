@@ -1,7 +1,14 @@
 import { useState } from 'react';
 import { Icon } from '../../shared/ui/Icon.tsx';
 import type { CredentialMetadata } from '../../infrastructure/http/credentials.ts';
-import { deriveTlsSummary, hasSecretIntent, type SecretIntent } from './types.ts';
+import {
+  deriveTlsSummary,
+  emptySecretIntent,
+  hasSecretIntent,
+  type ClassifiedProviderError,
+  type CredentialMetaState,
+  type SecretIntent,
+} from './types.ts';
 
 const MAX_PEM_BYTES = 64 * 1024;
 
@@ -12,6 +19,10 @@ export function ConnectionCredentialsSection({
   onSecretIntentChange,
   metadata,
   metadataState,
+  metadataError = null,
+  onRefreshMetadata,
+  secretClearedNotice = false,
+  stepUpHref,
   onRevokeVersion,
   revokeBusy = false,
   canEdit = true,
@@ -22,7 +33,11 @@ export function ConnectionCredentialsSection({
   secretIntent: SecretIntent;
   onSecretIntentChange: (next: SecretIntent) => void;
   metadata: CredentialMetadata | null;
-  metadataState: 'idle' | 'loading' | 'loaded' | 'missing' | 'denied' | 'unknown' | 'unavailable';
+  metadataState: CredentialMetaState;
+  metadataError?: ClassifiedProviderError | null;
+  onRefreshMetadata?: (() => void) | undefined;
+  secretClearedNotice?: boolean;
+  stepUpHref?: string | undefined;
   onRevokeVersion?: ((version: number) => void) | undefined;
   revokeBusy?: boolean;
   canEdit?: boolean;
@@ -64,15 +79,28 @@ export function ConnectionCredentialsSection({
   const statusText = (() => {
     if (isHttp) return 'HTTP 模式不使用憑證或 TLS。';
     if (metadataState === 'loading') return '正在查詢憑證版本資訊…';
-    if (metadataState === 'denied') return '無法查詢憑證版本。請確認登入狀態和連線管理權限。';
-    if (metadataState === 'unavailable') return '憑證服務目前無法連線（無法確認現有版本）。';
-    if (metadataState === 'unknown') return '尚未能確認現有憑證狀態。';
-    if (metadataState === 'missing') return '尚未上傳任何憑證版本。儲存時會透過寫入專用通道送至 OpenBao。';
+    if (metadataState === 'policy_denied') {
+      return '憑證服務拒絕查詢此連線的憑證版本（OpenBao 政策限制，非帳號登入異常）。請管理員檢查此連線路徑的憑證讀取政策。';
+    }
+    if (metadataState === 'step_up_required') {
+      return '查詢憑證版本需要完成較高安全等級的二次驗證（aal2）。';
+    }
+    if (metadataState === 'denied') {
+      return metadataError?.message ?? '目前帳號缺少管理此連線憑證的權限，無法查詢憑證版本。';
+    }
+    if (metadataState === 'unavailable') return '憑證服務目前無法連線，暫時無法確認現有版本。';
+    if (metadataState === 'unknown') return '暫時無法確認現有憑證狀態，請稍後重新查證。';
+    if (metadataState === 'missing') {
+      if (pinnedVersion !== null) {
+        return `目前修訂釘選 v${pinnedVersion}，但憑證服務查無對應版本（可能尚未上傳或已撤銷）。`;
+      }
+      return '尚未設定任何憑證版本。儲存時會透過寫入專用通道送至 OpenBao。';
+    }
     if (currentVersion !== null) {
-      return `目前已設定 · 最新版本 v${currentVersion}${pinnedVersion !== null ? `（目前設定釘選 v${pinnedVersion}）` : ''}。系統不會回傳既有明文。`;
+      return `已取得憑證版本 · 最新 v${currentVersion}${pinnedVersion !== null ? `（目前修訂釘選 v${pinnedVersion}）` : '（目前修訂尚未固定版本）'}。系統不會回傳既有明文。`;
     }
     if (pinnedVersion !== null) {
-      return `目前設定釘選 v${pinnedVersion}。系統不會回傳既有明文。`;
+      return `目前修訂釘選 v${pinnedVersion}。系統不會回傳既有明文。`;
     }
     return '尚未設定憑證。儲存時會透過寫入專用通道送至 OpenBao。';
   })();
@@ -96,6 +124,13 @@ export function ConnectionCredentialsSection({
         </div>
       )}
 
+      {secretClearedNotice && (
+        <div className="ai-callout" role="status">
+          <Icon name="shield" />
+          <div>基於安全原則，先前的機密輸入欄位已自動清除；待問題排除後請重新輸入再試。</div>
+        </div>
+      )}
+
       <div className="ai-field">
         <label htmlFor="ai-cred-api-key">
           API Key{' '}
@@ -114,7 +149,45 @@ export function ConnectionCredentialsSection({
           placeholder={hasExisting ? '已設定 · 輸入新值以整組替換' : '輸入 API Key'}
           onChange={e => onSecretIntentChange({ ...secretIntent, apiKey: e.target.value })}
         />
-        <div className="ai-hint">{statusText}</div>
+        <div className="ai-hint" role={metadataState === 'policy_denied' || metadataState === 'denied' ? 'status' : undefined}>
+          {statusText}
+        </div>
+        {!isNew && !isHttp && (onRefreshMetadata || (metadataState === 'step_up_required' && stepUpHref) || dirtySecret) && (
+          <div className="ai-row-actions" style={{ justifyContent: 'flex-start', marginTop: 6 }}>
+            {onRefreshMetadata && (
+              <button
+                type="button"
+                className="button small-button"
+                disabled={metadataState === 'loading'}
+                onClick={onRefreshMetadata}
+              >
+                {metadataState === 'loading' ? '查詢中…' : '重新檢查憑證狀態'}
+              </button>
+            )}
+            {metadataState === 'step_up_required' && stepUpHref && (
+              <a className="button small-button primary" href={stepUpHref}>重新驗證身分</a>
+            )}
+            {dirtySecret && (
+              <button
+                type="button"
+                className="button small-button"
+                onClick={() => onSecretIntentChange(emptySecretIntent())}
+              >
+                清除已輸入機密
+              </button>
+            )}
+          </div>
+        )}
+        {metadataError && (metadataError.backendCode || metadataError.requestId) && (
+          <details style={{ marginTop: 6 }}>
+            <summary className="small muted" style={{ cursor: 'pointer' }}>憑證查詢診斷資訊</summary>
+            <div className="small muted" style={{ marginTop: 4 }}>
+              {metadataError.status !== null && <>HTTP {metadataError.status} · </>}
+              {metadataError.backendCode && <>代碼 <code>{metadataError.backendCode}</code></>}
+              {metadataError.requestId && <> · Request <code>{metadataError.requestId}</code></>}
+            </div>
+          </details>
+        )}
       </div>
 
       <details className="ai-tls-disclosure" open={openTlsByDefault || undefined}>

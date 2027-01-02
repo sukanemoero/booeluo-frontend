@@ -115,7 +115,7 @@ function readMultiServiceReadiness(value: unknown): readonly ServiceHealth[] {
     { id: 'backend', state: parseServiceState(backend.state), reason: code(backend.reason), details: [{ label: 'BFF Readiness', value: '/v1/frontend/readiness' }, { label: 'Backend audience', value: backend.audience_configured === true ? 'configured' : 'pending peer contract' }] },
   ];
 }
-type Deployment = { coreConfigured?: boolean; backendRoles?: readonly string[] };
+type Deployment = { coreConfigured?: boolean; backendRoles?: readonly string[]; bffAuth?: boolean; isAuthenticated?: () => boolean };
 export function createLiveSystemAPI(http: HttpClient, timeoutMs = 3000, deployment: Deployment = {}): SystemAPI {
   const core = deployment.coreConfigured === true;
   const postsPath = core ? '/core/v1/posts' : '/v1/booru/posts';
@@ -124,6 +124,7 @@ export function createLiveSystemAPI(http: HttpClient, timeoutMs = 3000, deployme
     // outer StatusController owns the total budget and last-request-wins.
     const budget = Math.max(25, Math.floor(timeoutMs * 0.8));
     const observations = new Map<ProbePath, ProbeObservation>();
+    const skipProtected = deployment.bffAuth === true && deployment.isAuthenticated?.() === false;
     const probe = async (path: ProbePath, query?: Record<string, string | number>) => {
       const started = performance.now();
       try {
@@ -140,15 +141,15 @@ export function createLiveSystemAPI(http: HttpClient, timeoutMs = 3000, deployme
       probe('/v1/frontend/readiness').then(readMultiServiceReadiness),
       probe('/health/live').then((v) => { if (record(v).status !== 'ok') return invalidResponse(); return true; }),
       probe('/health/ready').then((v) => { const r = record(v); return r.status === 'ready' && (r.failing === undefined || array(r.failing).length === 0); }),
-      probe(postsPath, core ? { limit: 1 } : { page: 1, limit: 1 }).then((v) => {
+      skipProtected ? Promise.resolve(null) : probe(postsPath, core ? { limit: 1 } : { page: 1, limit: 1 }).then((v) => {
         const r = record(v);
         if (core) { array(r.items); return 'Core'; }
         string(r.instance_id); array(r.posts); return label(r.instance_id);
       }),
-      probe('/v1/system/health'),
-      probe('/v1/system/ai').then(readAI),
+      skipProtected ? Promise.resolve(null) : probe('/v1/system/health'),
+      skipProtected ? Promise.resolve(null) : probe('/v1/system/ai').then(readAI),
       probe('/v1/frontend/diagnostics').then((v) => { const r = record(v); const endpoint = typeof r.backend_endpoint === 'string' ? r.backend_endpoint : ''; return endpoint && validEndpoint(endpoint) ? endpoint : '—'; }),
-      probe('/v1/system/messaging').then(mapMessagingOverview),
+      skipProtected ? Promise.resolve(null) : probe('/v1/system/messaging').then(mapMessagingOverview),
       core ? probe('/core/v1/readiness').then(v => {
         const body = record(v);
         const available = bool(body.ingestion);
@@ -162,12 +163,12 @@ export function createLiveSystemAPI(http: HttpClient, timeoutMs = 3000, deployme
     ]);
     const peerServices = bffReadiness.status === 'fulfilled' ? bffReadiness.value : [];
     const anyPeerAlive = peerServices.some((s) => s.state === 'online' || s.state === 'degraded');
-    if (!anyPeerAlive && live.status === 'rejected' && ready.status === 'rejected' && booru.status === 'rejected' && health.status === 'rejected' && ai.status === 'rejected') {
+    if (!anyPeerAlive && live.status === 'rejected' && ready.status === 'rejected' && (skipProtected || (booru.status === 'rejected' && health.status === 'rejected' && ai.status === 'rejected'))) {
       throw new HealthProbeError(safeError(live.reason), [...observations.values()]);
     }
-    const aiResult = ai.status === 'fulfilled' ? ai.value : null;
+    const aiResult = !skipProtected && ai.status === 'fulfilled' ? ai.value : null;
     let roles: ReturnType<typeof readRoles> | null = null;
-    if (health.status === 'fulfilled') {
+    if (!skipProtected && health.status === 'fulfilled' && health.value !== null) {
       try { roles = readRoles(health.value, aiResult?.enabled === true, deployment); } catch { /* malformed health remains unobserved */ }
     }
     const isReady = ready.status === 'fulfilled' && ready.value;
@@ -179,15 +180,51 @@ export function createLiveSystemAPI(http: HttpClient, timeoutMs = 3000, deployme
       reason: gate === 'disabled' ? 'core_ingestion_disabled' : gate === true ? 'core_ingestion_ready' : gate === false ? 'core_ingestion_not_ready' : 'core_ingestion_unobserved',
       details: details('/core/v1/readiness', [{ label: 'Source', value: 'Core ingestion readiness · not a file scan' }]),
     };
+    const processingService: ServiceHealth = {
+      id: 'processing',
+      state: isReady ? 'online' : processingOffline ? 'offline' : 'degraded',
+      reason: isReady ? 'readiness_observed' : reason('readiness', ready),
+      details: details('/health/live · /health/ready', [{ label: 'Gateway upstream', value: diag.status === 'fulfilled' ? diag.value : '未取得（需要本機管理監控憑證）' }]),
+    };
+    const loginDetail = (path: string): HealthDetail[] => details(path, [{ label: '存取條件', value: '登入後可檢查此保護端點' }]);
+    const booruService: ServiceHealth = skipProtected
+      ? { id: 'booru', state: 'unknown', reason: 'login_required', details: loginDetail(postsPath) }
+      : { id: 'booru', state: booru.status === 'fulfilled' && booru.value ? 'online' : 'unknown', reason: booru.status === 'fulfilled' && booru.value ? 'read_observed' : reason('booru', booru), details: details(postsPath, booru.status === 'fulfilled' && booru.value ? [{ label: 'Instance', value: booru.value }, { label: 'Booru endpoint', value: 'Not exposed by the backend contract' }] : []) };
+    const scannerService: ServiceHealth = core
+      ? nativeIngestion
+      : skipProtected
+        ? { id: 'scanner', state: 'unknown', reason: 'login_required', details: loginDetail('/v1/system/health') }
+        : roles?.scanner ?? { id: 'scanner', state: 'unknown', reason: reason('health', health), details: details('/v1/system/health') };
+    const workersService: ServiceHealth = skipProtected
+      ? { id: 'workers', state: 'unknown', reason: 'login_required', details: loginDetail('/v1/system/health') }
+      : roles?.workers ?? { id: 'workers', state: 'unknown', reason: reason('health', health), details: details('/v1/system/health') };
+    const aiService: ServiceHealth = skipProtected
+      ? { id: 'ai', state: 'unknown', reason: 'login_required', details: loginDetail('/v1/system/ai') }
+      : aiResult?.service ?? { id: 'ai', state: 'unknown', reason: reason('ai_status', ai), details: details('/v1/system/ai') };
     const services: ServiceHealth[] = [
       ...peerServices,
-      { id: 'processing', state: isReady ? 'online' : processingOffline ? 'offline' : 'degraded', reason: isReady ? 'readiness_observed' : reason('readiness', ready), details: details('/health/live · /health/ready', [{ label: 'Gateway upstream', value: diag.status === 'fulfilled' ? diag.value : '未取得（需要本機管理監控憑證）' }]) },
-      { id: 'booru', state: booru.status === 'fulfilled' ? 'online' : 'unknown', reason: booru.status === 'fulfilled' ? 'read_observed' : reason('booru', booru), details: details(postsPath, booru.status === 'fulfilled' ? [{ label: 'Instance', value: booru.value }, { label: 'Booru endpoint', value: 'Not exposed by the backend contract' }] : []) },
-      core ? nativeIngestion : roles?.scanner ?? { id: 'scanner', state: 'unknown', reason: reason('health', health), details: details('/v1/system/health') },
-      roles?.workers ?? { id: 'workers', state: 'unknown', reason: reason('health', health), details: details('/v1/system/health') },
-      aiResult?.service ?? { id: 'ai', state: 'unknown', reason: reason('ai_status', ai), details: details('/v1/system/ai') },
+      processingService,
+      booruService,
+      scannerService,
+      workersService,
+      aiService,
     ];
-    const state = services.every((s) => s.state === 'online' || s.state === 'disabled') && roles?.status === 'ok' ? 'online' : 'degraded';
-    return { state, services, probes: [...observations.values()], observedAt: new Date().toISOString(), aiPlanAvailable: aiResult?.aiPlanAvailable ?? null, uploadPlans: aiResult?.uploadPlans ?? null, messaging: messaging.status==='fulfilled'?{data:messaging.value,error:null}:{data:null,error:failure(messaging.reason)} };
+    const publicServices: ServiceHealth[] = [...peerServices, processingService, ...(core ? [nativeIngestion] : [])];
+    const state = skipProtected
+      ? (publicServices.every((s) => s.state === 'online' || s.state === 'disabled') ? 'online' : 'degraded')
+      : (services.every((s) => s.state === 'online' || s.state === 'disabled') && roles?.status === 'ok' ? 'online' : 'degraded');
+    return {
+      state,
+      services,
+      probes: [...observations.values()],
+      observedAt: new Date().toISOString(),
+      aiPlanAvailable: aiResult?.aiPlanAvailable ?? null,
+      uploadPlans: aiResult?.uploadPlans ?? null,
+      messaging: skipProtected
+        ? { data: null, error: 'login_required' }
+        : messaging.status === 'fulfilled' && messaging.value !== null
+          ? { data: messaging.value, error: null }
+          : { data: null, error: messaging.status === 'rejected' ? failure(messaging.reason) : 'unknown' },
+    };
   } };
 }

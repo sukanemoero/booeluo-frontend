@@ -5,7 +5,7 @@ import type { AccountPreferences } from './useAccountPreferences.ts';
 import type { RuntimeConfig } from './config.ts';
 import type { BuildInfo, CoreRegistryAPI } from '../features/core-registry/index.ts';
 import { PersonalAnalysisProfilePanel, PersonalSearchProfilePanel } from '../features/core-registry/ui.ts';
-import { contentRatingDisplayOptions, type ContentRatingDisplayProps } from '../features/library/index.ts';
+import { contentRatingDisplayOptions, type ContentRatingDisplayProps, type LibraryAPI } from '../features/library/index.ts';
 import type { Theme } from '../infrastructure/preferences/theme.ts';
 import { Link } from '../shared/navigation.tsx';
 import { t } from '../shared/text.ts';
@@ -74,6 +74,9 @@ function BuildVersionCard({
           </div>
         ))}
       </div>
+      <p className="muted small">
+        Security (OIDC) 與 Keycloak 的建置版本目前未由後端版本 API 回報，因此無法於此查證。
+      </p>
     </section>
   );
 }
@@ -88,6 +91,7 @@ export function SettingsPage({
   onRatingDisplayChange,
   coreRegistry,
   personalSession,
+  library = null,
   section = 'all',
 }: {
   prefs: AccountPreferences;
@@ -98,12 +102,22 @@ export function SettingsPage({
   onReset: () => void;
   coreRegistry?: CoreRegistryAPI | null;
   personalSession?: string | null;
+  library?: LibraryAPI | null;
   section?: 'all' | 'interface' | 'account';
 } & ContentRatingDisplayProps) {
   const { density } = useInformationDensity();
   const setDensity = prefs.changeDensity;
-  const showInterface = section === 'all' || section === 'interface';
-  const showAccount = section === 'all' || section === 'account';
+  const hubOnly = section === 'all' && Boolean(coreRegistry);
+  const showInterface = section === 'interface' || (section === 'all' && !coreRegistry);
+  const showAccount = section === 'account' || (section === 'all' && !coreRegistry);
+  const ratingOptionLabel = (option: (typeof contentRatingDisplayOptions)[number]) => {
+    if (coreRegistry && option.value === 'conceal_high') return `${option.label}（Core 新帳號預設）`;
+    if (!coreRegistry && option.value === 'show') return `${option.label}（離線／本機預設）`;
+    return option.label;
+  };
+  const currentRatingLabel = contentRatingDisplayOptions.find((o) => o.value === ratingDisplay)?.shortLabel ?? ratingDisplay;
+  const themeLabel = theme === 'light' ? t.themeLight : theme === 'dark' ? t.themeDark : t.themeSystem;
+  const densityLabel = density === 'compact' ? '緊湊' : density === 'technical' ? '技術' : '一般';
   return (
     <div className="settings-workspace">
       <PageHeader
@@ -111,11 +125,11 @@ export function SettingsPage({
         title={section === 'interface' ? '介面與版本' : section === 'account' ? '使用者設定' : t.settings}
         description={
           section === 'interface'
-            ? '調整主題與資訊密度會立即套用，並檢視元件版本來源。'
+            ? '調整主題與資訊密度會立即套用，並檢視可查證的元件版本。'
             : section === 'account'
-              ? '管理帳號、頭像、內容分級偏好與預設 AI Profile。'
+              ? '管理帳號、個人資料（需按儲存）、內容分級偏好（立即套用）與個人預設 AI Profile。'
               : coreRegistry
-                ? '管理帳號、介面偏好與個人 Profile。'
+                ? '選擇要調整的設定分區；介面偏好與使用者帳號已分頁管理。'
                 : t.preferencesOnly
         }
       />
@@ -159,11 +173,57 @@ export function SettingsPage({
         ) : (
           '目前未啟用帳號同步，介面設定在本機套用。'
         )}
+        <p className="muted small" style={{ marginTop: 4 }}>
+          即時套用項目（主題、資訊密度、成人內容顯示）：
+          {prefs.status === 'ready'
+            ? '修改後立即同步至目前 Core 帳號。'
+            : prefs.status === 'readonly'
+              ? '目前帳號唯讀，僅套用於本次瀏覽。'
+              : '僅套用於本機瀏覽器。'}
+          {coreRegistry ? ' 個人資料（顯示名稱與頭像）須在「使用者設定」按儲存送出。' : ''}
+        </p>
       </div>
+      {hubOnly && (
+        <div className="settings-hub-grid" aria-label="設定分區總覽">
+          <section className="panel settings-panel">
+            <h2>介面與版本</h2>
+            <p className="muted small">
+              外觀主題、資訊密度、重設介面偏好、各元件建置版本與公開前端設定快照。
+            </p>
+            <p className="small">
+              目前設定：主題 <strong>{themeLabel}</strong> · 資訊密度 <strong>{densityLabel}</strong>
+            </p>
+            <div className="button-row">
+              <Link className="button primary" href="/settings/interface">
+                前往介面與版本
+              </Link>
+            </div>
+          </section>
+          <section className="panel settings-panel">
+            <h2>使用者設定</h2>
+            <p className="muted small">
+              個人顯示名稱與安全頭像、帳號安全管理、成人內容顯示偏好，以及個人預設分析與搜尋 AI Profile。
+            </p>
+            <p className="small">
+              目前設定：內容顯示 <strong>{currentRatingLabel}</strong>
+              {prefs.saved?.displayName ? ` · 顯示名稱「${prefs.saved.displayName}」` : ''}
+            </p>
+            <div className="button-row">
+              <Link className="button primary" href="/settings/account">
+                前往使用者設定
+              </Link>
+              <Link className="button" href="/settings/account#personal-search-profile">
+                個人搜尋預設
+              </Link>
+            </div>
+          </section>
+        </div>
+      )}
       {showAccount && prefs.saved && (
         <ProfileEditor
           key={prefs.revision + ':' + String(prefs.saved.displayName) + ':' + String(prefs.saved.avatarPostId)}
           prefs={prefs}
+          library={library}
         />
       )}
       {showAccount && accountPanel}
@@ -225,11 +285,18 @@ export function SettingsPage({
                   checked={ratingDisplay === option.value}
                   onChange={() => onRatingDisplayChange(option.value)}
                 />
-                <span>{option.label}</span>
+                <span>{ratingOptionLabel(option)}</span>
               </label>
             ))}
             <p id="rating-display-help" className="muted small">
-              同時考量原圖與已完成的 AI 分級。遮蔽不會修改圖片、正式標籤、分級結果或存取權限。
+              同時考量原圖與已完成的 AI 分級；變更會立即生效，不會修改圖片、正式標籤、分級結果或存取權限。
+              {coreRegistry
+                ? prefs.saved
+                  ? ratingDisplay !== 'conceal_high'
+                    ? ' Core 新帳號預設為「遮蔽 Q/E」，目前套用的是此帳號已保存的個人偏好。'
+                    : ' 目前與 Core 新帳號預設一致（遮蔽 Q/E）。'
+                  : ' 登入並讀取 Core 偏好前以保守遮蔽模式保護預覽。'
+                : ' 離線／本機模式預設為「顯示所有圖片」。'}
             </p>
           </fieldset>
         </section>

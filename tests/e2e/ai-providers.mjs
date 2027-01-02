@@ -31,7 +31,7 @@ const revisions = new Map([
   [12, { id: 12, resource_id: 2, kind: 'connection', created_at: '2026-12-25T22:18:00Z', settings: { protocol: 'https-json', provider: 'openrouter', dialect: 'openai_v1', auth: 'bearer', endpoint: 'https://openrouter.example.com/api/v1', credential_ref: 'security:conn_2_synth', credential_version: 1, enabled: true }, dependency_id: null, bindings: [] }],
   [21, { id: 21, resource_id: 3, kind: 'model', created_at: '2026-12-26T01:45:00Z', settings: { model_code: 'gpt-4o-mini', capabilities: ['vision', 'chat'], modalities: ['text', 'image'], context_window: 128000, max_output_tokens: 4096 }, dependency_id: 11, bindings: [] }],
   [22, { id: 22, resource_id: 4, kind: 'model', created_at: '2026-12-25T21:10:00Z', settings: { model_code: 'text-embedding-3-small', capabilities: ['embeddings'], modalities: ['text'], embedding_dimensions: 1536 }, dependency_id: 11, bindings: [] }],
-  [31, { id: 31, resource_id: 5, kind: 'profile', created_at: '2026-12-26T01:51:00Z', settings: { schema_version: 1, workflow_contract: 'vision_analysis', workflow_version: 1 }, dependency_id: null, bindings: [
+  [31, { id: 31, resource_id: 5, kind: 'profile', created_at: '2026-12-26T01:51:00Z', settings: { schema_version: 1, workflow_contract: 'analysis', workflow_version: 1 }, dependency_id: null, bindings: [
     { role: 'vision', model_revision_id: 21, priority: 1, required: true, overrides: { temperature: 0.2 } },
     { role: 'embedding', model_revision_id: 22, priority: 2, required: true },
   ] }],

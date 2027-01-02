@@ -73,11 +73,51 @@ function ProfilePicker({ coreRegistry, personalSession, limit,...preview }: Sear
           setChoice(null); setTrail([...trail, next]);
         }}>下一頁</button>}
         <button type="button" className="button small-button" onClick={reload} disabled={profiles.checking}>重新整理</button>
-        <Link className="button small-button" href="/settings">管理個人預設</Link>
+        <Link className="button small-button" href="/settings/account#personal-search-profile">管理個人預設</Link>
       </div>
     </div>
-    {profiles.phase === 'error' && <Notice>無法取得搜尋 Profile，請確認讀取權限後重新整理。</Notice>}
-    {page && !rows.length && <Notice>本頁沒有可用的搜尋 Profile。</Notice>}
+    {profiles.phase === 'error' && (
+      <div className="panel panel-body" role="alert">
+        {profiles.error.code === 'forbidden' ? (
+          <>
+            <strong>目前帳號缺少搜尋 Profile 讀取權限</strong>
+            <p className="small muted">需要 <code>core.registry.read</code> 權限才能讀取搜尋 Profile。請確認帳號權限或聯絡管理員。</p>
+            <div className="button-row" style={{ marginTop: 8 }}>
+              <Link className="button small-button" href="/settings/account">帳號管理</Link>
+              <button type="button" className="button small-button" onClick={reload} disabled={profiles.checking}>重新整理</button>
+            </div>
+          </>
+        ) : (
+          <>
+            <strong>無法取得搜尋 Profile</strong>
+            <p className="small muted">{profiles.error.message}</p>
+            <div className="button-row" style={{ marginTop: 8 }}>
+              <button type="button" className="button small-button primary" onClick={reload} disabled={profiles.checking}>重試</button>
+              <Link className="button small-button" href="/system">系統狀態</Link>
+            </div>
+          </>
+        )}
+      </div>
+    )}
+    {page && !rows.length && (
+      <div className="panel panel-body" role="status" data-testid="search-empty-profiles">
+        <strong>{next || trail.length > 0 ? '本頁沒有可選的已啟用搜尋 Profile' : '目前沒有已啟用的搜尋 Profile'}</strong>
+        <p className="small muted">
+          {next || trail.length > 0
+            ? '請使用上方「上一頁／下一頁」切換頁面檢視其他 Profile。'
+            : <>需先建立並啟用一個 <code>search</code> 契約的 AI Profile，才能使用 Core 語意搜尋與重排。</>}
+        </p>
+        <div className="button-row" style={{ marginTop: 8 }}>
+          {!next && trail.length === 0 && (
+            personalSession
+              ? <Link className="button primary small-button" href="/ai-providers/profiles/new?contract=search">建立搜尋 Profile</Link>
+              : <Link className="button small-button" href="/settings/account">帳號與權限</Link>
+          )}
+          <Link className="button small-button" href="/settings/account#personal-search-profile">管理個人預設</Link>
+          <button type="button" className="button small-button" onClick={reload} disabled={profiles.checking}>重新整理</button>
+        </div>
+      </div>
+    )}
     {(preference.phase === 'error' || preference.data?.state === 'stale' || preference.data?.state === 'unavailable') &&
       <Notice>個人預設目前無法使用，請手動選擇有效版本。</Notice>}
     {pin && page && !saved && !selected && <Notice>本頁沒有與個人預設相符的版本，請換頁或重新選擇。</Notice>}

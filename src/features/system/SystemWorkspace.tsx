@@ -8,6 +8,7 @@ import type { OperationsMaintenanceAPI } from './maintenance.ts';
 import { useState, type ReactNode } from 'react';
 import { Link } from '../../shared/navigation.tsx';
 import { Icon } from '../../shared/ui/Icon.tsx';
+import { t } from '../../shared/text.ts';
 import { Notice, PageHeader } from '../../shared/ui/common.tsx';
 import { WrappingTabs } from '../../shared/ui/Information.tsx';
 import { SystemPage } from './pages.tsx';
@@ -28,7 +29,7 @@ export function SystemWorkspace({status,operations,maintenance=null,managedAI=nu
   const [manage,setManage]=useState<typeof managementTabs[number]['id']>('ai-management');
   const visibleMonitorTabs = coreRegistryPanel ? monitorTabs : monitorTabs.filter(t => t.id !== 'core-registry');
   return <div className="operations-workspace system-workspace">
-    <PageHeader eyebrow="SYSTEM" title="Server Status" description="伺服器健康、資源及管理工作區。" action={!coreRegistryPanel ? <Link href="/system/connection" className="icon-button system-connection-gear" title="Connection Settings" aria-label="連線設定"><Icon name="gear" /></Link> : undefined} />
+    <PageHeader eyebrow="SYSTEM" title={t.system} description="伺服器健康、資源及管理工作區。" action={!coreRegistryPanel ? <Link href="/system/connection" className="icon-button system-connection-gear" title="Connection Settings" aria-label="連線設定"><Icon name="gear" /></Link> : undefined} />
     <WrappingTabs label="系統工作區" items={sections} selected={section} onSelect={setSection}/>
     {section==='monitor'?<>
       <WrappingTabs label="System Monitor" items={visibleMonitorTabs} selected={tab} onSelect={setTab}/>

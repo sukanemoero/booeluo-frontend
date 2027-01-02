@@ -124,25 +124,42 @@ export function UploadPage({ analysisBatch, queue, api, config, analysisEnabled,
   return <>
     <PageHeader eyebrow="LIBRARY / UPLOAD" title={t.upload} description={t.uploadDescription} action={<Badge tone={live ? 'neutral' : 'offline'}>{live ? 'LIVE / 本機' : t.offline}</Badge>} />
     <section className="panel upload-operation"><div className="upload-top upload-top-compact">
-      <div className={`dropzone${dragging ? ' is-dragging' : ''}`} onDragEnter={(event) => { event.preventDefault(); setDragging(true); }} onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = disabled ? 'none' : 'copy'; }} onDragLeave={(event) => { if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setDragging(false); }} onDrop={(event) => { event.preventDefault(); setDragging(false); add(event.dataTransfer.files); }}>
-        <h2><Icon name="upload" /> {t.drop}</h2>
-        <p role="status">{disabled ? '此部署已關閉 Core 直接上傳，仍可查閱既有收據。' : live ? '確認前不傳送；未經安全檢查不顯示縮圖。' : t.dropHelp}</p>
-        <button className="button primary" disabled={disabled} onClick={() => input.current?.click()}>{t.selectFiles}</button>
-        <small>PNG / JPEG · {formatBytes(live ? Math.min(config.maxFileBytes, coreStorageOnly ? 67108864 : 16777216) : config.maxFileBytes)} / file · {config.maxFilesPerBatch} / batch</small>
-        <input ref={input} disabled={disabled} className="sr-only" tabIndex={-1} type="file" aria-label={t.selectFiles} accept={config.allowedExtensions.join(',')} multiple onChange={(event) => { add(event.target.files); event.target.value = ''; }} />
-      </div>
+      {disabled ? (
+        <div className="dropzone dropzone-disabled" role="status" data-testid="upload-disabled-notice">
+          <h2><Icon name="shield" /> 直接上傳已停用</h2>
+          <p>此部署已關閉 Core 直接上傳功能，目前不接受從瀏覽器新增圖片；您仍可在下方查閱既有的上傳收據與工作進度。</p>
+          <div className="button-row">
+            <Link className="button" href="/posts">前往圖庫</Link>
+            <Link className="text-link" href="/system">查看系統狀態<Icon name="arrow" /></Link>
+          </div>
+        </div>
+      ) : (
+        <div className={`dropzone${dragging ? ' is-dragging' : ''}`} onDragEnter={(event) => { event.preventDefault(); setDragging(true); }} onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; }} onDragLeave={(event) => { if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setDragging(false); }} onDrop={(event) => { event.preventDefault(); setDragging(false); add(event.dataTransfer.files); }}>
+          <h2><Icon name="upload" /> {t.drop}</h2>
+          <p role="status">{live ? '確認前不傳送；未經安全檢查不顯示縮圖。' : t.dropHelp}</p>
+          <button className="button primary" onClick={() => input.current?.click()}>{t.selectFiles}</button>
+          <small>PNG / JPEG · {formatBytes(live ? Math.min(config.maxFileBytes, coreStorageOnly ? 67108864 : 16777216) : config.maxFileBytes)} / file · {config.maxFilesPerBatch} / batch</small>
+          <input ref={input} className="sr-only" tabIndex={-1} type="file" aria-label={t.selectFiles} accept={config.allowedExtensions.join(',')} multiple onChange={(event) => { add(event.target.files); event.target.value = ''; }} />
+        </div>
+      )}
       <section className="upload-options">
         <p className="eyebrow">{live?'UPLOAD PLAN':'METADATA'}</p>
         {!live&&<><label>{t.tagsOptional}<input value={tags} maxLength={500} onChange={(e) => setTags(e.target.value)} placeholder="landscape, illustration" /></label>
         <label>{t.sourceOptional}<input value={source} maxLength={1000} onChange={(e) => setSource(e.target.value)} placeholder="https://..." /></label></>}
-        {live && coreStorageOnly ? <>
-          <label htmlFor="upload-processing-plan">處理方案</label>
-          <select id="upload-processing-plan" value={storagePlan} disabled>
-            <option value={storagePlan}>Core · 僅安全儲存</option>
-          </select>
-          <p className="muted small" role="status">預設只會驗證並發佈圖片。{analysisBatch && '如需分析，請在下方選擇「上傳後套用 Profile」。'}<Link href="/ai-providers">管理 AI Profiles</Link></p>
-          <p className="muted small">僅儲存不會將圖片送往 AI Provider。安全掃描及解碼由 Core 執行。</p>
-        </> : live ? <>
+        {live && coreStorageOnly ? (
+          disabled ? <>
+            <strong>目前上傳政策：已停用直接入庫</strong>
+            <p className="muted small">此環境已關閉 Core 直接上傳。既有圖片的分析與管理請由圖庫或 AI Profiles 進行。</p>
+            <div><Link className="text-link" href="/ai-providers/profiles">管理 AI Profiles<Icon name="arrow" /></Link></div>
+          </> : <>
+            <label htmlFor="upload-processing-plan">處理方案</label>
+            <select id="upload-processing-plan" value={storagePlan} disabled>
+              <option value={storagePlan}>Core · 僅安全儲存</option>
+            </select>
+            <p className="muted small" role="status">預設只會驗證並發佈圖片。{analysisBatch && '如需分析，請在下方選擇「上傳後套用 Profile」。'} <Link className="text-link" href="/ai-providers/profiles">管理 AI Profiles<Icon name="arrow" /></Link></p>
+            <p className="muted small">僅儲存不會將圖片送往 AI Provider。安全掃描及解碼由 Core 執行。</p>
+          </>
+        ) : live ? <>
           <label htmlFor="upload-processing-plan">處理方案</label><select id="upload-processing-plan" value={plan} onChange={(e) => { if (isUploadPlan(e.target.value)) { setSelectedPlan(e.target.value); setApproval(null); } }}>
             {uploadPlanVersions.filter((v) => !usesAI(v) || analysisEnabled || v === plan).map((v) => <option key={v} value={v} disabled={!planSelectable(planCatalog, v, analysisEnabled)}>{planNames[v]}{planSelectable(planCatalog, v, analysisEnabled) ? '' : ' · 不可用'}</option>)}
           </select>
@@ -157,13 +174,13 @@ export function UploadPage({ analysisBatch, queue, api, config, analysisEnabled,
         </> : analysisEnabled && <label className="checkbox-label"><input type="checkbox" checked={analyze} onChange={(e) => setAnalyze(e.target.checked)} />{t.aiOption}</label>}
       </section>
     </div>
-      {live && coreStorageOnly && analysisBatch && <CoreAnalysisPanel batch={analysisBatch} drafts={draftIds}
+      {live && coreStorageOnly && analysisBatch && !disabled && <CoreAnalysisPanel batch={analysisBatch} drafts={draftIds}
         canUpload={canStart} confirmUpload={() => confirm() === true}
         published={snapshot.items.flatMap(i => i.post?.instanceId === 'core' && i.ingestion === 'stored' ? [i.post.postId] : [])} />}
-      {live && <section className="upload-submit-bar" aria-label="本批確認送出">
+      {live && (!disabled || draftIds.length > 0) && <section className="upload-submit-bar" aria-label="本批確認送出">
         <div className="upload-submit-summary">
-          <strong>本批待確認 <span>{draftIds.length}</span> 張</strong>
-          <small>{coreStorageOnly ? 'Core · 僅安全儲存' : planNames[plan]}{!planAllowed ? ' · 方案不可用' : ''}</small>
+          <strong>本批送出（全部待確認）：<span>{draftIds.length}</span> 張</strong>
+          <small>{coreStorageOnly ? 'Core · 僅安全儲存' : planNames[plan]}{!planAllowed ? ' · 方案不可用' : ''} · 送出對象為全部待確認檔案（與佇列勾選取消無關）</small>
         </div>
         <div className="upload-submit-actions">
           {needsApproval && <label className={'upload-submit-consent' + (approved ? ' is-approved' : '') + (!planAllowed || !draftKey ? ' is-unavailable' : '')}>
@@ -184,8 +201,8 @@ export function UploadPage({ analysisBatch, queue, api, config, analysisEnabled,
         <ul>{snapshot.items.filter(i=>i.transfer==='awaiting_confirmation').map(i=><li key={i.id}>
           {i.name} · {i.size==null?'大小待查證':uploadEligibilityLabel(classifyUploadEligibility(i.size,Math.min(config.maxFileBytes,67108864)))}
         </li>)}</ul></section>}
-      <div className="panel-header"><div className="section-title"><h2>{t.queue}</h2><span className="count-chip" title="本機項目數">{snapshot.items.length} 本機</span>{snapshot.items.length > 0 && <span className="upload-selection-count" aria-live="polite">目前可見已選 {visibleSelectedCancelable.length} 項{hiddenSelectedCancelable.length > 0 ? `（另有 ${hiddenSelectedCancelable.length} 項不在目前篩選）` : ''}</span>}</div>
-        <CompactToolbar label="本機佇列操作">
+      <div className="panel-header"><div className="section-title"><h2>{t.queue}</h2><span className="count-chip" title="本機項目數">{snapshot.items.length} 本機</span>{snapshot.items.length > 0 && <span className="upload-selection-count" aria-live="polite">管理佇列已勾選 {visibleSelectedCancelable.length} 項（僅用於取消，不影響本批送出）{hiddenSelectedCancelable.length > 0 ? `（另有 ${hiddenSelectedCancelable.length} 項不在目前篩選）` : ''}</span>}</div>
+        {snapshot.items.length > 0 && <CompactToolbar label="本機佇列操作">
           <button className="button small-button" disabled={snapshot.items.length === 0} onClick={() => queue.setPaused(!snapshot.paused)}>{snapshot.paused ? t.resume : t.pause}</button>
           <button className="button small-button" disabled={selected.size === 0} onClick={() => setSelected(new Set())}>清除勾選</button>
           <button className="button small-button" disabled={!visibleSelectedCancelable.length} onClick={()=>setCancelTargets(visibleSelectedCancelable.map(item=>item.id))}>取消選取的上傳</button>
@@ -194,7 +211,7 @@ export function UploadPage({ analysisBatch, queue, api, config, analysisEnabled,
           <button className="button small-button" disabled={snapshot.paused || !visibleRetryItems.length} onClick={()=>setRetryTargets(visibleRetryItems.map(item=>item.id))}>重試目前篩選結果</button>
           <button className="button small-button" disabled={!snapshot.items.some(canClearQueueItem)} onClick={() => queue.clearInactive()}>清除已結束／失敗項目</button>
           {!live && <button className="button primary small-button" disabled={!canStart} onClick={confirm}>{t.start}</button>}
-        </CompactToolbar>
+        </CompactToolbar>}
       </div>
       {cancelTargets && <section className="operations-confirm" aria-label="確認取消"><p>取消選定的 {cancelTargets.length} 個項目，不會刪除已儲存圖片。未支援或已結束的工作會略過；受理不明時只查證、不重傳。</p><div className="button-row"><button className="button primary" onClick={executeCancel}>確認取消</button><button className="button" onClick={()=>setCancelTargets(null)}>返回</button></div></section>}
       {retryTargets && <section className="operations-confirm" aria-label="確認重試"><p>查證 {retryTargets.length} 個項目的收據，沿用原方案及識別碼。{coreStorageOnly?'受理不明的項目只會查詢，確認未受理的項目才會重傳。':''}</p><div className="button-row"><button className="button primary" onClick={()=>{for(const id of retryTargets)queue.retry(id);setRetryTargets(null);}}>確認重試</button><button className="button" onClick={()=>setRetryTargets(null)}>返回</button></div></section>}

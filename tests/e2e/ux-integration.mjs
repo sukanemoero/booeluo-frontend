@@ -298,8 +298,8 @@ try {
     });
     assert.ok(fits, 'Search and submit must stay separate at ' + width);
   }
-  assert.ok(!(await page.locator('#header-search').getAttribute('placeholder')).includes('-duplicate'));
   const tagInput = page.locator('.search-field input');
+  assert.ok(!(await tagInput.getAttribute('placeholder')).includes('-duplicate'));
   await tagInput.focus();
   const lookups = suggestions.length;
   await tagInput.dispatchEvent('compositionstart');
@@ -334,7 +334,7 @@ try {
   for (let n = 3; n <= 12; n++) await checkbox(n).check();
   assert.equal(links.length, 0);
   await button('檢查批次分析資格').click();
-  await page.getByText(/已選 12 張，可繼續 10 張，略過 2 張/).waitFor();
+  await page.getByText(/已選 12 張：可繼續 10 張/).waitFor();
   assert.equal(links.length, 12);
   assert.ok(!media.includes(13), 'native E was fetched');
   assert.equal(writes.length, total);

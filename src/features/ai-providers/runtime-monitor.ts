@@ -1,6 +1,21 @@
 import { AppError, safeError } from '../../core/errors.ts';
 import type { CoreRegistryAPI, CoreResourceKind, CoreRuntimeStatus } from '../core-registry/index.ts';
 
+export function runtimeBlockers(value: CoreRuntimeStatus): string[] {
+  const issues: string[] = [];
+  if (value.adapter === 'unsupported') issues.push('設定或政策不相容');
+  if (value.destination === 'blocked') issues.push('端點政策阻擋');
+  if (value.credential === 'missing') issues.push('憑證版本不存在或已撤銷');
+  else if (value.credential === 'unpinned') issues.push('尚未固定憑證版本');
+  else if (value.credential === 'unavailable') issues.push('無法確認憑證版本');
+  if (value.budget === 'missing') issues.push('尚未設定預算帳戶');
+  else if (value.budget === 'attempts_exhausted') issues.push('嘗試額度已耗盡');
+  else if (value.budget === 'no_paid_capacity') issues.push('無剩餘付費額度');
+  else if (value.budget === 'unavailable') issues.push('無法確認預算帳戶');
+  if (value.observation.state === 'unavailable') issues.push('無法讀取近期推論紀錄');
+  return issues;
+}
+
 export type RuntimeTarget = Readonly<{ kind: CoreResourceKind; id: number; revision: number }>;
 type Snapshot = Readonly<{ data: CoreRuntimeStatus | null; error: AppError | null; checking: boolean }>;
 type Listener = () => void;
@@ -37,6 +52,8 @@ export class RuntimeMonitor {
   }
 
   watch(target: RuntimeTarget, listener: Listener): () => void {
+    // Strategy does not expose an independent runtime-status endpoint.
+    if (target.kind === 'strategy') return () => {};
     const id = key(target);
     const entry: Entry = this.entries.get(id) ?? {
       target, listeners: new Set(), value: empty, next: 0, confirmed: 0, pending: null,
